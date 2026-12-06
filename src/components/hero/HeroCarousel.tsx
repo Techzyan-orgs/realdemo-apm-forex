@@ -124,7 +124,7 @@ export function HeroCarousel({ banners }: { banners: Banner[] }) {
           );
         })}
         {/* first slide headline for SR users, once */}
-        <h1 className="sr-only">APM Forex - buy and sell foreign currency in Kolkata</h1>
+        <h1 className="sr-only">APB Forex - buy and sell foreign currency in Kolkata</h1>
       </div>
 
       {count > 1 && (

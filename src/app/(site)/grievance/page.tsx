@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal/LegalPage";
-import { SITE } from "@/lib/site";
+import { SITE, SUPPORT_PHONES } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Grievance Redressal", alternates: { canonical: "/grievance" } };
 
@@ -12,7 +12,7 @@ export default function GrievancePage() {
       <ul>
         <li>Name: {SITE.grievanceOfficer}</li>
         <li>Email: {SITE.email}</li>
-        <li>Phone: {SITE.phone}</li>
+        <li>Phone: {SUPPORT_PHONES.join(" / ")}</li>
         <li>Address: {SITE.address}</li>
         <li>Hours: {SITE.hours}</li>
       </ul>

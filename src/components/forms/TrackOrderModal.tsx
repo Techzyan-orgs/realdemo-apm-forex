@@ -53,7 +53,7 @@ export function TrackOrderModal() {
           <form onSubmit={submit} noValidate className="space-y-4">
             <Field label="Order ID" required>
               {({ id }) => (
-                <Input id={id} value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} placeholder="APM-261115-0042" autoComplete="off" className="uppercase" data-testid="track-ref" />
+                <Input id={id} value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} placeholder="APB-261115-0042" autoComplete="off" className="uppercase" data-testid="track-ref" />
               )}
             </Field>
             <Field label="Mobile number" required>

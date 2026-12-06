@@ -5,6 +5,22 @@ import { cn } from "@/lib/format";
 import { getReviewsForDisplay, type ReviewDTO } from "@/lib/reviews";
 import { SITE } from "@/lib/site";
 
+/** Google-style initial avatars: a stable colour per name. */
+const AVATAR_COLOURS = [
+  "#0F766E",
+  "#B45309",
+  "#7C3AED",
+  "#BE185D",
+  "#1D4ED8",
+  "#15803D",
+  "#C2410C",
+  "#0E7490",
+];
+const avatarColour = (name: string) =>
+  AVATAR_COLOURS[
+    [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % AVATAR_COLOURS.length
+  ];
+
 function ReviewCard({ r, tone }: { r: ReviewDTO; tone: "soft" | "surface" }) {
   const initial = r.authorName.trim().charAt(0).toUpperCase() || "G";
   return (
@@ -17,16 +33,33 @@ function ReviewCard({ r, tone }: { r: ReviewDTO; tone: "soft" | "surface" }) {
     >
       <figcaption className="flex items-center gap-3">
         {r.authorPhotoUrl ? (
-          <img src={r.authorPhotoUrl} alt="" width={40} height={40} referrerPolicy="no-referrer" loading="lazy" className="h-10 w-10 rounded-full object-cover" />
+          <img
+            src={r.authorPhotoUrl}
+            alt=""
+            width={40}
+            height={40}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            className="h-10 w-10 rounded-full object-cover"
+          />
         ) : (
-          <span className="grid h-10 w-10 place-items-center rounded-full bg-ink/80 font-semibold text-white" aria-hidden="true">
+          <span
+            className="grid h-10 w-10 place-items-center rounded-full font-semibold text-white"
+            style={{ backgroundColor: avatarColour(r.authorName) }}
+            aria-hidden="true"
+          >
             {initial}
           </span>
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">
             {r.authorUri ? (
-              <a href={r.authorUri} target="_blank" rel="noopener noreferrer" className="hover:underline">
+              <a
+                href={r.authorUri}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:underline"
+              >
                 {r.authorName}
               </a>
             ) : (
@@ -38,18 +71,34 @@ function ReviewCard({ r, tone }: { r: ReviewDTO; tone: "soft" | "surface" }) {
             <span>{r.relativeTime}</span>
           </div>
         </div>
-        <GoogleG className="h-4 w-4 shrink-0" />
+        {/* only genuine Google reviews carry the Google mark */}
+        {r.source === "GOOGLE" && <GoogleG className="h-4 w-4 shrink-0" />}
       </figcaption>
       <blockquote className="mt-3 line-clamp-5 text-sm leading-6 text-ink/85">{r.text}</blockquote>
     </figure>
   );
 }
 
-function MarqueeRow({ reviews, direction, label }: { reviews: ReviewDTO[]; direction: "rtl" | "ltr"; label: string }) {
+function MarqueeRow({
+  reviews,
+  direction,
+  label,
+}: {
+  reviews: ReviewDTO[];
+  direction: "rtl" | "ltr";
+  label: string;
+}) {
   const cards = (dup: boolean) =>
     reviews.map((r, i) => (
-      <li key={`${dup ? "d" : "o"}-${r.id}-${i}`} className={cn(dup && "motion-reduce:hidden")} aria-hidden={dup || undefined}>
-        <ReviewCard r={r} tone={(i + (direction === "ltr" ? 1 : 0)) % 2 === 0 ? "soft" : "surface"} />
+      <li
+        key={`${dup ? "d" : "o"}-${r.id}-${i}`}
+        className={cn(dup && "motion-reduce:hidden")}
+        aria-hidden={dup || undefined}
+      >
+        <ReviewCard
+          r={r}
+          tone={(i + (direction === "ltr" ? 1 : 0)) % 2 === 0 ? "soft" : "surface"}
+        />
       </li>
     ));
   return (
@@ -73,7 +122,7 @@ function MarqueeRow({ reviews, direction, label }: { reviews: ReviewDTO[]; direc
   );
 }
 
-/** "What travellers say": Google rating header + two opposite-direction marquee rows. Never fabricated. */
+/** "What travellers say": Google rating header + two opposite-direction marquee rows. Samples are labelled. */
 export async function Reviews() {
   const { summary, reviews, rows } = await getReviewsForDisplay();
   const mapsUri = summary?.mapsUri ?? SITE.mapsUrl;
@@ -84,7 +133,10 @@ export async function Reviews() {
       <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 sm:px-6 md:flex-row md:items-end md:justify-between">
         <div className="max-w-2xl">
           <p className="text-sm font-semibold uppercase tracking-wider text-accent">Reviews</p>
-          <h2 id="reviews-title" className="mt-2 font-display text-3xl font-bold tracking-tight sm:text-4xl">
+          <h2
+            id="reviews-title"
+            className="mt-2 font-display text-3xl font-bold tracking-tight sm:text-4xl"
+          >
             What travellers say
           </h2>
         </div>
@@ -93,10 +145,14 @@ export async function Reviews() {
           {summary ? (
             <div>
               <div className="flex items-center gap-2">
-                <span className="num font-display text-3xl font-bold leading-none">{summary.rating.toFixed(1)}</span>
+                <span className="num font-display text-3xl font-bold leading-none">
+                  {summary.rating.toFixed(1)}
+                </span>
                 <Stars rating={summary.rating} size={18} />
               </div>
-              <p className="num mt-1 text-xs text-ink-muted">{summary.totalRatings.toLocaleString("en-IN")} Google ratings</p>
+              <p className="num mt-1 text-xs text-ink-muted">
+                {summary.totalRatings.toLocaleString("en-IN")} Google ratings
+              </p>
             </div>
           ) : (
             <p className="text-sm text-ink-muted">Rated on Google</p>
@@ -119,8 +175,11 @@ export async function Reviews() {
         </div>
       )}
       {hasPlaceholders && (
-        <p className="mx-auto mt-4 max-w-7xl px-4 text-xs text-ink-muted sm:px-6">
-          Development preview: placeholder cards are shown until Google reviews are synced. They are never rendered in production.
+        <p
+          className="mx-auto mt-4 max-w-7xl px-4 text-[11px] text-ink-muted/80 sm:px-6"
+          data-testid="sample-reviews-note"
+        >
+          Sample reviews shown for demonstration.
         </p>
       )}
     </section>

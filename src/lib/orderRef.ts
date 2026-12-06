@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
-/** APM-YYMMDD-NNNN (Asia/Kolkata date + daily sequence). Call inside a transaction. */
+/** APB-YYMMDD-NNNN (Asia/Kolkata date + daily sequence). Call inside a transaction. */
 export async function nextOrderRef(tx: Prisma.TransactionClient, now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", year: "2-digit", month: "2-digit", day: "2-digit" })
     .formatToParts(now)
@@ -11,5 +11,5 @@ export async function nextOrderRef(tx: Prisma.TransactionClient, now = new Date(
     create: { day, value: 1 },
     update: { value: { increment: 1 } },
   });
-  return `APM-${day}-${String(seq.value).padStart(4, "0")}`;
+  return `APB-${day}-${String(seq.value).padStart(4, "0")}`;
 }

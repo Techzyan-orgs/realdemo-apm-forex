@@ -1,14 +1,17 @@
-// APM Forex - Prisma schema.
-// SQLite for local dev; kept Postgres-compatible: no enums (status fields are strings
-// validated by zod in src/lib/schemas.ts), money as Decimal, JSON as Json.
+// APB Forex - Prisma schema.
+// Postgres (Neon in the cloud, docker-compose locally). No enums: status fields are strings
+// validated by zod in src/lib/schemas.ts; money as Decimal, JSON as Json.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  // pooled connection (Neon "-pooler" host) for the app
+  url       = env("DATABASE_URL")
+  // direct (non-pooled) connection, used by `prisma migrate`
+  directUrl = env("DIRECT_URL")
 }
 
 model Order {
@@ -192,6 +195,18 @@ model Settings {
   @@map("settings")
 }
 
+/// Legal identifiers shown in the footer / About / Terms and on PDFs. Edited from /admin/business.
+model BusinessProfile {
+  id           Int      @id @default(1)
+  rbiLicenceNo String   @map("rbi_licence_no")
+  cin          String
+  gstin        String
+  updatedBy    String?  @map("updated_by")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("business_profile")
+}
+
 model Currency {
   code           String   @id
   name           String
@@ -303,7 +318,7 @@ model AuditLog {
   @@map("audit_logs")
 }
 
-// Daily sequence for human-friendly order refs (APM-YYMMDD-NNNN).
+// Daily sequence for human-friendly order refs (APB-YYMMDD-NNNN).
 model OrderSequence {
   day       String   @id // YYMMDD (Asia/Kolkata)
   value     Int

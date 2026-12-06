@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal/LegalPage";
+import { getBusinessDetails } from "@/lib/business";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Terms of Service", alternates: { canonical: "/terms" } };
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const biz = await getBusinessDetails();
   return (
     <LegalPage title="Terms of Service" updated="Draft">
       <p>
-        These terms govern orders placed with {SITE.legalName}, an RBI-authorised money changer ({SITE.licenceType}, licence no. {SITE.licenceNo}),
+        These terms govern orders placed with {SITE.legalName}, an RBI-authorised money changer ({SITE.licenceType}, licence no. {biz.rbiLicenceNo}; CIN {biz.cin}; GSTIN {biz.gstin}),
         through this website.
       </p>
       <h2>Rates</h2>

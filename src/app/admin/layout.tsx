@@ -8,7 +8,7 @@ import { SESSION_COOKIE, authConfig, verifySessionToken } from "@/lib/adminAuth"
 import { adminAuthEnabled } from "@/lib/adminGuard";
 
 export const metadata: Metadata = {
-  title: { default: "Admin", template: "%s | APM Forex Admin" },
+  title: { default: "Admin", template: "%s | APB Forex Admin" },
   robots: { index: false, follow: false },
 };
 export const dynamic = "force-dynamic";

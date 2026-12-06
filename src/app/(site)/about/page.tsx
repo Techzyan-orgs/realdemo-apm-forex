@@ -2,6 +2,7 @@ import { Camera, HeartHandshake, Scale, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
+import { getBusinessDetails } from "@/lib/business";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -16,7 +17,8 @@ const VALUES = [
   { title: "Personal service", copy: "A local team you can call, message or visit - not a faceless app.", icon: HeartHandshake },
 ];
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const biz = await getBusinessDetails();
   return (
     <main className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20">
       <div className="grid items-center gap-10 lg:grid-cols-2">
@@ -25,7 +27,7 @@ export default function AboutPage() {
           <h1 className="mt-2 font-display text-3xl font-bold tracking-tight sm:text-5xl">Your neighbourhood forex desk, now online</h1>
           <div className="mt-6 space-y-4 text-ink-muted sm:text-lg">
             <p>
-              {SITE.legalName} serves travellers from our store in Motilal Colony, Rajbari, Dum Dum. We sell foreign currency notes to outbound
+              {SITE.legalName} serves travellers from our store near Airport Gate No. 1 on Ramkrishna Road, Italgacha, Dum Dum. We sell foreign currency notes to outbound
               travellers and buy back the currency you bring home.
             </p>
             <p>
@@ -64,11 +66,23 @@ export default function AboutPage() {
         </div>
         <div>
           <p className="text-xs uppercase tracking-wide text-ink-muted">Licence number</p>
-          <p className="mt-1 font-medium">{SITE.licenceNo}</p>
+          <p className="mt-1 font-medium">{biz.rbiLicenceNo}</p>
         </div>
         <div>
           <p className="text-xs uppercase tracking-wide text-ink-muted">Issued by</p>
           <p className="mt-1 font-medium">Reserve Bank of India</p>
+        </div>
+        <div>
+          <p className="text-xs uppercase tracking-wide text-ink-muted">Company</p>
+          <p className="mt-1 font-medium">{SITE.legalName}</p>
+        </div>
+        <div>
+          <p className="text-xs uppercase tracking-wide text-ink-muted">CIN</p>
+          <p className="mt-1 font-mono text-[15px] font-medium">{biz.cin}</p>
+        </div>
+        <div>
+          <p className="text-xs uppercase tracking-wide text-ink-muted">GSTIN</p>
+          <p className="mt-1 font-mono text-[15px] font-medium">{biz.gstin}</p>
         </div>
         <div className="sm:col-span-3">
           <p className="text-xs uppercase tracking-wide text-ink-muted">Registered address</p>

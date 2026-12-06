@@ -7,7 +7,7 @@ import { DispatchDialog, HandOverDialog } from "@/components/admin/OrderActionDi
 import { KycPill, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { SettingsStrip } from "@/components/admin/SettingsStrip";
 import { SoundToggle } from "@/components/admin/SoundToggle";
-import { useAdminStream, type StreamStatus } from "@/components/admin/useAdminStream";
+import { POLL_INTERVAL_MS, useAdminPolling, type PollStatus } from "@/components/admin/useAdminPolling";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { cn, formatInr, formatNumber, formatTime } from "@/lib/format";
@@ -16,7 +16,6 @@ import type { SettingsDTO } from "@/lib/settings";
 import { sound } from "@/lib/sound";
 
 type Row = LiveOrderDTO & { _fresh?: boolean; _leaving?: boolean };
-const isLive = (o: LiveOrderDTO) => o.status !== "HANDED_OVER" && o.status !== "CANCELLED";
 
 export function LiveDashboard({
   initialOrders,
@@ -26,6 +25,10 @@ export function LiveDashboard({
   initialSettings: SettingsDTO;
 }) {
   const [rows, setRows] = useState<Row[]>(initialOrders);
+  const rowsRef = useRef(rows);
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
   const [settings, setSettings] = useState(initialSettings);
   const [dialog, setDialog] = useState<{
     kind: "dispatch" | "handover";
@@ -46,60 +49,36 @@ export function LiveDashboard({
     setTimeout(() => setRows((rs) => rs.filter((r) => r.id !== id)), 650);
   }, []);
 
-  const upsert = useCallback(
-    (o: LiveOrderDTO) => {
-      if (!isLive(o)) return removeLater(o.id);
-      setRows((rs) =>
-        rs.some((r) => r.id === o.id)
-          ? rs.map((r) => (r.id === o.id ? { ...o, _fresh: r._fresh } : r))
-          : [...rs, { ...o, _fresh: true }],
-      );
-    },
-    [removeLater],
-  );
-
+  /** Polled every POLL_INTERVAL_MS (12 s): new orders ding once, changed orders update in place, closed ones slide out. */
   const poll = useCallback(async () => {
-    const r = await fetch("/api/admin/orders?scope=live");
-    if (!r.ok) return;
+    const r = await fetch("/api/admin/orders?scope=live", { cache: "no-store" });
+    if (!r.ok) return false;
     const { orders } = (await r.json()) as { orders: LiveOrderDTO[] };
+    let arrived = 0;
     for (const o of orders)
       if (!seen.current.has(o.id)) {
         seen.current.add(o.id);
+        arrived++;
         sound.notifyOrder(o, thresholdRef.current);
       }
+    const byId = new Map(orders.map((o) => [o.id, o]));
+    for (const x of rowsRef.current) if (!byId.has(x.id) && !x._leaving) removeLater(x.id);
     setRows((rs) => {
       const known = new Set(rs.map((x) => x.id));
-      const fresh = orders.filter((o) => !known.has(o.id));
-      const byId = new Map(orders.map((o) => [o.id, o]));
       return [
-        ...rs.filter((x) => byId.has(x.id)).map((x) => ({ ...byId.get(x.id)!, _fresh: x._fresh })),
-        ...fresh.map((o) => ({ ...o, _fresh: true })),
+        ...rs.map((x) => (byId.has(x.id) ? { ...byId.get(x.id)!, _fresh: x._fresh } : x)),
+        ...orders.filter((o) => !known.has(o.id)).map((o) => ({ ...o, _fresh: true })),
       ];
     });
-  }, []);
+    if (arrived) {
+      const end = tableEnd.current;
+      if (end && end.getBoundingClientRect().top > window.innerHeight) setNewBelow((n) => n + arrived);
+    }
+    setCallbackKey((k) => k + 1); // callbacks panel re-fetches its list
+    return true;
+  }, [removeLater]);
 
-  const status: StreamStatus = useAdminStream(
-    {
-      "order.created": (d) => {
-        const o = d as LiveOrderDTO;
-        if (!o) return;
-        if (seen.current.has(o.id)) return;
-        seen.current.add(o.id);
-        setRows((rs) => (rs.some((r) => r.id === o.id) ? rs : [...rs, { ...o, _fresh: true }]));
-        sound.notifyOrder(o, thresholdRef.current);
-        const end = tableEnd.current;
-        if (end) {
-          const r = end.getBoundingClientRect();
-          if (r.top > window.innerHeight) setNewBelow((n) => n + 1);
-        }
-      },
-      "order.updated": (d) => d && upsert(d as LiveOrderDTO),
-      "order.handed_over": (d) => d && removeLater((d as LiveOrderDTO).id),
-      "callback.created": () => setCallbackKey((k) => k + 1),
-      "settings.updated": (d) => d && setSettings(d as SettingsDTO),
-    },
-    poll,
-  );
+  const status: PollStatus = useAdminPolling(poll);
 
   useEffect(() => {
     if (!newBelow) return;
@@ -110,7 +89,10 @@ export function LiveDashboard({
     return () => io.disconnect();
   }, [newBelow]);
 
-  const done = () => setDialog(null);
+  const done = () => {
+    setDialog(null);
+    void poll(); // show the result now instead of on the next tick
+  };
   const highCount = rows.filter((r) => r.totalInr > settings.highValueThresholdInr).length;
 
   return (
@@ -296,11 +278,11 @@ export function LiveDashboard({
   );
 }
 
-function StreamBadge({ status }: { status: StreamStatus }) {
+function StreamBadge({ status }: { status: PollStatus }) {
   const map = {
-    live: { label: "Live", cls: "bg-success" },
+    live: { label: `Live · checks every ${POLL_INTERVAL_MS / 1000}s`, cls: "bg-success" },
     connecting: { label: "Connecting…", cls: "bg-ink-muted" },
-    polling: { label: "Reconnecting (polling every 10s)", cls: "bg-warn" },
+    offline: { label: "Offline - retrying", cls: "bg-warn" },
   } as const;
   const s = map[status];
   return (

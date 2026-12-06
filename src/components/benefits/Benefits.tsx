@@ -76,7 +76,7 @@ export function Benefits() {
       <div className="max-w-2xl">
         <p className="text-sm font-semibold uppercase tracking-wider text-accent">Why us</p>
         <h2 id="benefits-title" className="mt-2 font-display text-3xl font-bold tracking-tight sm:text-4xl">
-          Why exchange with APM
+          Why exchange with APB
         </h2>
       </div>
       <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

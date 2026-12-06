@@ -146,7 +146,7 @@ export function Header() {
             href="/"
             onClick={onLogo}
             className="shrink-0 rounded-lg"
-            aria-label="APM Forex home"
+            aria-label="APB Forex home"
           >
             <Logo inverted={transparent} />
           </Link>

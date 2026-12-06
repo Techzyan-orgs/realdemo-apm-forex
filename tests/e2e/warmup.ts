@@ -5,7 +5,7 @@
  */
 import { chromium, type FullConfig } from "@playwright/test";
 
-const PAGES = ["/", "/buy-forex", "/sell-forex", "/about", "/privacy", "/dev/calculator-harness", "/checkout/kyc", "/order/APM-000000-0000?t=x", "/order/APM-000000-0000/pay?t=x", "/order/APM-000000-0000/kyc?t=x", "/admin", "/admin/history", "/admin/banners"];
+const PAGES = ["/", "/buy-forex", "/sell-forex", "/about", "/privacy", "/dev/calculator-harness", "/checkout/kyc", "/order/APB-000000-0000?t=x", "/order/APB-000000-0000/pay?t=x", "/order/APB-000000-0000/kyc?t=x", "/admin", "/admin/history", "/admin/banners"];
 
 export default async function warmup(config: FullConfig) {
   const baseURL = config.projects[0].use.baseURL!;

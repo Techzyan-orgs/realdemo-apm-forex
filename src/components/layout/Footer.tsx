@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { UiTrigger } from "@/components/layout/UiTrigger";
-import { SITE, mailHref, telHref } from "@/lib/site";
+import { getBusinessDetails } from "@/lib/business";
+import { SITE, SUPPORT_PHONES, mailHref, telHref } from "@/lib/site";
 
 const linkCls = "text-sm text-ink-muted transition-colors hover:text-ink";
 
-/** Footer with DISC-1 disclosures: licence type & number, registered address, grievance officer, rates disclaimer. */
-export function Footer() {
+/** Footer with DISC-1 disclosures: licence type & number, CIN, GSTIN, registered address, grievance officer, rates disclaimer. */
+export async function Footer() {
   const year = new Date().getFullYear();
+  const biz = await getBusinessDetails();
   return (
     <footer className="mt-24 border-t border-line bg-surface">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
@@ -21,8 +23,16 @@ export function Footer() {
             <div>
               <dt className="font-medium text-ink">RBI licence</dt>
               <dd className="text-ink-muted" data-testid="licence">
-                {SITE.licenceType === "FFMC" ? "Full Fledged Money Changer (FFMC)" : SITE.licenceType} · Licence no. {SITE.licenceNo}
+                {SITE.licenceType === "FFMC" ? "Full Fledged Money Changer (FFMC)" : SITE.licenceType} · Licence no. {biz.rbiLicenceNo}
               </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-ink">CIN</dt>
+              <dd className="font-mono text-[13px] text-ink-muted" data-testid="cin">{biz.cin}</dd>
+            </div>
+            <div>
+              <dt className="font-medium text-ink">GSTIN</dt>
+              <dd className="font-mono text-[13px] text-ink-muted" data-testid="gstin">{biz.gstin}</dd>
             </div>
             <div>
               <dt className="font-medium text-ink">Registered address</dt>
@@ -112,14 +122,18 @@ export function Footer() {
             ) : (
               SITE.email
             )}
-            <br />
-            {telHref() ? (
-              <a href={telHref()} className="underline-offset-2 hover:underline">
-                {SITE.phone}
-              </a>
-            ) : (
-              SITE.phone
-            )}
+            {SUPPORT_PHONES.map((p) => (
+              <span key={p}>
+                <br />
+                {telHref(p) ? (
+                  <a href={telHref(p)} className="underline-offset-2 hover:underline">
+                    {p}
+                  </a>
+                ) : (
+                  p
+                )}
+              </span>
+            ))}
           </p>
         </nav>
       </div>
@@ -127,7 +141,7 @@ export function Footer() {
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs text-ink-muted sm:px-6 md:flex-row md:items-center md:justify-between">
           <p>{SITE.ratesDisclaimer} GST and TCS (where applicable) are charged as per law.</p>
           <p>
-            © {year} {SITE.legalName}. All rights reserved.
+            © {year} {SITE.legalName} All rights reserved.
           </p>
         </div>
       </div>

@@ -9,6 +9,8 @@ import { complianceChecklist, kycFieldGroups, type FullOrder } from "@/lib/admin
 import { documentLabel } from "@/lib/compliance";
 import { purposeLabel } from "@/data/purposes";
 import { countryName } from "@/data/countries";
+import { getBusinessDetails } from "@/lib/business";
+import { SITE } from "@/lib/site";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 48;
@@ -41,7 +43,7 @@ class Writer {
     this.page = this.doc.addPage(A4);
     this.y = A4[1] - M;
     this.page.drawText(clean(this.header), { x: M, y: A4[1] - 28, size: 8, font: this.font, color: MUTED });
-    this.page.drawText(clean("APM Tours & Travels - Confidential KYC record (retain 5 years)"), { x: M, y: 24, size: 7, font: this.font, color: MUTED });
+    this.page.drawText(clean(`${SITE.legalName} - Confidential KYC record (retain 5 years)`), { x: M, y: 24, size: 7, font: this.font, color: MUTED });
   }
   ensure(h: number) {
     if (this.y - h < M) this.newPage();
@@ -110,7 +112,8 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const name = o.kyc?.fullName ?? o.customerName ?? "Not recorded";
   doc.setTitle(clean(`Order dossier ${o.ref} - ${name}`));
-  doc.setAuthor("APM Tours & Travels");
+  doc.setAuthor(SITE.legalName);
+  const biz = await getBusinessDetails();
   doc.setSubject("KYC / order dossier");
   doc.setCreationDate(new Date());
 
@@ -191,7 +194,7 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
     w.para(`Certificate No. ${o.ref}-EC    Date: ${ist(o.handedOverAt ?? new Date())}`, 10, MUTED);
     w.y -= 6;
     w.para(
-      `This is to certify that APM Tours & Travels (RBI-authorised money changer, licence ${process.env.NEXT_PUBLIC_RBI_LICENCE_TYPE ?? "FFMC"} ${process.env.NEXT_PUBLIC_RBI_LICENCE_NO ?? "-"}) has purchased the following foreign currency from ${name}${o.kyc?.passportNumber ? `, passport ${o.kyc.passportNumber}` : ""}${o.kyc?.residentialStatus ? ` (${o.kyc.residentialStatus})` : ""}:`,
+      `This is to certify that ${SITE.legalName} (RBI-authorised money changer, licence ${SITE.licenceType} ${biz.rbiLicenceNo}; CIN ${biz.cin}; GSTIN ${biz.gstin}) has purchased the following foreign currency from ${name}${o.kyc?.passportNumber ? `, passport ${o.kyc.passportNumber}` : ""}${o.kyc?.residentialStatus ? ` (${o.kyc.residentialStatus})` : ""}:`,
       10,
     );
     w.y -= 4;

@@ -7,9 +7,9 @@ const jakarta = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
-  title: { default: "APM Forex - Buy & Sell Foreign Currency in Kolkata", template: "%s | APM Forex" },
+  title: { default: "APB Forex - Buy & Sell Foreign Currency in Kolkata", template: "%s | APB Forex" },
   description:
-    "APM Tours & Travels, Dum Dum, Kolkata: order foreign currency notes online with transparent rates, GST shown upfront, online KYC, doorstep delivery or store pickup.",
+    "APB Forex Pvt. Ltd., Dum Dum, Kolkata: order foreign currency notes online with transparent rates, GST shown upfront, online KYC, doorstep delivery or store pickup.",
 };
 
 export const viewport: Viewport = { themeColor: "#0F766E", width: "device-width", initialScale: 1 };

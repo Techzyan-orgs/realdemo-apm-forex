@@ -23,7 +23,7 @@ export function StoreLocator({ stores }: { stores: StoreDTO[] }) {
         <ul className="grid content-start gap-3" aria-label="Stores">
           {stores.map((s) => {
             const active = s.id === selected?.id;
-            const tel = telHref(s.phone);
+            const phones = s.phone.split(/\s*[/,]\s*/).filter(Boolean);
             return (
               <li key={s.id}>
                 <div
@@ -49,7 +49,18 @@ export function StoreLocator({ stores }: { stores: StoreDTO[] }) {
                     <div className="flex gap-2">
                       <Phone className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
                       <dt className="sr-only">Phone</dt>
-                      <dd>{tel ? <a href={tel} className="hover:text-ink hover:underline">{s.phone}</a> : s.phone}</dd>
+                      <dd className="flex flex-col">
+                        {phones.map((p) => {
+                          const tel = telHref(p);
+                          return tel ? (
+                            <a key={p} href={tel} className="hover:text-ink hover:underline">
+                              {p}
+                            </a>
+                          ) : (
+                            <span key={p}>{p}</span>
+                          );
+                        })}
+                      </dd>
                     </div>
                   </dl>
                   <a href={s.mapsUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm", "mt-4")}>

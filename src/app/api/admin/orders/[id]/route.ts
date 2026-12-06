@@ -4,8 +4,6 @@ import { apiError, clientIp, json, validationError } from "@/lib/api";
 import { getOrderDetail } from "@/lib/adminOrderDetail";
 import { audit } from "@/lib/audit";
 import { prisma } from "@/lib/db";
-import { getLiveOrderDto } from "@/lib/orderDto";
-import { publish } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +34,5 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     });
     await audit(tx, { actor: g.admin.name, action: "order.payer_matches_applicant", entity: "Order", entityId: id, before, after: { payerMatchesApplicant: parsed.data.payer_matches_applicant }, ip: clientIp(req) });
   });
-  publish("order.updated", await getLiveOrderDto(id));
   return json({ ok: true });
 }

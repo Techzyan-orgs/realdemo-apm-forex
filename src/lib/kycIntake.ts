@@ -8,7 +8,8 @@ import { COMPLIANCE } from "@/config/compliance";
 import { DOCUMENT_CODES, type DocumentCode } from "@/lib/compliance";
 import { hasErrors, validateKyc, validateSkip, type KycErrors, type KycValues, type ValidationCtx } from "@/lib/kycValidation";
 import { declarationsSchema, kycFieldsSchema } from "@/lib/schemas";
-import { sanitizeFilename, sniffMime, storage } from "@/lib/storage";
+import { compressDocumentImage, sanitizeFilename, sniffMime, storage } from "@/lib/storage";
+import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/imageShrink";
 
 export class IntakeError extends Error {
   constructor(
@@ -75,6 +76,8 @@ export async function readDocuments(form: FormData): Promise<IncomingFile[]> {
     out.push({ code, name: sanitizeFilename(file.name || `${code}.${sniff.ext}`), data, mime: sniff.mime, ext: sniff.ext });
   }
   if (Object.keys(errors).length) throw new IntakeError(400, "VALIDATION", "Some documents could not be accepted.", errors);
+  if (out.reduce((n, f) => n + f.data.length, 0) > MAX_TOTAL_UPLOAD_BYTES)
+    throw new IntakeError(413, "VALIDATION", "Your documents are larger than 4 MB in total. Upload photos instead of large PDFs.");
   return out;
 }
 
@@ -82,8 +85,13 @@ export async function storeDocuments(files: IncomingFile[]): Promise<StoredDoc[]
   const s = storage();
   const out: StoredDoc[] = [];
   for (const f of files) {
-    const put = await s.put(f.data, f.ext, "kyc");
-    out.push({ type: f.code, originalFilename: f.name, mime: f.mime, sizeBytes: put.size, storageKey: put.key, sha256: put.sha256 });
+    const small = await compressDocumentImage(f.data, f.mime);
+    const data = small?.data ?? f.data;
+    const mime = small?.mime ?? f.mime;
+    const ext = small?.ext ?? f.ext;
+    const name = small ? f.name.replace(/\.[^.]+$/, "") + ".jpg" : f.name;
+    const put = await s.put(data, ext, "kyc");
+    out.push({ type: f.code, originalFilename: name, mime, sizeBytes: put.size, storageKey: put.key, sha256: put.sha256 });
   }
   return out;
 }

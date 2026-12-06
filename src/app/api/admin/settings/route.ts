@@ -3,7 +3,6 @@ import { clientIp, json, validationError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import { reapplyMargins } from "@/lib/rates";
-import { publish } from "@/lib/realtime";
 import { settingsUpdateSchema } from "@/lib/schemas";
 import { getSettings } from "@/lib/settings";
 
@@ -52,6 +51,5 @@ export async function PUT(req: Request) {
   });
   if (before.buyMarginPercent !== v.buy_margin_percent || before.sellMarginPercent !== v.sell_margin_percent) await reapplyMargins();
   const settings = await getSettings();
-  publish("settings.updated", settings);
   return json({ settings });
 }

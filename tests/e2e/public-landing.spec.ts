@@ -39,7 +39,7 @@ test.describe("landing page", () => {
     await nav.getByRole("link", { name: "Store Locator" }).click();
     await expect(page.locator("#stores")).toBeInViewport();
 
-    await page.getByRole("link", { name: "APM Forex home" }).click();
+    await page.getByRole("link", { name: "APB Forex home" }).click();
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   });
 

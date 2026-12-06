@@ -1,13 +1,12 @@
 import { Clock, Mail, MapPin, Phone } from "lucide-react";
 import { CallbackForm } from "@/components/forms/CallbackForm";
 import { WhatsAppIcon } from "@/components/icons";
-import { SITE, mailHref, telHref, whatsappUrl } from "@/lib/site";
+import { SITE, SUPPORT_PHONES, mailHref, telHref, whatsappUrl } from "@/lib/site";
 
 export function Contact() {
-  const tel = telHref();
   const mail = mailHref();
-  const rows = [
-    { icon: Phone, label: "Phone", value: SITE.phone, href: tel },
+  const rows: { icon: React.ElementType; label: string; value: string; href?: string; external?: boolean }[] = [
+    ...SUPPORT_PHONES.map((p, i) => ({ icon: Phone, label: SUPPORT_PHONES.length > 1 ? `Phone ${i + 1}` : "Phone", value: p, href: telHref(p) })),
     { icon: WhatsAppIcon, label: "WhatsApp", value: "Chat with us", href: whatsappUrl(), external: true },
     { icon: Mail, label: "Email", value: SITE.email, href: mail },
     { icon: MapPin, label: "Address", value: SITE.address, href: SITE.mapsUrl, external: true },

@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Buy Forex Online in Kolkata",
   description:
-    "Buy foreign currency notes at today's rates with GST shown upfront. Online KYC, doorstep delivery or store pickup from APM Tours & Travels, Dum Dum.",
+    "Buy foreign currency notes at today's rates with GST shown upfront. Online KYC, doorstep delivery or store pickup from APB Forex Pvt. Ltd., Dum Dum.",
   alternates: { canonical: "/buy-forex" },
 };
 

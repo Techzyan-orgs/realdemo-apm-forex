@@ -19,9 +19,13 @@ const csp = [
 const nextConfig: NextConfig = {
   // Cache Components is off: this app is mostly per-request data (rates, orders, KYC).
   cacheComponents: false,
+  // hide the floating "N" dev-tools indicator in `next dev` (build / runtime errors still show)
+  devIndicators: false,
   // separate build dirs let several dev servers run side by side (e2e / parallel work)
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   serverExternalPackages: ["sharp", "@prisma/client"],
+  // optional cap on build workers for low-memory machines (e.g. NEXT_BUILD_CPUS=2); unset on Vercel
+  ...(process.env.NEXT_BUILD_CPUS ? { experimental: { cpus: Number(process.env.NEXT_BUILD_CPUS) } } : {}),
   turbopack: {
     // pin the root: git worktrees nested under the repo would otherwise make Turbopack pick the
     // outer lockfile and watch sibling checkouts (their builds trigger endless reloads here)

@@ -1,7 +1,7 @@
 /**
  * Order state machine (order_lifecycle). ALL status transitions go through here:
  * pure guard `transition()` (unit-tested) + `applyTransition()` which persists the change,
- * writes an OrderEvent and an AuditLog row, and publishes a realtime event.
+ * writes an OrderEvent and an AuditLog row. (The admin dashboard picks changes up by polling.)
  */
 import type { Prisma } from "@prisma/client";
 import type { OrderStatus, KycStatus, PaymentMode } from "@/lib/schemas";
@@ -203,9 +203,5 @@ export async function applyTransition(
 
   const out = extra.tx ? await run(extra.tx) : await prisma.$transaction(run);
 
-  const { publish } = await import("@/lib/realtime");
-  const { getLiveOrderDto } = await import("@/lib/orderDto");
-  const dto = await getLiveOrderDto(orderId);
-  publish(out.result.status === "HANDED_OVER" ? "order.handed_over" : "order.updated", dto);
   return out;
 }

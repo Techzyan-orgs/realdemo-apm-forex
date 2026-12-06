@@ -18,6 +18,7 @@ import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type Kyc
 import { GENDERS, RESIDENTIAL_STATUSES, SOURCES_OF_FUNDS, VISA_STATUSES } from "@/lib/schemas";
 import { DocumentTile } from "./DocumentTile";
 import { FormA2Declaration } from "./FormA2Declaration";
+import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/imageShrink";
 
 export type StoreOpt = { id: string; name: string; address: string; hours: string };
 export type KycFormOrder = {
@@ -62,7 +63,7 @@ export function KycForm({
   initialValues?: Partial<KycValues>;
   onValuesChange?: (v: KycValues) => void;
   submit: (fd: FormData, kind: "FULL" | "SKIP") => Promise<SubmitResult>;
-  /** checkout + store pickup: lets the page banner trigger "Skip and place order" */
+  /** checkout: lets the page banner trigger "Skip and place order" */
   skipRef?: React.RefObject<(() => void) | null>;
 }) {
   const staff = mode === "staff";
@@ -138,6 +139,14 @@ export function KycForm({
       setAttempt("skip");
       const e = validateSkip(values, ctx);
       if (Object.keys(e).length) return setTimeout(() => focusFirstError(Object.keys(e)), 0);
+    }
+    if (kind === "FULL") {
+      const total = Object.values(files).reduce((n, f) => n + (f?.size ?? 0), 0);
+      if (total > MAX_TOTAL_UPLOAD_BYTES)
+        return setServerErr({
+          message: `Your documents add up to ${(total / 1048576).toFixed(1)} MB; the limit is 4 MB in total. Upload photos (they are shrunk automatically) instead of large PDFs.`,
+          fields: {},
+        });
     }
     const fd = new FormData();
     if (kind === "FULL") {
@@ -452,7 +461,7 @@ export function KycForm({
           {check(
             "privacy_consent",
             <>
-              I consent to APM Tours & Travels processing my personal data and documents for KYC and regulatory record-keeping as described in the{" "}
+              I consent to APB Forex Pvt. Ltd. processing my personal data and documents for KYC and regulatory record-keeping as described in the{" "}
               <Link href="/privacy" target="_blank" className="font-medium text-accent underline underline-offset-2">
                 Privacy Policy
               </Link>{" "}
@@ -477,7 +486,7 @@ export function KycForm({
       )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-        {store && mode === "checkout" && (
+        {mode === "checkout" && (
           <Button variant="secondary" size="lg" onClick={() => void run("SKIP")} disabled={!!busy} data-testid="skip-place-order">
             {busy === "SKIP" && <Loader2 className="h-4 w-4 animate-spin" />}
             Skip and place order

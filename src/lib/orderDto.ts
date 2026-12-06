@@ -143,11 +143,12 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
   const canPay = canPayOnline({ side, kycStatus: kyc, paymentStatus: o.paymentStatus as "NOT_DUE" | "PENDING" | "PAID", status });
   const needsKyc = status === "KYC_REJECTED" || (status === "PLACED" && kyc === "NOT_SUBMITTED");
   const nextStep =
-    status === "HANDED_OVER" ? "Completed. Thank you for exchanging with APM."
+    status === "HANDED_OVER" ? "Completed. Thank you for exchanging with APB."
     : status === "CANCELLED" ? "This order was cancelled."
     : status === "KYC_REJECTED" ? "Please re-upload your KYC documents."
     : canPay ? "KYC approved - complete your payment."
     : status === "KYC_SUBMITTED" ? "We are reviewing your KYC. You will be able to pay once it is approved."
+    : status === "PLACED" && fulfilment === "COURIER" ? "Complete your KYC online to continue. Your forex is dispatched after KYC approval and payment."
     : status === "PLACED" ? "Bring your original passport, visa and ticket to the store, or complete KYC online now."
     : status === "PAID" && fulfilment === "COURIER" ? "Payment received - we are preparing your courier."
     : status === "PAID" ? "Payment received - your forex is ready for pickup."

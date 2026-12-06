@@ -16,10 +16,8 @@ import {
   readDocuments,
   storeDocuments,
 } from "@/lib/kycIntake";
-import { getLiveOrderDto } from "@/lib/orderDto";
 import { nextOrderRef } from "@/lib/orderRef";
 import { buildQuote } from "@/lib/quoteService";
-import { publish } from "@/lib/realtime";
 import { orderDraftSchema } from "@/lib/schemas";
 import { orderToken } from "@/lib/tokens";
 import { zodFields } from "@/lib/api";
@@ -48,8 +46,6 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
 
   if (draft.side === "SELL" && draft.fulfilment === "COURIER")
     throw new IntakeError(400, "VALIDATION", "Selling forex is available for Store Pickup only.");
-  if (mode === "SKIP" && draft.fulfilment !== "STORE_PICKUP")
-    throw new IntakeError(422, "COMPLIANCE", "KYC is mandatory for Courier delivery.", undefined, "KYC-1");
 
   if (draft.side === "BUY") v.destination_country = v.destination_country ?? draft.destination_country ?? undefined;
   else v.destination_country = undefined;
@@ -133,7 +129,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         },
         events: {
           create: [
-            { type: "order.created", message: full ? "Order placed with online KYC" : "Order placed - KYC at the store", actor: "CUSTOMER", meta: { mode } },
+            { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - KYC to be completed online" : "Order placed - KYC at the store", actor: "CUSTOMER", meta: { mode } },
             ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length } }] : []),
           ],
         },
@@ -141,7 +137,5 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
     });
   });
 
-  const dto = await getLiveOrderDto(order.id);
-  publish("order.created", dto);
   return { ref: order.ref, token: orderToken(order.ref, order.mobile), id: order.id };
 }

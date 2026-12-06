@@ -2,20 +2,21 @@ import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { cn } from "@/lib/format";
 
-type Tab = "live" | "history" | "banners";
+type Tab = "live" | "history" | "banners" | "business";
 const TABS: { key: Tab; label: string; href: string; newTab: boolean }[] = [
   { key: "live", label: "Live Orders", href: "/admin", newTab: false },
   { key: "history", label: "Order History", href: "/admin/history", newTab: true },
   { key: "banners", label: "Banners", href: "/admin/banners", newTab: true },
+  { key: "business", label: "Business details", href: "/admin/business", newTab: true },
 ];
 
-/** Left-aligned title + tab bar. Live Orders opens in the same tab; History and Banners open new tabs. */
+/** Left-aligned title + tab bar. Live Orders opens in the same tab; the other sections open new tabs. */
 export function AdminHeader({ active, title, right, children }: { active?: Tab; title: string; right?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="border-b border-line bg-surface">
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-2 px-6 pt-4">
         <div className="mr-auto flex items-baseline gap-3">
-          <span className="font-display text-lg font-bold text-accent">APM Forex</span>
+          <span className="font-display text-lg font-bold text-accent">APB Forex</span>
           <h1 className="font-display text-lg font-semibold text-ink">{title}</h1>
         </div>
         {right}

@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { day, fillBuyKyc, goToCheckout, gotoHarness, upload } from "./checkout-helpers";
 
-test("Courier order: mandatory banner, cannot submit without documents, then submits", async ({ page }) => {
+test("Courier order: optional-KYC banner, cannot submit without documents, then submits", async ({ page }) => {
   await goToCheckout(page, "COURIER", { currency: "USD", amount: "400", mobile: "9811112222" });
-  await expect(page.getByTestId("notice-courier")).toContainText("KYC is mandatory for Courier delivery");
+  await expect(page.getByTestId("notice-courier")).toContainText("dispatched only after KYC approval");
   await expect(page.getByTestId("kyc-submit")).toHaveText(/Submit KYC & Place Order/);
 
   await fillBuyKyc(page);
@@ -16,8 +16,8 @@ test("Courier order: mandatory banner, cannot submit without documents, then sub
   await upload(page, ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "AIR_TICKET", "ADDRESS_PROOF", "PHOTO"]);
   await expect(page.getByTestId("kyc-incomplete")).toHaveCount(0);
   await page.getByTestId("kyc-submit").click();
-  await page.waitForURL(/\/order\/APM-\d{6}-\d{4}\?t=/);
-  await expect(page.getByTestId("order-ref")).toHaveText(/APM-\d{6}-\d{4}/);
+  await page.waitForURL(/\/order\/APB-\d{6}-\d{4}\?t=/);
+  await expect(page.getByTestId("order-ref")).toHaveText(/APB-\d{6}-\d{4}/);
   await expect(page.getByTestId("timeline")).toContainText("KYC submitted");
   await expect(page.getByTestId("pay-now")).toHaveCount(0);
 
@@ -51,10 +51,21 @@ test("Store pickup: Optional notice, fulfilment switch toggles notices/markers, 
   await page.locator('[name="travel_date"]').fill(day(15));
   await page.locator('[name="pickup_date"]').fill(day(3));
   await page.getByTestId("skip-banner").click();
-  await page.waitForURL(/\/order\/APM-/);
+  await page.waitForURL(/\/order\/APB-/);
   await expect(page.getByTestId("timeline")).toContainText("KYC at the store");
   await expect(page.getByTestId("next-step")).toContainText("store");
   await expect(page.getByTestId("reupload-kyc")).toBeVisible();
+});
+
+test("Courier order: Skip places a PLACED order and asks for online KYC", async ({ page }) => {
+  await goToCheckout(page, "COURIER", { currency: "USD", amount: "300", mobile: "9844445555" });
+  await page.locator('[name="travel_date"]').fill(day(12));
+  await page.getByTestId("skip-banner").click();
+  await page.waitForURL(/\/order\/APB-/);
+  await expect(page.getByTestId("timeline")).toContainText("KYC pending");
+  await expect(page.getByTestId("next-step")).toContainText("Complete your KYC online");
+  await expect(page.getByTestId("reupload-kyc")).toBeVisible();
+  await expect(page.getByTestId("pay-now")).toHaveCount(0);
 });
 
 test("Track Order: wrong mobile -> generic not-found; correct mobile -> timeline", async ({ page }) => {
@@ -62,7 +73,7 @@ test("Track Order: wrong mobile -> generic not-found; correct mobile -> timeline
   await page.locator('[name="travel_date"]').fill(day(10));
   await page.locator('[name="pickup_date"]').fill(day(2));
   await page.getByTestId("skip-place-order").click();
-  await page.waitForURL(/\/order\/APM-/);
+  await page.waitForURL(/\/order\/APB-/);
   const ref = (await page.getByTestId("order-ref").textContent())!.trim();
 
   await gotoHarness(page);
@@ -72,7 +83,7 @@ test("Track Order: wrong mobile -> generic not-found; correct mobile -> timeline
   await page.getByTestId("track-submit").click();
   await expect(page.getByTestId("track-error")).toHaveText("We couldn't find an order with that Order ID and mobile number.");
 
-  await page.getByTestId("track-ref").fill("APM-000000-9999");
+  await page.getByTestId("track-ref").fill("APB-000000-9999");
   await page.getByTestId("track-mobile").fill("9833334444");
   await page.getByTestId("track-submit").click();
   await expect(page.getByTestId("track-error")).toHaveText("We couldn't find an order with that Order ID and mobile number.");
@@ -84,8 +95,8 @@ test("Track Order: wrong mobile -> generic not-found; correct mobile -> timeline
 });
 
 test("order page requires the signed token", async ({ page, request }) => {
-  const res = await request.post("/api/track", { data: { ref: "APM-000000-0001", mobile: "9876543210" } });
+  const res = await request.post("/api/track", { data: { ref: "APB-000000-0001", mobile: "9876543210" } });
   expect(res.status()).toBe(404);
-  await page.goto("/order/APM-000000-0001?t=bogus");
+  await page.goto("/order/APB-000000-0001?t=bogus");
   await expect(page.getByTestId("order-locked")).toBeVisible();
 });

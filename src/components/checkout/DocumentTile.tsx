@@ -4,6 +4,7 @@ import { CheckCircle2, FileText, RefreshCw, Trash2, UploadCloud } from "lucide-r
 import { useEffect, useId, useRef, useState } from "react";
 import { COMPLIANCE } from "@/config/compliance";
 import { cn } from "@/lib/format";
+import { shrinkImage } from "@/lib/imageShrink";
 
 const ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf";
 
@@ -55,8 +56,12 @@ export function DocumentTile({
     };
   }, [file]);
 
-  const take = (f: File | undefined) => {
-    if (!f) return;
+  const take = async (picked: File | undefined) => {
+    if (!picked) return;
+    // type check first, then shrink photos so the size limit applies to what is actually uploaded
+    const typeErr = clientFileError(new File([], picked.name, { type: picked.type }));
+    if (typeErr) return setLocalErr(typeErr);
+    const f = await shrinkImage(picked);
     const err = clientFileError(f);
     setLocalErr(err);
     if (!err) onFile(f);
@@ -86,7 +91,7 @@ export function DocumentTile({
         onDrop={(e) => {
           e.preventDefault();
           setDrag(false);
-          take(e.dataTransfer.files?.[0]);
+          void take(e.dataTransfer.files?.[0]);
         }}
         className={cn(
           "relative flex min-h-[112px] items-center gap-3 rounded-2xl border border-dashed p-3 transition",
@@ -104,7 +109,7 @@ export function DocumentTile({
           aria-invalid={!!shownError}
           aria-describedby={`${id}-msg`}
           onChange={(e) => {
-            take(e.target.files?.[0]);
+            void take(e.target.files?.[0]);
             e.target.value = "";
           }}
         />

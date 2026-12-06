@@ -105,7 +105,7 @@ export default async function AdminLoginPage({
 
         <div className="mx-auto my-auto w-full max-w-sm py-12">
           <h1 className="font-display text-3xl font-bold tracking-tight text-ink">Welcome back</h1>
-          <p className="mt-2 text-sm text-ink-muted">Sign in to the APM Forex admin console.</p>
+          <p className="mt-2 text-sm text-ink-muted">Sign in to the APB Forex admin console.</p>
 
           <div className="mt-8">
             {!enabled ? (

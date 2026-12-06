@@ -123,8 +123,8 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
       OR: [
         { ref: { contains: up } },
         ...(digits.length >= 4 ? [{ mobile: { contains: digits } }] : []),
-        { customerName: { contains: q } },
-        { kyc: { fullName: { contains: q } } },
+        { customerName: { contains: q, mode: "insensitive" } },
+        { kyc: { fullName: { contains: q, mode: "insensitive" } } },
         { pan: up },
         { passportNumber: up },
       ],

@@ -1,5 +1,5 @@
 "use client";
-import { AlertTriangle, Loader2, ShoppingBag, Store, Truck } from "lucide-react";
+import { Loader2, ShoppingBag, Store, Truck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { useQuote, type QuoteParams } from "@/components/calculator/hooks";
@@ -148,9 +148,17 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
             })}
           </div>
           {fulfilment === "COURIER" ? (
-            <div role="status" data-testid="notice-courier" className="flex gap-3 rounded-2xl border border-warn/25 bg-warn-soft p-4 text-sm text-warn">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-              <p className="font-medium">KYC is mandatory for Courier delivery. Your order is dispatched only after KYC approval and online payment.</p>
+            <div role="status" data-testid="notice-courier" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm sm:flex-row sm:items-center">
+              <div className="flex flex-1 gap-3">
+                <span className="h-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Optional now</span>
+                <p className="text-ink">
+                  Complete KYC now, or skip and place your order - you can finish KYC online later from your order page. Your forex is dispatched
+                  only after KYC approval and online payment.
+                </p>
+              </div>
+              <Button variant="secondary" onClick={() => skipRef.current?.()} data-testid="skip-banner">
+                Skip and place order
+              </Button>
             </div>
           ) : (
             <div role="status" data-testid="notice-store" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm sm:flex-row sm:items-center">

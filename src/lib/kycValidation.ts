@@ -155,7 +155,7 @@ function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<strin
   }
 }
 
-/** Minimal validation for Store Pickup "Skip and place order" (KYC at the counter). */
+/** Minimal validation for "Skip and place order": KYC later online (Courier) or at the counter (Store Pickup). */
 export function validateSkip(v: KycValues, c: ValidationCtx): Record<string, string> {
   const out: Record<string, string> = {};
   validateSlotAndTravel(v, c, out);

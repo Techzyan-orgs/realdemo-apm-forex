@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Sell Foreign Currency in Kolkata",
-  description: "Sell your leftover foreign currency notes at transparent buy-back rates. Encashment certificate issued. APM Tours & Travels, Dum Dum.",
+  description: "Sell your leftover foreign currency notes at transparent buy-back rates. Encashment certificate issued. APB Forex Pvt. Ltd., Dum Dum.",
   alternates: { canonical: "/sell-forex" },
 };
 

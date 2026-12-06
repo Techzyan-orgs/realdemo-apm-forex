@@ -14,7 +14,6 @@ import { getLiveOrderDto } from "@/lib/orderDto";
 import { nextOrderRef } from "@/lib/orderRef";
 import { computeQuote } from "@/lib/pricing";
 import { getRateRows } from "@/lib/rates";
-import { publish } from "@/lib/realtime";
 import { getSettings } from "@/lib/settings";
 import { sha256, storage } from "@/lib/storage";
 
@@ -105,6 +104,5 @@ export async function POST(req: Request) {
     });
   });
   const dto = await getLiveOrderDto(order.id);
-  publish("order.created", dto);
   return json({ id: order.id, ref: order.ref, order: dto }, { status: 201 });
 }
