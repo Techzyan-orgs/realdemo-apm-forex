@@ -56,28 +56,42 @@ describe("orderActions", () => {
     const store = { fulfilment: "STORE_PICKUP" };
     expect(release({ ...store, status: "PAYMENT_PENDING", paymentStatus: "PENDING" })).toMatchObject({ action: "HAND_OVER", ready: true }); // pays at the counter
     expect(release({ ...store, status: "PLACED" }, { status: "NOT_SUBMITTED" })).toMatchObject({ ready: false, note: "Hand over after KYC approval" });
-    expect(release({ ...store, side: "SELL", status: "KYC_APPROVED", paymentStatus: "NOT_DUE" })?.ready).toBe(true);
+  });
+
+  it("offers hand-over for a paid Buy, an unpaid Buy at the store and a Sell order", () => {
+    const store = { fulfilment: "STORE_PICKUP" };
+    const ready = { action: "HAND_OVER", ready: true, note: "Ready to hand over" };
+    expect(release(store)).toEqual(ready); // paid online: no payment mode to enter
+    expect(release({ ...store, status: "PAYMENT_PENDING", paymentStatus: "PENDING", paymentMode: null, amountPaidInr: null })).toEqual(ready);
+    expect(release({ ...store, side: "SELL", status: "KYC_APPROVED", paymentStatus: "NOT_DUE", paymentMode: null, amountPaidInr: null })).toEqual(ready);
+    // paid, but still blocked: the real reason shows
+    expect(release({ ...store, ...mismatch })?.note).toBe("Hand over after the payer is confirmed");
+    expect(release({ ...store, totalInr: 52000 })?.note).toBe("Hand over after the balance is settled");
   });
 
   it("agrees with the state machine for every combination", () => {
     let n = 0;
+    for (const side of ["BUY", "SELL"])
     for (const status of ["PLACED", "KYC_SUBMITTED", "KYC_REJECTED", "KYC_APPROVED", "PAYMENT_PENDING", "PAID", "DISPATCHED", "HANDED_OVER", "CANCELLED"])
       for (const kyc of ["NOT_SUBMITTED", "SUBMITTED", "APPROVED", "REJECTED"])
         for (const paymentStatus of ["NOT_DUE", "PENDING", "PAID"])
           for (const fulfilment of ["COURIER", "STORE_PICKUP"])
             for (const extra of [{}, mismatch, { totalInr: 52000 }, { totalInr: 48000 }]) {
-              const o = row({ status, paymentStatus, fulfilment, dispatchedAt: status === "DISPATCHED" ? new Date() : null, ...extra }, { status: kyc });
+              const o = row({ side, status, paymentStatus, fulfilment, dispatchedAt: status === "DISPATCHED" ? new Date() : null, ...extra }, { status: kyc });
               const m = toMachineOrder(o);
               const a = orderActions(o);
               const dispatch = transition(m, { type: "DISPATCH", courierName: "BlueDart", awb: "123" }).ok;
-              const hand = transition(m, { type: "HAND_OVER", originalsSighted: true, inPerson: true, paymentMode: "CARD_OR_UPI_AT_STORE", cashAtStoreAllowed: false }).ok;
+              // whatever staff could send: no mode, a counter payment or a payout
+              const hand = ([undefined, "CARD_OR_UPI_AT_STORE", "BANK_TRANSFER_PAYOUT"] as const).some(
+                (paymentMode) => transition(m, { type: "HAND_OVER", originalsSighted: true, inPerson: true, paymentMode, cashAtStoreAllowed: false }).ok,
+              );
               expect(a.release?.ready && a.release.action === "DISPATCH" ? true : false).toBe(dispatch);
               expect(a.release?.ready && a.release.action === "HAND_OVER" ? true : false).toBe(hand);
               expect(!!a.settle).toBe(transition(m, { type: "SETTLE_BALANCE" }).ok);
               expect(!!a.cancel).toBe(transition(m, { type: "CANCEL" }).ok);
               n++;
             }
-    expect(n).toBe(9 * 4 * 3 * 2 * 4);
+    expect(n).toBe(2 * 9 * 4 * 3 * 2 * 4);
   });
 
   it("offers payer, balance and cancel actions with what the dialogs must show", () => {
@@ -176,6 +190,19 @@ describe("admin action routes", () => {
     expect((await patch({ payer_matches_applicant: true, ...names })).status).toBe(409);
     expect((await patch({ payer_matches_applicant: false })).status).toBe(200);
     expect(h.order!.payerMatchesApplicant).toBe(false);
+  });
+
+  it("hand-over: refuses counter money for an order paid online meanwhile, and saves nothing", async () => {
+    const body = { originals_sighted: true, in_person: true };
+    h.order = row({ fulfilment: "STORE_PICKUP" });
+    expect(await read(await handOver(req({ ...body, payment_mode: "CARD_OR_UPI_AT_STORE" }), ctx()))).toMatchObject({
+      status: 409,
+      body: { error: { code: "ALREADY_PAID", message: expect.stringMatching(/already paid online/i) } },
+    });
+    expect(h.order).toMatchObject({ status: "PAID", paymentMode: "ONLINE" });
+    expect(h.audits).toHaveLength(0);
+    expect((await handOver(req(body), ctx())).status).toBe(200);
+    expect(h.order).toMatchObject({ status: "HANDED_OVER", paymentMode: "ONLINE" });
   });
 
   it("hand-over never changes the payer confirmation", async () => {

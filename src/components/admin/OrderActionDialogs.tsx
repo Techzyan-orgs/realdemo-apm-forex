@@ -4,13 +4,13 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, NativeSelect } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
-import { formatInr } from "@/lib/format";
+import { cn, formatInr } from "@/lib/format";
 import type { LiveOrderDTO } from "@/lib/orderDto";
 import { COMPLIANCE } from "@/config/compliance";
 
 type HandOverCtx = { cashAtStoreAllowed: boolean; cashPayoutAllowed: boolean; aggregatePriorInr: number; residency: string };
 
-type Reply = { error?: { message?: string; rule_id?: string; fields?: Record<string, string> }; refundDueInr?: number };
+type Reply = { error?: { code?: string; message?: string; rule_id?: string; fields?: Record<string, string> }; refundDueInr?: number };
 
 /** Send an admin action. A lost connection comes back as an ordinary refusal with a message. */
 export async function postJson(url: string, body: unknown, method = "POST"): Promise<{ ok: boolean; json: Reply }> {
@@ -78,6 +78,8 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   const [mode, setMode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** the customer paid online while this dialog was open: what it shows is out of date */
+  const [paidMeanwhile, setPaidMeanwhile] = useState(false);
 
   useEffect(() => {
     fetch(`/api/admin/orders/${order.id}`).then(async (r) => setCtx((await r.json()).order?.handOver ?? null));
@@ -88,7 +90,7 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   const modes = needsPayout ? SELL_PAYOUT_MODES : needsStorePayment ? BUY_STORE_MODES : [];
   const disabledMode = (v: string) =>
     (v === "CASH_AT_STORE" && !ctx?.cashAtStoreAllowed) || (v === "CASH_PAYOUT" && !ctx?.cashPayoutAllowed);
-  const canSubmit = sighted && inPerson && (!modes.length || (mode && !disabledMode(mode))) && !!ctx;
+  const canSubmit = sighted && inPerson && (!modes.length || (mode && !disabledMode(mode))) && !!ctx && !paidMeanwhile;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -97,11 +99,12 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
     const { ok, json } = await postJson(`/api/admin/orders/${order.id}/hand-over`, {
       originals_sighted: sighted,
       in_person: inPerson,
-      ...(mode ? { payment_mode: mode } : {}),
+      ...(modes.length ? { payment_mode: mode } : {}),
     });
     setBusy(false);
     if (!ok) {
       setError(`${json.error?.rule_id ? `[${json.error.rule_id}] ` : ""}${json.error?.message ?? "Hand-over failed"}`);
+      setPaidMeanwhile(needsStorePayment && json.error?.code === "ALREADY_PAID");
       return;
     }
     toast({ title: `${order.ref} handed over`, tone: "success" });
@@ -123,7 +126,7 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
           </label>
         </fieldset>
 
-        {modes.length > 0 && (
+        {modes.length > 0 && !paidMeanwhile && (
           <Field
             label={needsPayout ? "Payout mode" : "Payment received at store"}
             required
@@ -157,10 +160,13 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
             {order.payerCheck === "NOT_COMPARED" && " The payer's name was not recorded: check that the applicant made the payment."}
           </p>
         )}
-        <p aria-live="polite" className="text-sm text-danger">{error}</p>
+        <div aria-live="polite" className={cn("text-sm text-danger", paidMeanwhile && "rounded-xl border border-danger/30 bg-danger/5 p-3")}>
+          {error && <p className={cn(paidMeanwhile && "font-medium")}>{error}</p>}
+          {paidMeanwhile && <p className="mt-1 text-ink">Nothing was saved. Close this window, check the payer on the updated order, then press Handed Over again.</p>}
+        </div>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={!canSubmit || busy}>{busy ? "Saving…" : "Confirm hand-over"}</Button>
+          <Button variant="secondary" onClick={onClose}>{paidMeanwhile ? "Close" : "Cancel"}</Button>
+          {!paidMeanwhile && <Button type="submit" disabled={!canSubmit || busy}>{busy ? "Saving…" : "Confirm hand-over"}</Button>}
         </div>
       </form>
     </Modal>

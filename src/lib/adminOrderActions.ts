@@ -45,12 +45,15 @@ export function orderActions(o: ActionRow): OrderActions {
   let release: OrderActions["release"] = null;
   if (!closed) {
     const dispatch = m.fulfilment === "COURIER" && !m.dispatched;
-    // the best case staff can enter in the dialog: what is left is what really blocks the order
+    // the best case staff can enter in the dialog: what is left is what really blocks the order.
+    // The dialog asks for a payment mode only for a payout (SELL) or money taken at the counter;
+    // an order already paid online is refused with one.
+    const asksMode = m.side === "SELL" || m.paymentStatus !== "PAID";
     const r = transition(
       m,
       dispatch
         ? { type: "DISPATCH", courierName: "-", awb: "-" }
-        : { type: "HAND_OVER", originalsSighted: true, inPerson: true, paymentMode: "CHEQUE_DD", cashAtStoreAllowed: true, cashPayoutAllowed: true },
+        : { type: "HAND_OVER", originalsSighted: true, inPerson: true, ...(asksMode ? { paymentMode: "CHEQUE_DD" } : {}), cashAtStoreAllowed: true, cashPayoutAllowed: true },
     );
     const verb = dispatch ? "Dispatch" : "Hand over";
     release = {

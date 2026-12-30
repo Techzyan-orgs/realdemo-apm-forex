@@ -90,3 +90,30 @@ test("cancelling a paid order from the drawer makes it refund due, and History f
   const found = page.locator("tbody tr", { has: page.locator(`[data-ref="${o.ref}"]`) });
   await expect(found.getByText(/^Refund due ₹/)).toBeVisible();
 });
+
+test("hand-over dialog left open while the customer pays online: refused clearly, then handed over without a payment mode", async ({ page }) => {
+  const o = await createDevOrder(page.request, { name: "Race Payer", amount: 350, fulfilment: "STORE_PICKUP" });
+  await approve(page, o.id);
+  await gotoAdmin(page);
+  const row = page.locator(`tr[data-order-ref="${o.ref}"]`);
+  await row.getByRole("button", { name: "Handed Over" }).click();
+  const dlg = page.getByRole("dialog");
+  for (const box of await dlg.getByRole("checkbox").all()) await box.check();
+  await dlg.getByLabel("Payment received at store").selectOption("CARD_OR_UPI_AT_STORE");
+  await prisma.order.update({
+    where: { id: o.id },
+    data: { status: "PAID", paymentStatus: "PAID", paymentMode: "ONLINE", paidAt: new Date(), payerName: "Race Payer", payerMatchesApplicant: true, amountPaidInr: o.order.totalInr },
+  });
+  await dlg.getByRole("button", { name: "Confirm hand-over" }).click();
+  await expect(dlg.getByText("already paid online")).toBeVisible();
+  await expect(dlg.getByRole("button", { name: "Confirm hand-over" })).toHaveCount(0);
+  await dlg.getByText("Close", { exact: true }).last().click();
+
+  await expect(row.getByText("Payment pending")).toHaveCount(0);
+  await row.getByRole("button", { name: "Handed Over" }).click();
+  await expect(dlg.getByText("Payment already received from")).toBeVisible();
+  await expect(dlg.getByLabel("Payment received at store")).toHaveCount(0);
+  for (const box of await dlg.getByRole("checkbox").all()) await box.check();
+  await dlg.getByRole("button", { name: "Confirm hand-over" }).click();
+  await expect(row).toHaveCount(0, { timeout: 3000 });
+});
