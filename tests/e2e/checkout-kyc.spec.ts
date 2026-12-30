@@ -21,7 +21,7 @@ test("Courier order: optional-KYC banner, cannot submit without documents, then 
   await page.waitForURL(/\/order\/APB-\d{6}-\d{4}\?t=/);
   await expect(page.getByTestId("order-ref")).toHaveText(/APB-\d{6}-\d{4}/);
   await expect(page.getByTestId("timeline")).toContainText("KYC submitted");
-  await expect(page.getByTestId("pay-now")).toHaveCount(0);
+  await expect(page.getByTestId("pay-now")).toBeVisible(); // payment does not wait for approval
 
   // draft cleared after submit
   const draft = await page.evaluate(() => sessionStorage.getItem("apm-order-draft"));
@@ -72,11 +72,24 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
   await expect(page.getByTestId("next-step")).toContainText("Complete your KYC online");
   await expect(page.getByTestId("documents-later")).toContainText("dispatched only after KYC approval and payment");
   await expect(page.getByTestId("documents-later-list")).toContainText("Recent photograph");
+
+  // pay before KYC: a PAN is mandatory, with a way out for those who have none
+  const orderUrl = page.url();
+  await page.goto((await page.getByTestId("pay-now").getAttribute("href"))!);
+  await expect(page.getByTestId("pay-no-pan")).toContainText("Complete your KYC first");
+  await page.getByTestId("pay-pan").fill("ABCDE1234F");
+  await page.getByTestId("pay-name").fill("Asha Verma");
+  await page.getByTestId("pay-confirm").check();
+  await page.getByTestId("pay-submit").click();
+  await page.waitForURL(orderUrl);
+  await expect(page.getByTestId("timeline")).toContainText("Payment received");
+  await expect(page.getByTestId("next-step")).toContainText("only after your KYC is approved");
   await expect(page.getByTestId("pay-now")).toHaveCount(0);
 
   await page.goto((await page.getByTestId("reupload-kyc").getAttribute("href"))!);
   await expect(page.getByTestId("kyc-restored")).toBeVisible();
   await expect(page.locator('[name="full_name"]')).toHaveValue("Asha Verma");
+  await expect(page.getByTestId("kyc-pan-on-file")).toHaveValue("ABXXXXXX4F");
 });
 
 test("OTP: a wrong code or a closed dialog places nothing and keeps the form; the server refuses an unverified order", async ({ page }) => {

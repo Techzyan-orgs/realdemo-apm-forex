@@ -1,17 +1,19 @@
 "use client";
 import { Loader2, ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { formatInr } from "@/lib/format";
-import { isKycName, isValidPan, normalizePan, type PanStep } from "@/lib/payIdentity";
+import { isFullName, isKycName, isValidPan, normalizePan, type PanStep } from "@/lib/payIdentity";
 
 type Err = { message: string; field?: "pan" | "payer" | "confirm" };
 
 /**
- * Last step before payment: PAN (only if the KYC has none) -> full name -> "Proceed to pay".
- * PAY-2: payment must come from the applicant's own account, so the name must match the KYC.
+ * Last step before payment: PAN (only if none is on file) -> full name -> "Proceed to pay".
+ * Can come before KYC. PAY-2: a name that differs from the KYC is accepted here, and staff check it
+ * before the forex is released.
  */
 export function PayForm({
   orderRef,
@@ -20,13 +22,17 @@ export function PayForm({
   kycName,
   provider,
   panStep,
+  kycHref,
 }: {
   orderRef: string;
   token: string;
   amountInr: number;
+  /** empty before KYC */
   kycName: string;
   provider: string;
   panStep: PanStep;
+  /** set while the KYC is still to be submitted */
+  kycHref: string | null;
 }) {
   const router = useRouter();
   const [pan, setPan] = useState("");
@@ -38,11 +44,12 @@ export function PayForm({
   const [err, setErr] = useState<Err | null>(null);
 
   const panReady = panStep.kind !== "ASK" || isValidPan(pan);
-  const nameReady = isKycName(payer, kycName);
+  const nameReady = isFullName(payer);
+  const nameDiffers = nameReady && !!kycName && !isKycName(payer, kycName);
   const panErr =
     err?.field === "pan" ? err.message : (panTouched || pan.length === 10) && !panReady ? (pan ? "PAN must look like ABCDE1234F" : "Enter your PAN") : undefined;
   const payerErr =
-    err?.field === "payer" ? err.message : payerTouched && !nameReady ? (payer.trim() ? "Must match the name on your KYC" : "Enter your full name") : undefined;
+    err?.field === "payer" ? err.message : payerTouched && !nameReady ? "Enter your full name" : undefined;
 
   const pay = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +61,7 @@ export function PayForm({
       const res = await fetch(`/api/orders/${orderRef}/pay`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, payer_name: payer, payer_confirmed: true, ...(panStep.kind === "ASK" ? { pan } : {}) }),
+        body: JSON.stringify({ token, payer_name: payer, amount_inr: amountInr, payer_confirmed: true, ...(panStep.kind === "ASK" ? { pan } : {}) }),
       });
       const j = await res.json().catch(() => null);
       if (!res.ok) {
@@ -87,10 +94,18 @@ export function PayForm({
           {formatInr(amountInr, 0)}
         </p>
       </div>
-      <div className="rounded-xl border border-line p-4 text-sm">
-        <p className="text-ink-muted">Applicant (as per KYC)</p>
-        <p className="font-medium text-ink">{kycName}</p>
-      </div>
+      {kycName && (
+        <div className="rounded-xl border border-line p-4 text-sm">
+          <p className="text-ink-muted">Applicant (as per KYC)</p>
+          <p className="font-medium text-ink">{kycName}</p>
+        </div>
+      )}
+      {kycHref && (
+        <p className="rounded-xl border border-line p-4 text-sm text-ink" data-testid="pay-before-kyc">
+          You can pay now, but <strong className="font-semibold">KYC is needed before your forex is released</strong>. The total can change if your KYC shows earlier
+          forex purchases this financial year (TCS).
+        </p>
+      )}
       <div>
         <label className="flex items-start gap-3 text-sm">
           <input
@@ -106,7 +121,7 @@ export function PayForm({
             data-testid="pay-confirm"
           />
           <span>
-            I confirm this payment is made from my own bank account or card, in the applicant&apos;s name.<span className="text-danger">*</span>
+            I confirm this payment is made from my own bank account or card.<span className="text-danger">*</span>
           </span>
         </label>
         <p id="pay-confirm-err" aria-live="polite" className={err?.field === "confirm" ? "ml-8 mt-1 text-xs text-danger" : "sr-only"}>
@@ -122,7 +137,7 @@ export function PayForm({
         </Field>
       )}
       {panStep.kind === "ASK" && (
-        <Field label="PAN" required error={panErr} hint="Mandatory for resident Indians. It will be added to your KYC.">
+        <Field label="PAN" required error={panErr} hint={panStep.beforeKyc ? "Needed to pay before KYC. It will be added to your KYC." : "Mandatory for resident Indians. It will be added to your KYC."}>
           {({ id, describedBy, invalid }) => (
             <Input
               id={id}
@@ -144,8 +159,17 @@ export function PayForm({
           )}
         </Field>
       )}
+      {panStep.kind === "ASK" && panStep.beforeKyc && kycHref && !panReady && (
+        <p className="text-sm text-ink-muted" data-testid="pay-no-pan">
+          No PAN (NRI or foreign national)?{" "}
+          <Link href={kycHref} className="font-medium text-accent underline underline-offset-2">
+            Complete your KYC first
+          </Link>
+          , then you can pay without one.
+        </p>
+      )}
       {panReady && (
-        <Field label={panStep.kind === "NOT_NEEDED" ? "Full name as per passport" : "Full name as per PAN"} required error={payerErr} hint="Must match the applicant's name on the KYC.">
+        <Field label={panStep.kind === "NOT_NEEDED" ? "Full name as per passport" : "Full name as per PAN"} required error={payerErr} hint={kycName ? "As it appears on your KYC." : "Use the traveller's name; it is compared with your KYC."}>
           {({ id, describedBy, invalid }) => (
             <Input
               id={id}
@@ -162,6 +186,11 @@ export function PayForm({
             />
           )}
         </Field>
+      )}
+      {nameDiffers && (
+        <p role="status" className="rounded-xl bg-warn-soft p-3 text-sm text-ink" data-testid="pay-name-differs">
+          This is different from the name on your KYC. You can still pay, but our team will check it with you before your forex is released.
+        </p>
       )}
       {err && !err.field && (
         <p role="alert" className="text-sm text-danger">

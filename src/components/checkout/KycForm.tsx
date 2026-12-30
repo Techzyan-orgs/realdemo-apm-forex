@@ -55,6 +55,7 @@ export function KycForm({
   onValuesChange,
   submit,
   skipRef,
+  panOnFile,
 }: {
   mode: KycFormMode;
   order: KycFormOrder;
@@ -65,6 +66,8 @@ export function KycForm({
   submit: (fd: FormData, kind: "FULL" | "SKIP") => Promise<SubmitResult>;
   /** checkout: lets the page banner trigger "Skip and place order" */
   skipRef?: React.RefObject<(() => void) | null>;
+  /** masked PAN given at payment: shown read-only, never replaced here */
+  panOnFile?: string | null;
 }) {
   const staff = mode === "staff";
   const today = istDateKey(new Date());
@@ -99,7 +102,7 @@ export function KycForm({
   const reqDocs = requiredDocsFor(values, ctx);
   const present = new Set<string>([...existingDocs, ...Object.keys(files).filter((k) => files[k as DocumentCode])]);
 
-  const live = attempt === "full" ? validateKyc(values, ctx, present, { staff }) : null;
+  const live = attempt === "full" ? validateKyc(values, ctx, present, { staff, panOnFile: !!panOnFile }) : null;
   const skipErr = attempt === "skip" ? validateSkip(values, ctx) : null;
   const fieldErr: Record<string, string> = { ...(serverErr?.fields ?? {}), ...(live?.fields ?? {}), ...(skipErr ?? {}) };
   const docErr = (code: string) => (live?.docs as Record<string, string> | undefined)?.[code] ?? serverErr?.fields[`doc.${code}`];
@@ -132,7 +135,7 @@ export function KycForm({
     const v = { ...values, mobile: values.mobile ? `+91${tenDigits(values.mobile)}` : undefined };
     if (kind === "FULL") {
       setAttempt("full");
-      const e = validateKyc(values, ctx, present, { staff });
+      const e = validateKyc(values, ctx, present, { staff, panOnFile: !!panOnFile });
       const keys = [...Object.keys(e.fields), ...Object.keys(e.docs).map((d) => `doc.${d}`)];
       if (keys.length) return setTimeout(() => focusFirstError(keys), 0);
     } else {
@@ -341,7 +344,13 @@ export function KycForm({
           Identity
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {text("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` })}
+          {panOnFile ? (
+            <Field label="PAN" hint="Given at payment. Contact us if it is wrong.">
+              {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} value={panOnFile} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid="kyc-pan-on-file" />}
+            </Field>
+          ) : (
+            text("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` })
+          )}
           {text("passport_number", "Passport number", { upper: true, placeholder: "A1234567" })}
           {text("passport_issue_date", "Passport issue date", { type: "date", max: today })}
           {text("passport_expiry_date", "Passport expiry date", { type: "date", min: today, hint: buy ? "Must be valid beyond your travel date." : undefined })}

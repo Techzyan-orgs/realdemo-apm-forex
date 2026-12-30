@@ -33,12 +33,13 @@ export default async function PayPage({ params, searchParams }: { params: Promis
               amountInr={num(order.totalInr)}
               kycName={order.kyc?.fullName ?? ""}
               provider={paymentProvider().name}
+              kycHref={s.needsKyc ? `/order/${order.ref}/kyc?t=${encodeURIComponent(token)}` : null}
               panStep={panStep({ residentialStatus: kyc?.residentialStatus, panOnFile: kyc?.pan || order.pan })}
             />
           </div>
         ) : (
           <p className="mt-4 text-sm text-ink-muted" data-testid="pay-unavailable">
-            {order.paymentStatus === "PAID" ? "This order is already paid." : "Online payment opens once your KYC has been approved."}
+            {s.paid ? "This order is already paid." : s.status === "KYC_REJECTED" ? "Please re-upload your KYC first. You can pay as soon as it is re-submitted." : "This order cannot be paid online."}
           </p>
         )}
         <Link href={back} className="mt-6 inline-block text-sm font-medium text-accent underline underline-offset-2">

@@ -186,7 +186,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
                   <span className="h-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Optional now</span>
                   <p className="text-ink">
                     Complete KYC now, or skip and place your order. If you skip, <strong className="font-semibold">you must submit your documents later</strong> from
-                    your order page. Your forex is dispatched only after KYC approval and payment.
+                    your order page. You can pay online before or after KYC, but your forex is dispatched only after KYC approval and payment.
                   </p>
                 </div>
                 <Button variant="secondary" onClick={() => skipRef.current?.()} data-testid="skip-banner">
@@ -208,7 +208,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
                 <p className="text-ink">
                   {sell
                     ? "Online KYC is optional for Store Pickup. Complete it now for a faster counter experience, or bring your originals and the currency to the store."
-                    : "Online KYC is optional for Store Pickup. Complete it now for a faster counter experience, or carry your originals to the store."}
+                    : "Online KYC is optional for Store Pickup. Complete it now for a faster counter experience, or carry your originals to the store. You can pay online or at the store; KYC is needed before your forex is released."}
                 </p>
               </div>
               <Button variant="secondary" onClick={() => skipRef.current?.()} data-testid="skip-banner">

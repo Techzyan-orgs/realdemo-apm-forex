@@ -33,14 +33,14 @@ export function DocumentsLaterList({ order, values }: { order: OrderFacts; value
 const noop = () => () => {};
 
 /** Order page, after "Skip and place order". Uses the answers kept in this tab, if there are any. */
-export function OrderDocumentsLater({ orderRef, order }: { orderRef: string; order: OrderFacts }) {
+export function OrderDocumentsLater({ orderRef, order, paid }: { orderRef: string; order: OrderFacts; paid: boolean }) {
   const raw = useSyncExternalStore(noop, () => readKycDraftRaw(orderRef), () => null);
   return (
     <div role="status" className="mt-4 rounded-2xl border border-line p-4 text-sm" data-testid="documents-later">
       <p className="font-semibold text-ink">Your documents are still to be submitted</p>
       <p className="mt-1 text-ink">
-        You placed this order without KYC. Use &quot;Complete KYC online&quot; to submit the documents below. Your forex is dispatched only after KYC approval and
-        payment.
+        You placed this order without KYC. Use &quot;Complete KYC online&quot; to submit the documents below.{" "}
+        {paid ? "Your payment is received, but your forex is dispatched only after KYC approval." : "You can pay before or after that. Your forex is dispatched only after KYC approval and payment."}
       </p>
       <DocumentsLaterList order={order} values={parseKycDraft(raw) ?? {}} />
     </div>

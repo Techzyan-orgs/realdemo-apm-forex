@@ -4,9 +4,9 @@ import { PrismaClient } from "@prisma/client";
 /**
  * Online payment for an order whose KYC is approved (seeded demo order "Demo Customer Three",
  * PAYMENT_PENDING, store pickup). The KYC already has a PAN, so it is shown
- * masked and only the name is asked. Covers Track -> Pay now -> PAY-2 payer check -> mock payment.
+ * masked and only the name is asked. Covers Track -> Pay now -> name check -> mock payment.
  */
-test("approved order: Pay now -> payer name must match KYC -> mock payment marks PAID", async ({ page }) => {
+test("approved order: Pay now -> PAN shown masked, name compared -> mock payment marks PAID", async ({ page }) => {
   const prisma = new PrismaClient();
   const order = await prisma.order.findFirstOrThrow({ where: { status: "PAYMENT_PENDING", customerName: "Demo Customer Three" } });
   await prisma.$disconnect();
@@ -31,14 +31,10 @@ test("approved order: Pay now -> payer name must match KYC -> mock payment marks
   await expect(page.getByTestId("pay-pan")).toHaveCount(0);
   await expect(page.getByTestId("pay-submit")).toBeDisabled();
 
+  // a different name is allowed but flagged
   await page.getByLabel("Full name as per PAN").fill("Someone Else");
-  await page.getByLabel("Full name as per PAN").blur();
-  await expect(page.getByText("Must match the name on your KYC")).toBeVisible();
-  await expect(page.getByTestId("pay-submit")).toBeDisabled();
-
-  // the server applies PAY-2 on its own
-  const forged = await page.request.post(`/api/orders/${order.ref}/pay`, { data: { token, payer_name: "Someone Else", payer_confirmed: true } });
-  expect(forged.status()).toBe(422);
+  await expect(page.getByTestId("pay-name-differs")).toBeVisible();
+  await expect(page.getByTestId("pay-submit")).toBeEnabled();
 
   await page.getByLabel("Full name as per PAN").fill("demo customer three");
   await page.getByTestId("pay-confirm").check();
@@ -85,5 +81,23 @@ test("no PAN on file: a resident is asked for it, an NRI is not", async ({ page 
   await page.getByTestId("pay-submit").click();
   await page.waitForURL(new RegExp(`/order/${paid.ref}\\?t=`));
   await expect(page.getByTestId("timeline")).toContainText("Payment received");
+  await prisma.$disconnect();
+});
+
+test("a payer name that differs from the KYC is accepted, and blocks hand-over until staff confirm it", async ({ page }) => {
+  const prisma = new PrismaClient();
+  const o = await prisma.order.findFirstOrThrow({ where: { customerName: "Demo Customer Three" } });
+  await prisma.order.update({ where: { id: o.id }, data: { status: "PAYMENT_PENDING", paymentStatus: "PENDING", paymentMode: null, paidAt: null, kyc: { update: { residentialStatus: "NRI / PIO / OCI" } } } });
+  const { token } = await (await page.request.post("/api/track", { data: { ref: o.ref, mobile: o.mobile } })).json();
+  const paid = await page.request.post(`/api/orders/${o.ref}/pay`, { data: { token, payer_name: "Someone Else", payer_confirmed: true } });
+  expect(paid.ok()).toBeTruthy();
+  await page.goto(`/order/${o.ref}?t=${token}`);
+  await expect(page.getByTestId("order-notices")).toContainText("different from the name on your KYC");
+
+  const handOver = { originals_sighted: true, in_person: true };
+  const refused = await page.request.post(`/api/admin/orders/${o.id}/hand-over`, { data: handOver });
+  expect((await refused.json()).error.rule_id).toBe("PAY-2");
+  expect((await page.request.patch(`/api/admin/orders/${o.id}`, { data: { payer_matches_applicant: true } })).ok()).toBeTruthy();
+  expect((await page.request.post(`/api/admin/orders/${o.id}/hand-over`, { data: handOver })).ok()).toBeTruthy();
   await prisma.$disconnect();
 });

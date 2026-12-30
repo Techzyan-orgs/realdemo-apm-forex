@@ -100,6 +100,11 @@ npm run dev
   Rule checks are in `src/lib/compliance.ts`, each tagged with its spec rule id (CAP-1, PAY-1 ...).
 - **Order lifecycle**: every status change goes through `src/lib/orderMachine.ts`, which writes an
   `OrderEvent` + `AuditLog` row and publishes a realtime event.
+- **Payment and KYC in either order**: a customer can pay online right after ordering, before KYC
+  (this replaces "KYC before payment" in `docs/spec.json`). `status` follows the KYC until it is
+  approved; `status = PAID` always means KYC approved *and* paid. Dispatch and hand-over require both,
+  plus no unconfirmed payer-name mismatch and no open balance. `src/lib/paymentFacts.ts` derives the
+  mismatch, balance (TCS changed by KYC after payment) and "refund due" (cancelled after payment).
 - **Realtime**: in-process EventEmitter (`src/lib/realtime.ts`) streamed to the admin via SSE at
   `GET /api/admin/stream`. This is single-process; for multiple instances swap the bus for
   Redis/Postgres LISTEN-NOTIFY.

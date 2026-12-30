@@ -18,8 +18,8 @@ const LANES: Lane[] = [
     color: "#0F766E",
     soft: "#E6F4F1",
     steps: [
-      { label: ["Online KYC"], icon: FileCheck2 },
-      { label: ["Online payment", "after KYC approval"], icon: CreditCard },
+      { label: ["Online KYC", "(needed before delivery)"], icon: FileCheck2 },
+      { label: ["Online payment", "(before or after KYC)"], icon: CreditCard },
       { label: ["Doorstep delivery", "(show original passport)"], icon: Truck },
     ],
   },
@@ -29,8 +29,8 @@ const LANES: Lane[] = [
     soft: "#EEF2FF",
     steps: [
       { label: ["Online KYC", "(optional, saves time)"], icon: FileCheck2 },
-      { label: ["Online payment", "after KYC approval"], icon: CreditCard },
-      { label: ["Pick up from store"], icon: PackageCheck },
+      { label: ["Online payment", "(before or after KYC)"], icon: CreditCard },
+      { label: ["Pick up from store", "after KYC approval"], icon: PackageCheck },
     ],
   },
   {
