@@ -42,6 +42,17 @@ export function withCashCheck(snapshot: unknown, totalInr: number, priorInr: num
   } as unknown as Prisma.InputJsonValue;
 }
 
+/**
+ * The customer sees the stored passport and account numbers only masked, so an empty field means "keep
+ * it". Filled in before validation, so the nationality format and cash-limit checks see the real value.
+ */
+export function keepStoredNumbers(v: KycValues, stored: { passportNumber: string | null; payoutAccountNumber: string | null }) {
+  v.passport_number = v.passport_number ?? stored.passportNumber ?? undefined;
+  // the field is hidden for other payout modes: something half-typed there must not replace the stored number
+  const typed = v.payout_mode === "BANK_TRANSFER_PAYOUT" || !stored.payoutAccountNumber ? v.payout_account_number : undefined;
+  v.payout_account_number = typed ?? stored.payoutAccountNumber ?? undefined;
+}
+
 const dayKey = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
 
 /** Store Pickup: a store or date chosen in the KYC form that differs from the order, with a note for the history. */
@@ -95,6 +106,7 @@ export async function submitKycForOrder(
   const panOnFile = order.kyc.pan;
   const panNote = checkPanChange(panOnFile, v.pan, { staff: who.staff, firstKyc: !order.kyc.submittedAt });
   v.pan = v.pan ?? panOnFile ?? undefined;
+  if (!who.staff) keepStoredNumbers(v, order.kyc);
 
   const files = await readDocuments(form);
   const present = new Set<string>([...order.kyc.documents.map((d) => d.type), ...files.map((f) => f.code)]);

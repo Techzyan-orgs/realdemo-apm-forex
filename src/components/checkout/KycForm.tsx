@@ -14,6 +14,7 @@ import { COMPLIANCE } from "@/config/compliance";
 import { COUNTRIES } from "@/data/countries";
 import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
 import { cn, formatInr } from "@/lib/format";
+import type { MaskedOnFile } from "@/lib/kycPrefill";
 import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type KycValues } from "@/lib/kycValidation";
 import { GENDERS, RESIDENTIAL_STATUSES, SOURCES_OF_FUNDS, VISA_STATUSES } from "@/lib/schemas";
 import { DocumentTile } from "./DocumentTile";
@@ -55,8 +56,8 @@ export function KycForm({
   onValuesChange,
   submit,
   skipRef,
-  panOnFile,
-  panChangeable = false,
+  onFile = {},
+  panLocked = false,
 }: {
   mode: KycFormMode;
   order: KycFormOrder;
@@ -67,10 +68,10 @@ export function KycForm({
   submit: (fd: FormData, kind: "FULL" | "SKIP") => Promise<SubmitResult>;
   /** checkout: lets the page banner trigger "Skip and place order"; `from` gets focus back if no order is placed */
   skipRef?: React.RefObject<((from: HTMLElement) => void) | null>;
-  /** masked PAN on file: shown read-only, and kept when no other PAN is typed */
-  panOnFile?: string | null;
-  /** offer "Change" next to it */
-  panChangeable?: boolean;
+  /** masked stored numbers: shown read-only with "Change", and kept when nothing else is typed */
+  onFile?: MaskedOnFile;
+  /** no "Change" for the PAN */
+  panLocked?: boolean;
 }) {
   const staff = mode === "staff";
   const today = istDateKey(new Date());
@@ -99,13 +100,13 @@ export function KycForm({
     () => ({ side: order.side, fulfilment: order.fulfilment, purpose: order.purpose, grossInr: order.grossInr, usdEquivalent: order.usdEquivalent }),
     [order.side, order.fulfilment, order.purpose, order.grossInr, order.usdEquivalent],
   );
-  const kycOptions = { staff, panOnFile: !!panOnFile, bookedPickupDate: order.pickupDate };
-  const [changingPan, setChangingPan] = useState(false);
+  const kycOptions = { staff, onFile: Object.keys(onFile), bookedPickupDate: order.pickupDate };
+  const [changing, setChanging] = useState<Partial<Record<keyof MaskedOnFile, boolean>>>({});
   const buy = order.side === "BUY";
   const courier = order.fulfilment === "COURIER";
   const store = order.fulfilment === "STORE_PICKUP";
   const required = requiredFieldsFor(values, ctx);
-  if (panOnFile) required.delete("pan"); // empty keeps the one on file
+  for (const k of Object.keys(onFile)) required.delete(k); // empty keeps the one on file
   const reqDocs = requiredDocsFor(values, ctx);
   const present = new Set<string>([...existingDocs, ...Object.keys(files).filter((k) => files[k as DocumentCode])]);
 
@@ -208,6 +209,49 @@ export function KycForm({
       )}
     </Field>
   );
+  /** A number that may be on file: masked and read-only, with "Change" unless `lockedHint` is given. */
+  const stored = (name: keyof MaskedOnFile, label: string, opts: Parameters<typeof text>[2], lockedHint?: string) => {
+    const mask = onFile[name];
+    if (!mask) return text(name, label, opts);
+    const id = name.replace(/_/g, "-");
+    const toggle = (open: boolean) => {
+      setValue(name, "");
+      setServerErr((e) => (e ? { ...e, fields: Object.fromEntries(Object.entries(e.fields).filter(([k]) => k !== name)) } : e));
+      setChanging((c) => ({ ...c, [name]: open }));
+    };
+    if (changing[name])
+      return (
+        <div>
+          {text(name, `New ${label === "PAN" ? label : label.toLowerCase()}`, { ...opts, hint: `Leave empty to keep ${mask}.` })}
+          <button type="button" className="mt-1 text-xs font-medium text-accent underline underline-offset-2" onClick={() => toggle(false)} data-testid={`kyc-${id}-keep`}>
+            Keep {mask}
+          </button>
+        </div>
+      );
+    return (
+      <Field label={label} error={fieldErr[name]} hint={lockedHint ?? "On file. It stays as it is unless you change it."}>
+        {({ id: inputId, describedBy, invalid }) => (
+          <div className="flex gap-2" data-field={name}>
+            {/* named so that a server error can bring the customer here; the value is only the mask and is never submitted */}
+            <Input id={inputId} name={name} aria-describedby={describedBy} aria-invalid={invalid} value={mask} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid={`kyc-${id}-on-file`} />
+            {!lockedHint && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  toggle(true);
+                  setTimeout(() => setFocus(name), 0);
+                }}
+                aria-label={`Change ${label}`}
+                data-testid={`kyc-${id}-change`}
+              >
+                Change
+              </Button>
+            )}
+          </div>
+        )}
+      </Field>
+    );
+  };
   const select = (name: keyof KycValues & string, label: string, options: readonly string[] | { v: string; l: string }[], opts: { hint?: React.ReactNode; className?: string; placeholder?: string } = {}) => (
     <Field label={label} required={required.has(name)} optional={!required.has(name)} error={fieldErr[name]} hint={opts.hint} className={opts.className}>
       {({ id, describedBy, invalid }) => (
@@ -352,35 +396,8 @@ export function KycForm({
           Identity
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {panOnFile && !changingPan ? (
-            <Field label="PAN" hint={panChangeable ? "On file. It stays as it is unless you change it." : "Given at payment. Contact us if it is wrong."}>
-              {({ id, describedBy }) => (
-                <div className="flex gap-2">
-                  <Input id={id} aria-describedby={describedBy} value={panOnFile} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid="kyc-pan-on-file" />
-                  {panChangeable && (
-                    <Button variant="secondary" onClick={() => { setChangingPan(true); setTimeout(() => setFocus("pan"), 0); }} aria-label="Change PAN" data-testid="kyc-pan-change">
-                      Change
-                    </Button>
-                  )}
-                </div>
-              )}
-            </Field>
-          ) : panOnFile ? (
-            <div>
-              {text("pan", "Corrected PAN", { upper: true, placeholder: "ABCDE1234F", hint: `Leave empty to keep ${panOnFile}.` })}
-              <button
-                type="button"
-                className="mt-1 text-xs font-medium text-accent underline underline-offset-2"
-                onClick={() => { setValue("pan", ""); setChangingPan(false); }}
-                data-testid="kyc-pan-keep"
-              >
-                Keep {panOnFile}
-              </button>
-            </div>
-          ) : (
-            text("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` })
-          )}
-          {text("passport_number", "Passport number", { upper: true, placeholder: "A1234567" })}
+          {stored("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` }, panLocked ? "Given at payment. Contact us if it is wrong." : undefined)}
+          {stored("passport_number", "Passport number", { upper: true, placeholder: "A1234567" })}
           {text("passport_issue_date", "Passport issue date", { type: "date", max: today })}
           {text("passport_expiry_date", "Passport expiry date", { type: "date", min: today, hint: buy ? "Must be valid beyond your travel date." : undefined })}
           {text("passport_place_of_issue", "Place of issue", { className: "sm:col-span-2" })}
@@ -444,7 +461,7 @@ export function KycForm({
           {values.payout_mode === "BANK_TRANSFER_PAYOUT" && (
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {text("payout_bank_account_name", "Account holder name", { className: "sm:col-span-2" })}
-              {text("payout_account_number", "Account number", { inputMode: "numeric" })}
+              {stored("payout_account_number", "Account number", { inputMode: "numeric" })}
               {text("payout_ifsc", "IFSC", { upper: true, placeholder: "HDFC0001234" })}
             </div>
           )}

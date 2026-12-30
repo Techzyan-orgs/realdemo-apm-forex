@@ -3,10 +3,9 @@ import Link from "next/link";
 import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
 import { ResubmitKyc } from "@/components/checkout/ResubmitKyc";
 import { prisma, num } from "@/lib/db";
-import { kycPrefill } from "@/lib/kycPrefill";
+import { kycPrefill, maskedOnFile } from "@/lib/kycPrefill";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
-import { maskPan } from "@/lib/payIdentity";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Upload KYC", robots: { index: false, follow: false } };
@@ -65,8 +64,8 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
           existingDocs={kyc?.documents.map((d) => d.type) ?? []}
           initialValues={kycPrefill(kyc)}
           restoreTyped={firstKyc}
-          panOnFile={kyc?.pan ? maskPan(kyc.pan) : null}
-          panChangeable={!firstKyc}
+          onFile={maskedOnFile(kyc)}
+          panLocked={firstKyc}
         />
       </div>
     </main>

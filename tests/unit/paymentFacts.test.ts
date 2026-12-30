@@ -67,7 +67,7 @@ describe("PAN given at payment, then typed again in the KYC", () => {
   it("the form does not ask for it again", () => {
     const ctx = { side: "BUY", fulfilment: "COURIER", purpose: "LEISURE", grossInr: 1, usdEquivalent: 1 } as const;
     expect(validateKyc({}, ctx, new Set()).fields.pan).toBeTruthy();
-    expect(validateKyc({}, ctx, new Set(), { panOnFile: true }).fields.pan).toBeUndefined();
+    expect(validateKyc({}, ctx, new Set(), { onFile: ["pan"] }).fields.pan).toBeUndefined();
   });
 });
 

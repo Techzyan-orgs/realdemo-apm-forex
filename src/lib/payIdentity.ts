@@ -14,6 +14,18 @@ export const isValidPan = (v: string | null | undefined) => PAN_RE.test(normaliz
 /** ABCDE1234F -> ABXXXXXX4F. The only form of a stored PAN that may reach the browser. */
 export const maskPan = (pan: string) => `${pan.slice(0, 2)}${"X".repeat(Math.max(0, pan.length - 4))}${pan.slice(-2)}`;
 
+/**
+ * Mask for any other stored number (passport, bank account), in the same style as the PAN: first and
+ * last two characters. Short values show less, never the whole value.
+ */
+export const maskStored = (v: string) => {
+  const head = v.length >= 8 ? 2 : 0;
+  const tail = v.length >= 5 ? 2 : 0;
+  return `${v.slice(0, head)}${"X".repeat(v.length - head - tail)}${tail ? v.slice(-tail) : ""}`;
+};
+/** Text that came from a mask, not a real number. */
+export const looksMasked = (v: string | null | undefined) => /X{3,}/i.test(v ?? "");
+
 const normName = (s: string | null | undefined) => (s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 /** PAY-2: is the payer name the KYC name (ignoring case and extra spaces)? A difference is flagged for staff, not refused. */
 export const isKycName = (entered: string, kycName: string | null | undefined) => normName(entered) !== "" && normName(entered) === normName(kycName);

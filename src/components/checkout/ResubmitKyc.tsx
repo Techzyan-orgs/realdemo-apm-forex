@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { clearKycDraft, loadKycDraft } from "@/lib/kycDraft";
+import type { MaskedOnFile } from "@/lib/kycPrefill";
 import type { KycValues } from "@/lib/kycValidation";
 import { KycForm, type KycFormOrder, type StoreOpt, type SubmitResult } from "./KycForm";
 
@@ -14,10 +15,10 @@ type Props = {
   initialValues: Partial<KycValues>;
   /** first KYC for an order placed with "Skip": prefill what was typed at checkout in this tab */
   restoreTyped: boolean;
-  /** masked PAN from the payment page or an earlier KYC */
-  panOnFile: string | null;
-  /** a rejected KYC may correct it; the first KYC may not replace the one given at payment */
-  panChangeable: boolean;
+  /** masked numbers from the payment page (PAN) or an earlier KYC */
+  onFile: MaskedOnFile;
+  /** the first KYC may not replace the PAN given at payment; after a rejection it can be corrected */
+  panLocked: boolean;
 };
 
 const noop = () => () => {};
@@ -32,12 +33,12 @@ export function ResubmitKyc(props: Props) {
   return <ResubmitForm {...props} />;
 }
 
-function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialValues, restoreTyped, panOnFile, panChangeable }: Props) {
+function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialValues, restoreTyped, onFile, panLocked }: Props) {
   const router = useRouter();
   const [typed] = useState(() => {
     const kept = restoreTyped ? loadKycDraft(orderRef) : null;
     // the PAN given at payment wins over one typed at checkout
-    if (kept && panOnFile) delete kept.pan;
+    if (kept && onFile.pan) delete kept.pan;
     return kept;
   });
   const submit = async (fd: FormData): Promise<SubmitResult> => {
@@ -62,7 +63,7 @@ function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialVal
           We filled in the details you typed at checkout. Please check them, then add your documents and declarations.
         </p>
       )}
-      <KycForm mode="resubmit" order={order} stores={stores} existingDocs={existingDocs} initialValues={{ ...initialValues, ...typed }} submit={submit} panOnFile={panOnFile} panChangeable={panChangeable} />
+      <KycForm mode="resubmit" order={order} stores={stores} existingDocs={existingDocs} initialValues={{ ...initialValues, ...typed }} submit={submit} onFile={onFile} panLocked={panLocked} />
     </>
   );
 }

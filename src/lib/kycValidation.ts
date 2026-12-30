@@ -16,6 +16,7 @@ import {
   type KycContext,
 } from "@/lib/compliance";
 import type { Side } from "@/lib/pricing";
+import { looksMasked } from "@/lib/payIdentity";
 import { INDIAN_PASSPORT_RE } from "@/lib/schemas";
 
 export type KycValues = {
@@ -165,8 +166,8 @@ export function validateSkip(v: KycValues, c: ValidationCtx): Record<string, str
 
 export type KycOptions = {
   staff?: boolean;
-  /** a PAN is on file (shown masked), so an empty field means "keep it" */
-  panOnFile?: boolean;
+  /** fields with a value on file (shown masked), so an empty one means "keep it" */
+  onFile?: readonly string[];
   /** staff only: the order's own pickup date (YYYY-MM-DD), accepted unchanged even if it has passed */
   bookedPickupDate?: string | null;
 };
@@ -180,7 +181,7 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
 
   for (const k of required) {
     if (k === "prior_lrs_inr") continue; // defaults to 0
-    if (k === "pan" && opts.panOnFile) continue;
+    if (opts.onFile?.includes(k)) continue;
     if (blank((v as Record<string, unknown>)[k])) fields[k] = `${FIELD_LABELS[k] ?? k} is required`;
   }
 
@@ -193,6 +194,7 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
   if (v.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v.pan.toUpperCase())) fields.pan = "PAN must look like ABCDE1234F";
   if (v.passport_number && /^indian?$/i.test((v.nationality ?? "").trim()) && !INDIAN_PASSPORT_RE.test(v.passport_number.toUpperCase()))
     fields.passport_number = "Indian passport numbers look like A1234567";
+  for (const k of ["passport_number", "payout_account_number"] as const) if (looksMasked(v[k])) fields[k] = `Type the full ${FIELD_LABELS[k].toLowerCase()}`;
   if (v.passport_issue_date && v.passport_issue_date > today) fields.passport_issue_date = "Issue date cannot be in the future";
   if (v.passport_expiry_date) {
     if (v.passport_expiry_date <= today) fields.passport_expiry_date = "Passport has expired";
