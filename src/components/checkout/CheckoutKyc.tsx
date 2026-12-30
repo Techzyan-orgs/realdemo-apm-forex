@@ -6,15 +6,29 @@ import { useQuote, type QuoteParams } from "@/components/calculator/hooks";
 import { Button } from "@/components/ui/Button";
 import type { KycValues } from "@/lib/kycValidation";
 import { cn } from "@/lib/format";
+import { saveKycDraft } from "@/lib/kycDraft";
 import { useOrderDraft } from "@/stores/orderDraft";
 import { useUi } from "@/stores/ui";
+import { DocumentsLaterList } from "./DocumentsLater";
 import { KycForm, type StoreOpt, type SubmitResult } from "./KycForm";
 import { OrderSummary } from "./OrderSummary";
+import { useOtpStep } from "./useOtpStep";
 
 const noop = () => () => {};
 const useIsClient = () => useSyncExternalStore(noop, () => true, () => false);
 
-type Watched = Pick<KycValues, "destination_country" | "prior_lrs_inr" | "funded_by_education_loan" | "pan" | "passport_number" | "travel_date">;
+type Watched = Pick<
+  KycValues,
+  | "destination_country"
+  | "prior_lrs_inr"
+  | "funded_by_education_loan"
+  | "pan"
+  | "passport_number"
+  | "travel_date"
+  | "residential_status"
+  | "visa_status"
+  | "address_differs_from_passport"
+>;
 
 export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
   const isClient = useIsClient();
@@ -24,6 +38,9 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
   const [watched, setWatched] = useState<Watched>({});
   const [placed, setPlaced] = useState(false);
   const skipRef = useRef<(() => void) | null>(null);
+  /** everything typed so far; kept in this tab if the customer skips KYC */
+  const typedRef = useRef<KycValues>({});
+  const otp = useOtpStep();
 
   const fulfilment = draft.side === "SELL" ? "STORE_PICKUP" : (draft.fulfilment ?? "COURIER");
   const lines = draft.lines.filter((l) => l.amount && l.amount > 0).map((l) => ({ currency: l.currency, amount: l.amount as number }));
@@ -45,6 +62,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
   const { result, loading } = useQuote(isClient && !placed ? params : null);
 
   const onValuesChange = useCallback((v: KycValues) => {
+    typedRef.current = v;
     setWatched((w) => {
       const n: Watched = {
         destination_country: v.destination_country,
@@ -53,6 +71,9 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
         pan: v.pan,
         passport_number: v.passport_number,
         travel_date: v.travel_date,
+        residential_status: v.residential_status,
+        visa_status: v.visa_status,
+        address_differs_from_passport: v.address_differs_from_passport,
       };
       return JSON.stringify(n) === JSON.stringify(w) ? w : n;
     });
@@ -81,7 +102,13 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
       </div>
     );
 
+  /** Called by KycForm once its own validation has passed: OTP first, then the order. */
   const submit = async (fd: FormData, kind: "FULL" | "SKIP"): Promise<SubmitResult> => {
+    const blocked = loading ? undefined : result?.compliance.results.find((r) => r.status === "fail");
+    if (blocked) return { ok: false, message: blocked.message, ruleId: blocked.ruleId };
+    const proof = await otp.verify(draft.mobile);
+    if (!proof) return { ok: false, message: "Your order has not been placed. Verify your mobile number to place it." };
+    fd.set("otp", proof);
     fd.set(
       "draft",
       JSON.stringify({
@@ -97,12 +124,17 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
     try {
       const res = await fetch("/api/orders", { method: "POST", body: fd });
       const j = await res.json().catch(() => null);
-      if (!res.ok) return { ok: false, message: j?.error?.message ?? "Could not place the order.", fields: j?.error?.fields, ruleId: j?.error?.rule_id };
+      if (!res.ok) {
+        otp.finish({ usable: !String(j?.error?.code ?? "").startsWith("OTP_") });
+        return { ok: false, message: j?.error?.message ?? "Could not place the order.", fields: j?.error?.fields, ruleId: j?.error?.rule_id };
+      }
+      if (kind === "SKIP") saveKycDraft(j.ref, typedRef.current);
       setPlaced(true);
       useOrderDraft.getState().reset();
       router.push(j.redirect);
       return { ok: true };
     } catch {
+      otp.finish({ usable: true });
       return { ok: false, message: "Network error - please try again." };
     }
   };
@@ -148,17 +180,26 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
             })}
           </div>
           {fulfilment === "COURIER" ? (
-            <div role="status" data-testid="notice-courier" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm sm:flex-row sm:items-center">
-              <div className="flex flex-1 gap-3">
-                <span className="h-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Optional now</span>
-                <p className="text-ink">
-                  Complete KYC now, or skip and place your order - you can finish KYC online later from your order page. Your forex is dispatched
-                  only after KYC approval and online payment.
-                </p>
+            <div role="status" data-testid="notice-courier" className="rounded-2xl border border-line bg-surface p-4 text-sm">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="flex flex-1 gap-3">
+                  <span className="h-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Optional now</span>
+                  <p className="text-ink">
+                    Complete KYC now, or skip and place your order. If you skip, <strong className="font-semibold">you must submit your documents later</strong> from
+                    your order page. You can pay online before or after KYC, but your forex is dispatched only after KYC approval and payment.
+                  </p>
+                </div>
+                <Button variant="secondary" onClick={() => skipRef.current?.()} data-testid="skip-banner">
+                  Skip and place order
+                </Button>
               </div>
-              <Button variant="secondary" onClick={() => skipRef.current?.()} data-testid="skip-banner">
-                Skip and place order
-              </Button>
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="font-medium text-ink">Documents you will need</p>
+                <DocumentsLaterList
+                  order={{ side: draft.side, purpose, fulfilment, grossInr: result?.quote.grossInr ?? 0, usdEquivalent: result?.quote.usdEquivalent ?? 0 }}
+                  values={watched}
+                />
+              </div>
             </div>
           ) : (
             <div role="status" data-testid="notice-store" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm sm:flex-row sm:items-center">
@@ -167,7 +208,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
                 <p className="text-ink">
                   {sell
                     ? "Online KYC is optional for Store Pickup. Complete it now for a faster counter experience, or bring your originals and the currency to the store."
-                    : "Online KYC is optional for Store Pickup. Complete it now for a faster counter experience, or carry your originals to the store."}
+                    : "Online KYC is optional for Store Pickup. Complete it now for a faster counter experience, or carry your originals to the store. You can pay online or at the store; KYC is needed before your forex is released."}
                 </p>
               </div>
               <Button variant="secondary" onClick={() => skipRef.current?.()} data-testid="skip-banner">
@@ -214,6 +255,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
         destination={destination}
         onEdit={() => openCalculator({ screen: "list" })}
       />
+      {otp.dialog}
     </div>
   );
 }

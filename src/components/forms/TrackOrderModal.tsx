@@ -83,6 +83,11 @@ export function TrackOrderModal() {
         ) : (
           <div className="space-y-5" data-testid="track-result">
             <p className="rounded-xl bg-accent-soft p-3 text-sm text-ink">{res.order.nextStep}</p>
+            {res.order.notices.map((n) => (
+              <p key={n} className="rounded-xl bg-warn-soft p-3 text-sm text-ink" data-testid="track-notice">
+                {n}
+              </p>
+            ))}
             <Timeline steps={res.order.timeline} />
             <div className="flex flex-wrap gap-2">
               {res.order.canPay && (

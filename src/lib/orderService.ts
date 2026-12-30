@@ -1,6 +1,6 @@
 /**
  * Order creation (POST /api/orders). Re-validates everything server-side, re-prices via buildQuote,
- * runs compliance checks, and writes Order + lines + KycRecord + documents + events in one transaction.
+ * runs compliance checks, requires a verified mobile (src/lib/otp.ts), and writes Order + lines + KycRecord + documents + events in one transaction.
  */
 import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
@@ -17,6 +17,8 @@ import {
   storeDocuments,
 } from "@/lib/kycIntake";
 import { nextOrderRef } from "@/lib/orderRef";
+import { assertOtpVerified, consumeOtp } from "@/lib/otp";
+import { otpProvider } from "@/lib/otpProvider";
 import { buildQuote } from "@/lib/quoteService";
 import { orderDraftSchema } from "@/lib/schemas";
 import { orderToken } from "@/lib/tokens";
@@ -43,6 +45,9 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   const draft = draftParsed.data;
   const mode = form.get("mode") === "SKIP" ? "SKIP" : "FULL";
   const v = parseKycValues(parseJsonField(form, "kyc"));
+  const otpField = form.get("otp");
+  const otpProof = typeof otpField === "string" ? otpField : null;
+  await assertOtpVerified(otpProof, draft.mobile);
 
   if (draft.side === "SELL" && draft.fulfilment === "COURIER")
     throw new IntakeError(400, "VALIDATION", "Selling forex is available for Store Pickup only.");
@@ -89,7 +94,9 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   const stored = await storeDocuments(files);
   const kycData = full ? kycRecordData(v, { ip: meta.ip, userAgent: meta.userAgent, now, enteredBy: "CUSTOMER", withDeclarations: true }) : null;
 
+  const mobileVerified = otpProvider().name === "demo" ? "Mobile number verified (demo code, no SMS)" : "Mobile number verified by OTP";
   const order = await prisma.$transaction(async (tx) => {
+    await consumeOtp(tx, otpProof, draft.mobile);
     const ref = await nextOrderRef(tx, now);
     return tx.order.create({
       data: {
@@ -130,6 +137,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         events: {
           create: [
             { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - KYC to be completed online" : "Order placed - KYC at the store", actor: "CUSTOMER", meta: { mode } },
+            { type: "mobile.verified", message: mobileVerified, actor: "CUSTOMER", meta: {} },
             ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length } }] : []),
           ],
         },

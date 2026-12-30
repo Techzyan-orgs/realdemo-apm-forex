@@ -41,7 +41,7 @@ const CARDS = [
     icon: Clock3,
     points: [
       "Fast online KYC review",
-      "Pay online as soon as KYC is approved",
+      "Pay online right after you order",
       "Same-day store pickup where available",
       "Status updates at every step",
     ],

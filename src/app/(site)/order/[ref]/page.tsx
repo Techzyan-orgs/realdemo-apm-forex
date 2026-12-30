@@ -1,12 +1,14 @@
-import { CheckCircle2, CreditCard, Upload } from "lucide-react";
+import { CheckCircle2, CreditCard, Upload, XCircle } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CopyRef } from "@/components/checkout/CopyRef";
+import { OrderDocumentsLater } from "@/components/checkout/DocumentsLater";
 import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
 import { Timeline } from "@/components/checkout/Timeline";
 import { buttonClass } from "@/components/ui/Button";
 import { countryName } from "@/data/countries";
 import { purposeLabel } from "@/data/purposes";
+import { num } from "@/lib/db";
 import { formatForex, formatInr } from "@/lib/format";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
@@ -26,9 +28,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-24 sm:px-6 lg:pt-28">
       <div className="rounded-[20px] border border-line bg-surface p-6 sm:p-8">
         <div className="flex items-start gap-3">
-          <CheckCircle2 className="mt-1 h-7 w-7 shrink-0 text-success" />
+          {s.status === "CANCELLED" ? <XCircle className="mt-1 h-7 w-7 shrink-0 text-danger" /> : <CheckCircle2 className="mt-1 h-7 w-7 shrink-0 text-success" />}
           <div className="min-w-0">
-            <h1 className="font-display text-2xl font-semibold">{s.status === "HANDED_OVER" ? "Order completed" : "Order received"}</h1>
+            <h1 className="font-display text-2xl font-semibold">{s.status === "HANDED_OVER" ? "Order completed" : s.status === "CANCELLED" ? "Order cancelled" : "Order received"}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-sm text-ink-muted">Order ID</span>
               <span className="num font-display text-lg font-semibold tracking-wide" data-testid="order-ref">
@@ -50,12 +52,28 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               </Link>
             )}
             {s.needsKyc && (
-              <Link href={`/order/${s.ref}/kyc${q}`} className={buttonClass(s.status === "KYC_REJECTED" ? "primary" : "secondary", "md")} data-testid="reupload-kyc">
+              <Link href={`/order/${s.ref}/kyc${q}`} className={buttonClass(s.canPay ? "secondary" : "primary", "md")} data-testid="reupload-kyc">
                 <Upload className="h-4 w-4" /> {s.status === "KYC_REJECTED" ? "Re-upload KYC" : "Complete KYC online"}
               </Link>
             )}
           </div>
         </div>
+
+        {s.notices.length > 0 && (
+          <ul className="mt-4 space-y-2 rounded-2xl bg-warn-soft p-4 text-sm text-ink" data-testid="order-notices">
+            {s.notices.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        )}
+
+        {s.status === "PLACED" && s.needsKyc && s.fulfilment === "COURIER" && (
+          <OrderDocumentsLater
+            orderRef={s.ref}
+            paid={s.paid}
+            order={{ side: s.side, purpose: order.purpose, fulfilment: s.fulfilment, grossInr: num(order.grossInr), usdEquivalent: num(order.usdEquivalent) }}
+          />
+        )}
 
         <div className="mt-8 grid gap-8 sm:grid-cols-2">
           <section aria-labelledby="tl">
@@ -90,7 +108,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                 <dd>{s.fulfilment === "COURIER" ? "Courier" : "Store Pickup"}</dd>
               </div>
               <div className="flex justify-between border-t border-line pt-2 text-base font-semibold">
-                <dt>{s.side === "BUY" ? "Amount payable" : "Amount receivable"}</dt>
+                <dt>{s.side === "BUY" ? (s.paid ? "Order total" : "Amount payable") : "Amount receivable"}</dt>
                 <dd className="num">{formatInr(s.totalInr, 0)}</dd>
               </div>
             </dl>

@@ -32,7 +32,7 @@ export default async function BuyForexPage() {
   const faq = [
     {
       q: "When are rates locked?",
-      a: "Rates shown are indicative. Your rate is locked when you pay online (after KYC approval) or when you pay at the counter.",
+      a: "Rates shown are indicative. Your rate is locked when you pay online (before or after KYC) or when you pay at the counter.",
     },
     {
       q: "How is GST calculated?",
@@ -61,7 +61,7 @@ export default async function BuyForexPage() {
       <PageHero
         eyebrow="Buy forex"
         title="Foreign currency for your trip, ready when you are"
-        intro="Choose your currency and amount, complete KYC online and pay after approval. Get it delivered to your door or pick it up at our Dum Dum store."
+        intro="Choose your currency and amount, then pay and complete KYC online in either order. Once your KYC is approved, get it delivered to your door or pick it up at our Dum Dum store."
         side="BUY"
         currencies={currencies.map((c) => ({ code: c.code, name: c.name, countries: c.countries, buyRate: c.buyRate, sellRate: c.sellRate }))}
       />

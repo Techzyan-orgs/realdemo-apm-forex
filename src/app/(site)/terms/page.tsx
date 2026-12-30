@@ -18,13 +18,13 @@ export default async function TermsPage() {
       <h2>Eligibility and KYC</h2>
       <ul>
         <li>Forex is sold only to the traveller, for their own use, against their own identification.</li>
-        <li>Orders are subject to KYC approval and the limits prescribed by RBI.</li>
+        <li>Orders are subject to KYC approval and the limits prescribed by RBI. You may pay online before KYC, but forex is dispatched or handed over only after your KYC is approved.</li>
         <li>Original documents must be shown at hand-over; forex is handed only to the applicant in person.</li>
       </ul>
       <h2>Payments</h2>
-      <p>Payments must come from the applicant&apos;s own bank account or card. Cash is accepted only within RBI limits.</p>
+      <p>Payments must come from the applicant&apos;s own bank account or card. If the payer&apos;s name differs from the KYC, we check it before releasing the forex. If your KYC changes the tax (TCS) on an order you have already paid, the difference is settled before release. Cash is accepted only within RBI limits.</p>
       <h2>Cancellations</h2>
-      <p>Placeholder: cancellation and refund terms to be defined by the business.</p>
+      <p>If we cancel an order you have paid for, for example because KYC could not be approved, a refund is arranged. Placeholder: detailed cancellation and refund terms to be defined by the business.</p>
       <h2>Governing law</h2>
       <p>These terms are governed by the laws of India; courts at Kolkata have jurisdiction.</p>
     </LegalPage>

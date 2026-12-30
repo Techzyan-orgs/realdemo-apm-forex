@@ -91,3 +91,10 @@ export async function upload(page: Page, codes: string[]) {
     });
   }
 }
+
+/** The OTP step shown after "Place order": read the demo code from the screen and confirm it. */
+export async function confirmOtp(page: Page) {
+  await expect(page.getByTestId("otp-demo")).toContainText("no SMS was sent");
+  await page.getByTestId("otp-input").fill((await page.getByTestId("otp-demo-code").textContent())!.trim());
+  await page.getByTestId("otp-verify").click();
+}

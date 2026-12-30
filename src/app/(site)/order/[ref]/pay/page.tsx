@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
 import { PayForm } from "@/components/checkout/PayForm";
-import { num } from "@/lib/db";
+import { num, prisma } from "@/lib/db";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
+import { panStep } from "@/lib/payIdentity";
 import { paymentProvider } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,8 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   if (!access) return <OrderAccessDenied />;
   const { order, token } = access;
   const s = toPublicStatus(order);
+  // the full PAN stays on the server: PayForm only gets the masked form
+  const kyc = s.canPay ? await prisma.kycRecord.findUnique({ where: { orderId: order.id }, select: { pan: true, residentialStatus: true } }) : null;
   const back = `/order/${order.ref}?t=${encodeURIComponent(token)}`;
 
   return (
@@ -24,11 +27,19 @@ export default async function PayPage({ params, searchParams }: { params: Promis
         <h1 className="font-display text-2xl font-semibold">Pay for {order.ref}</h1>
         {s.canPay ? (
           <div className="mt-6">
-            <PayForm orderRef={order.ref} token={token} amountInr={num(order.totalInr)} kycName={order.kyc?.fullName ?? ""} provider={paymentProvider().name} />
+            <PayForm
+              orderRef={order.ref}
+              token={token}
+              amountInr={num(order.totalInr)}
+              kycName={order.kyc?.fullName ?? ""}
+              provider={paymentProvider().name}
+              kycHref={s.needsKyc ? `/order/${order.ref}/kyc?t=${encodeURIComponent(token)}` : null}
+              panStep={panStep({ residentialStatus: kyc?.residentialStatus, panOnFile: kyc?.pan || order.pan })}
+            />
           </div>
         ) : (
           <p className="mt-4 text-sm text-ink-muted" data-testid="pay-unavailable">
-            {order.paymentStatus === "PAID" ? "This order is already paid." : "Online payment opens once your KYC has been approved."}
+            {s.paid ? "This order is already paid." : s.status === "KYC_REJECTED" ? "Please re-upload your KYC first. You can pay as soon as it is re-submitted." : "This order cannot be paid online."}
           </p>
         )}
         <Link href={back} className="mt-6 inline-block text-sm font-medium text-accent underline underline-offset-2">

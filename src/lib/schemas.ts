@@ -193,6 +193,13 @@ export const documentTypeSchema = z.enum(DOCUMENT_CODES);
 
 export const trackSchema = z.object({ ref: z.string().trim().toUpperCase().min(5).max(40), mobile: mobileSchema });
 
+export const otpSendSchema = z.object({ mobile: mobileSchema });
+export const otpVerifySchema = z.object({
+  challenge_id: z.string().min(10).max(64),
+  mobile: mobileSchema,
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code"),
+});
+
 export const callbackSchema = z.object({
   name: z.string().trim().min(2, "Enter your name").max(80),
   mobile: mobileSchema,
@@ -231,7 +238,17 @@ export const handOverSchema = z.object({
 
 export const payStartSchema = z.object({
   token: z.string().min(10),
-  payer_name: z.string().trim().min(2),
+  payer_name: z.string().trim().max(120).regex(/\p{L}.*\p{L}/u, "Enter your full name"),
+  /** the amount the customer saw; refused if the order total has changed since */
+  amount_inr: z.number().optional(),
+  /** only when the KYC has no PAN; whether it is needed is decided by lib/payIdentity.ts */
+  pan: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .optional()
+    .transform((v) => v || undefined)
+    .refine((v) => !v || PAN_RE.test(v), { message: "PAN must look like ABCDE1234F" }),
   payer_confirmed: z.literal(true, { message: "Confirm the payment is from your own account" }),
 });
 

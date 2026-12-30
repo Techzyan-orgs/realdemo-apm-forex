@@ -4,8 +4,15 @@
  * writes an OrderEvent and an AuditLog row. (The admin dashboard picks changes up by polling.)
  */
 import type { Prisma } from "@prisma/client";
+import { isKycName } from "@/lib/payIdentity";
+import { paymentFacts, type PaymentRow } from "@/lib/paymentFacts";
 import type { OrderStatus, KycStatus, PaymentMode } from "@/lib/schemas";
 
+/**
+ * Payment and KYC can happen in either order. `status` follows the KYC until it is approved;
+ * status PAID therefore always means "KYC approved AND paid" (ready to release). An order paid
+ * earlier keeps its KYC status with paymentStatus PAID.
+ */
 export type MachineOrder = {
   side: "BUY" | "SELL";
   status: OrderStatus;
@@ -14,13 +21,41 @@ export type MachineOrder = {
   kycStatus: KycStatus;
   originalsSighted: boolean;
   dispatched: boolean;
+  /** paid online under a name that differs from the KYC, not yet confirmed by staff (PAY-2) */
+  payerMismatch: boolean;
+  /** total minus amount paid, once paid: > 0 customer owes, < 0 paid too much */
+  balanceInr: number;
 };
+
+export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedAt: Date | null; kyc: { status: string; fullName: string | null; originalsSighted: boolean } | null }): MachineOrder {
+  const f = paymentFacts(o);
+  return {
+    side: o.side as MachineOrder["side"],
+    status: o.status as OrderStatus,
+    fulfilment: o.fulfilment as MachineOrder["fulfilment"],
+    paymentStatus: o.paymentStatus as MachineOrder["paymentStatus"],
+    kycStatus: (o.kyc?.status ?? "NOT_SUBMITTED") as KycStatus,
+    originalsSighted: o.kyc?.originalsSighted ?? false,
+    dispatched: !!o.dispatchedAt,
+    payerMismatch: f.payerCheck === "MISMATCH",
+    balanceInr: f.balanceDueInr - f.excessPaidInr,
+  };
+}
 
 export type Action =
   | { type: "SUBMIT_KYC" }
   | { type: "APPROVE_KYC"; staffEntered?: boolean }
   | { type: "REJECT_KYC"; reason: string }
-  | { type: "MARK_PAID" }
+  | {
+      type: "MARK_PAID";
+      /** what the customer was actually charged */
+      amountInr: number;
+      payerName: string | null;
+      /** the provider reports money already received: record it even if the order moved on meanwhile */
+      received?: boolean;
+    }
+  /** staff collected the balance (or returned the excess) after KYC changed the total of a paid order */
+  | { type: "SETTLE_BALANCE"; reference?: string }
   | { type: "DISPATCH"; courierName: string; awb: string }
   | {
       type: "HAND_OVER";
@@ -35,7 +70,7 @@ export type Action =
   | { type: "CANCEL"; reason?: string };
 
 export type TransitionResult =
-  | { ok: true; status: OrderStatus; kycStatus: KycStatus; paymentStatus: MachineOrder["paymentStatus"]; paymentMode?: PaymentMode; eventType: string; message: string }
+  | { ok: true; status: OrderStatus; kycStatus: KycStatus; paymentStatus: MachineOrder["paymentStatus"]; paymentMode?: PaymentMode; refundDue?: true; eventType: string; message: string }
   | { ok: false; code: string; message: string; ruleId?: string };
 
 const fail = (code: string, message: string, ruleId?: string): TransitionResult => ({ ok: false, code, message, ruleId });
@@ -43,7 +78,20 @@ const TERMINAL: OrderStatus[] = ["HANDED_OVER", "CANCELLED"];
 const STORE_BUY_MODES: PaymentMode[] = ["CASH_AT_STORE", "CARD_OR_UPI_AT_STORE", "CHEQUE_DD"];
 const SELL_PAYOUT_MODES: PaymentMode[] = ["CASH_PAYOUT", "BANK_TRANSFER_PAYOUT", "CHEQUE_DD"];
 
+const inr = (n: number) => `INR ${n.toLocaleString("en-IN")}`;
+
+/** A BUY order is released (dispatched / handed over) only with the payer and the amount settled. */
+function moneyBlocker(o: MachineOrder): TransitionResult | null {
+  if (o.payerMismatch) return fail("PAYER_MISMATCH", "The payer's name differs from the KYC name. Confirm the payer first.", "PAY-2");
+  if (o.balanceInr > 0) return fail("BALANCE_DUE", `A balance of ${inr(o.balanceInr)} is due. Collect and settle it first.`);
+  if (o.balanceInr < 0) return fail("EXCESS_PAID", `The customer paid ${inr(-o.balanceInr)} too much. Return and settle it first.`);
+  return null;
+}
+
 export function transition(o: MachineOrder, a: Action): TransitionResult {
+  // money that arrives for an order cancelled in the meantime must not be lost
+  if (a.type === "MARK_PAID" && a.received && o.status === "CANCELLED" && o.side === "BUY" && o.paymentStatus !== "PAID")
+    return { ok: true, status: "CANCELLED", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: "ONLINE", refundDue: true, eventType: "payment.paid", message: "Payment received after cancellation - refund due" };
   if (TERMINAL.includes(o.status)) return fail("TERMINAL", `Order is already ${o.status.toLowerCase().replace("_", " ")}.`);
   const keep = { kycStatus: o.kycStatus, paymentStatus: o.paymentStatus };
 
@@ -58,8 +106,10 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
       const atCounter = o.status === "PLACED" && o.fulfilment === "STORE_PICKUP" && !!a.staffEntered;
       if (!fromSubmitted && !atCounter)
         return fail("ILLEGAL_TRANSITION", "KYC can be approved only after submission (or at the counter for store pickup).");
+      if (o.side === "BUY" && o.paymentStatus === "PAID")
+        return { ok: true, status: "PAID", kycStatus: "APPROVED", paymentStatus: "PAID", eventType: "kyc.approved", message: "KYC approved - already paid" };
       if (o.side === "BUY")
-        return { ok: true, status: "PAYMENT_PENDING", kycStatus: "APPROVED", paymentStatus: "PENDING", eventType: "kyc.approved", message: "KYC approved - payment unlocked" };
+        return { ok: true, status: "PAYMENT_PENDING", kycStatus: "APPROVED", paymentStatus: "PENDING", eventType: "kyc.approved", message: "KYC approved - payment pending" };
       return { ok: true, status: "KYC_APPROVED", kycStatus: "APPROVED", paymentStatus: "NOT_DUE", eventType: "kyc.approved", message: "KYC approved" };
     }
     case "REJECT_KYC": {
@@ -70,13 +120,31 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
     }
     case "MARK_PAID": {
       if (o.side !== "BUY") return fail("ILLEGAL_TRANSITION", "Only BUY orders take payment.");
-      if (o.kycStatus !== "APPROVED") return fail("KYC_NOT_APPROVED", "Payment is possible only after KYC approval.");
-      if (o.status !== "PAYMENT_PENDING" && o.status !== "KYC_APPROVED") return fail("ILLEGAL_TRANSITION", "Order is not awaiting payment.");
-      return { ok: true, status: "PAID", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: "ONLINE", eventType: "payment.paid", message: "Payment received" };
+      if (o.paymentStatus === "PAID") return fail("ALREADY_PAID", "This order is already paid.");
+      if (!canPayOnline(o) && !(a.received && o.status === "KYC_REJECTED"))
+        return o.status === "KYC_REJECTED"
+          ? fail("KYC_REJECTED", "KYC must be re-submitted before payment.")
+          : fail("ILLEGAL_TRANSITION", "Order is not awaiting payment.");
+      const approved = o.kycStatus === "APPROVED";
+      return {
+        ok: true, status: approved ? "PAID" : o.status, kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: "ONLINE",
+        eventType: "payment.paid", message: approved ? "Payment received" : "Payment received - KYC approval still needed before release",
+      };
+    }
+    case "SETTLE_BALANCE": {
+      if (o.paymentStatus !== "PAID" || o.balanceInr === 0) return fail("NO_BALANCE", "There is no balance to settle on this order.");
+      return {
+        ok: true, ...keep, status: o.status, eventType: "payment.balance_settled",
+        message: o.balanceInr > 0 ? `Balance of ${inr(o.balanceInr)} received` : `Excess of ${inr(-o.balanceInr)} returned to the customer`,
+      };
     }
     case "DISPATCH": {
       if (o.fulfilment !== "COURIER") return fail("ILLEGAL_TRANSITION", "Only Courier orders are dispatched.");
-      if (o.status !== "PAID" || o.paymentStatus !== "PAID") return fail("NOT_PAID", "Courier orders are dispatched only after payment.");
+      if (o.kycStatus !== "APPROVED") return fail("KYC_NOT_APPROVED", "Courier orders are dispatched only after KYC approval.", "KYC-1");
+      if (o.paymentStatus !== "PAID") return fail("NOT_PAID", "Courier orders are dispatched only after payment.");
+      if (o.status !== "PAID") return fail("ILLEGAL_TRANSITION", "Order is not awaiting dispatch.");
+      const blocked = moneyBlocker(o);
+      if (blocked) return blocked;
       if (!a.courierName?.trim() || !a.awb?.trim()) return fail("COURIER_DETAILS_REQUIRED", "Courier name and AWB are required.");
       return { ok: true, ...keep, status: "DISPATCHED", eventType: "order.dispatched", message: `Dispatched via ${a.courierName.trim()} (AWB ${a.awb.trim()})` };
     }
@@ -94,6 +162,8 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
         return { ok: true, status: "HANDED_OVER", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: mode, eventType: "order.handed_over", message: "Exchange completed and paid out" };
       }
 
+      const blocked = moneyBlocker(o);
+      if (blocked) return blocked;
       if (o.paymentStatus === "PAID")
         return { ok: true, status: "HANDED_OVER", kycStatus: o.kycStatus, paymentStatus: "PAID", eventType: "order.handed_over", message: "Handed over to applicant" };
       // unpaid BUY: only store pickup may pay at the counter
@@ -104,14 +174,20 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
         return fail("CASH_LIMIT", "Cash is not permitted above the PAY-1 limit for this customer.", "PAY-1");
       return { ok: true, status: "HANDED_OVER", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: mode, eventType: "order.handed_over", message: "Paid at store and handed over" };
     }
-    case "CANCEL":
-      return { ok: true, ...keep, status: "CANCELLED", eventType: "order.cancelled", message: a.reason ? `Cancelled: ${a.reason}` : "Cancelled" };
+    case "CANCEL": {
+      const refundDue = o.side === "BUY" && o.paymentStatus === "PAID";
+      const message = `${a.reason ? `Cancelled: ${a.reason}` : "Cancelled"}${refundDue ? " - refund due" : ""}`;
+      return { ok: true, ...keep, status: "CANCELLED", ...(refundDue ? { refundDue: true as const } : {}), eventType: "order.cancelled", message };
+    }
   }
 }
 
-/** Is the online payment link active? (transition_guards) */
-export const canPayOnline = (o: Pick<MachineOrder, "side" | "kycStatus" | "paymentStatus" | "status">) =>
-  o.side === "BUY" && o.kycStatus === "APPROVED" && o.paymentStatus !== "PAID" && (o.status === "PAYMENT_PENDING" || o.status === "KYC_APPROVED");
+/**
+ * Can the customer pay online now? BUY only, before or after KYC, but not while a rejected KYC is
+ * waiting to be re-submitted.
+ */
+export const canPayOnline = (o: Pick<MachineOrder, "side" | "paymentStatus" | "status">) =>
+  o.side === "BUY" && o.paymentStatus !== "PAID" && ["PLACED", "KYC_SUBMITTED", "KYC_APPROVED", "PAYMENT_PENDING"].includes(o.status);
 
 /* ------------------------------------------------------------------ */
 /* Executor                                                            */
@@ -124,6 +200,9 @@ export class TransitionError extends Error {
 }
 
 type Actor = { kind: "CUSTOMER" | "ADMIN" | "SYSTEM"; name: string; ip?: string };
+
+/** Hold the order row until the transaction ends, so payment, KYC and staff actions take turns. */
+export const lockOrder = (tx: Prisma.TransactionClient, orderId: string) => tx.$executeRaw`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`;
 
 /**
  * Persist a transition. `extra` lets the caller add order/kyc field updates
@@ -144,17 +223,12 @@ export async function applyTransition(
   const { audit } = await import("@/lib/audit");
 
   const run = async (tx: Prisma.TransactionClient) => {
+    await lockOrder(tx, orderId);
     const order = await tx.order.findUnique({ where: { id: orderId }, include: { kyc: true } });
     if (!order) throw new TransitionError("NOT_FOUND", "Order not found");
-    const m: MachineOrder = {
-      side: order.side as MachineOrder["side"],
-      status: order.status as OrderStatus,
-      fulfilment: order.fulfilment as MachineOrder["fulfilment"],
-      paymentStatus: order.paymentStatus as MachineOrder["paymentStatus"],
-      kycStatus: (order.kyc?.status ?? "NOT_SUBMITTED") as KycStatus,
-      originalsSighted: order.kyc?.originalsSighted ?? false,
-      dispatched: !!order.dispatchedAt,
-    };
+    // the hand-over dialog can confirm (or withdraw) the payer in the same step
+    const payerMatchesApplicant = typeof extra.order?.payerMatchesApplicant === "boolean" ? extra.order.payerMatchesApplicant : order.payerMatchesApplicant;
+    const m = toMachineOrder({ ...order, payerMatchesApplicant });
     const r = transition(m, action);
     if (!r.ok) throw new TransitionError(r.code, r.message, r.ruleId);
     const now = new Date();
@@ -169,6 +243,12 @@ export async function applyTransition(
       ...(action.type === "DISPATCH" ? { dispatchedAt: now, courierName: action.courierName.trim(), courierAwb: action.awb.trim() } : {}),
       ...(action.type === "HAND_OVER" ? { handedOverAt: now } : {}),
       ...(action.type === "CANCEL" ? { cancelledAt: now } : {}),
+      ...(r.refundDue ? { refundDueAt: now } : {}),
+      ...(action.type === "MARK_PAID" ? { amountPaidInr: action.amountInr, payerName: action.payerName } : {}),
+      ...(action.type === "SETTLE_BALANCE" || (action.type === "HAND_OVER" && order.side === "BUY" && m.paymentStatus !== "PAID") ? { amountPaidInr: order.totalInr } : {}),
+      // compared afresh whenever either name changes, so an earlier staff confirmation never carries over
+      ...(action.type === "MARK_PAID" ? { payerMatchesApplicant: isKycName(action.payerName ?? "", order.kyc?.fullName) } : {}),
+      ...(action.type === "SUBMIT_KYC" && order.payerName ? { payerMatchesApplicant: isKycName(order.payerName, order.kyc?.fullName) } : {}),
       ...(extra.order ?? {}),
     };
     const updated = await tx.order.update({ where: { id: orderId }, data: orderData });
@@ -187,8 +267,17 @@ export async function applyTransition(
     }
 
     await tx.orderEvent.create({
-      data: { orderId, type: r.eventType, message: r.message, actor: actor.kind, meta: (extra.meta ?? {}) as Prisma.InputJsonValue },
+      data: { orderId, type: r.eventType, message: r.message, actor: actor.kind, meta: { ...(action.type === "SETTLE_BALANCE" ? { reference: action.reference ?? null } : {}), ...extra.meta } as Prisma.InputJsonValue },
     });
+    if (action.type === "MARK_PAID" || action.type === "SUBMIT_KYC") {
+      const f = paymentFacts({ ...updated, kyc: order.kyc && { status: r.kycStatus, fullName: order.kyc.fullName } });
+      const notes: [string, string][] = [
+        ...(f.payerCheck === "MISMATCH" ? [["payment.payer_mismatch", "Payer name differs from the KYC name - staff must confirm the payer"] as [string, string]] : []),
+        ...(f.balanceDueInr ? [["payment.balance_due", `Total changed after payment - balance of ${inr(f.balanceDueInr)} due`] as [string, string]] : []),
+        ...(f.excessPaidInr ? [["payment.excess_paid", `Total changed after payment - ${inr(f.excessPaidInr)} to be returned`] as [string, string]] : []),
+      ];
+      for (const [type, message] of notes) await tx.orderEvent.create({ data: { orderId, type, message, actor: "SYSTEM", meta: {} } });
+    }
     await audit(tx, {
       actor: actor.name,
       action: `order.${action.type.toLowerCase()}`,

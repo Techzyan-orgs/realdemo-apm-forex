@@ -13,9 +13,16 @@ const secret = () => {
 export const orderToken = (ref: string, mobile: string) =>
   createHmac("sha256", secret()).update(`${ref}|${mobile}`).digest("base64url").slice(0, 32);
 
-export function verifyOrderToken(ref: string, mobile: string, token: string | null | undefined) {
-  if (!token) return false;
-  const a = Buffer.from(orderToken(ref, mobile));
-  const b = Buffer.from(token);
+/** Keyed one-way hash. `label` separates uses, so a hash made for one purpose is useless for another. */
+export const keyedHash = (label: string, ...parts: string[]) => createHmac("sha256", secret()).update(JSON.stringify([label, ...parts])).digest("base64url");
+
+/** Constant-time comparison of two hashes. */
+export function sameHash(x: string, y: string) {
+  const a = Buffer.from(x);
+  const b = Buffer.from(y);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function verifyOrderToken(ref: string, mobile: string, token: string | null | undefined) {
+  return !!token && sameHash(orderToken(ref, mobile), token);
 }

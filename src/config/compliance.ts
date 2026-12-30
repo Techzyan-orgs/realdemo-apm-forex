@@ -79,6 +79,20 @@ export const COMPLIANCE = {
     bannerMinHeight: 900,
   },
 
+  /** Mobile OTP before an order is placed (counted in Postgres, so it holds across instances). */
+  otp: {
+    digits: 6,
+    ttlMs: 5 * 60 * 1000,
+    resendWaitMs: 30 * 1000,
+    maxWrongAttempts: 5,
+    /** a verified mobile must be used for an order within this time (room to fix form errors) */
+    verifiedWindowMs: 15 * 60 * 1000,
+    /** codes sent per rolling hour */
+    capWindowMs: 60 * 60 * 1000,
+    maxPerMobile: 5,
+    maxPerIp: 20,
+  },
+
   /** Rate limits (in-memory token bucket). */
   rateLimits: {
     track: { capacity: 5, windowMs: 10 * 60 * 1000 },

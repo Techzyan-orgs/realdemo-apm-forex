@@ -88,6 +88,7 @@ npm run dev
 | `CRON_SECRET` | If set, required as a bearer token by the reviews cron route |
 | `RATES_FEED_URL` | Reference rate feed (default `https://open.er-api.com/v6/latest/INR`) |
 | `PAYMENT_PROVIDER` | `mock` (dev) or `razorpay` (stub) |
+| `OTP_PROVIDER` | `demo` (default): the code is shown on screen, no SMS. Real providers go in `src/lib/otpProvider.ts` |
 
 ## Architecture notes
 
@@ -99,6 +100,11 @@ npm run dev
   Rule checks are in `src/lib/compliance.ts`, each tagged with its spec rule id (CAP-1, PAY-1 ...).
 - **Order lifecycle**: every status change goes through `src/lib/orderMachine.ts`, which writes an
   `OrderEvent` + `AuditLog` row and publishes a realtime event.
+- **Payment and KYC in either order**: a customer can pay online right after ordering, before KYC
+  (this replaces "KYC before payment" in `docs/spec.json`). `status` follows the KYC until it is
+  approved; `status = PAID` always means KYC approved *and* paid. Dispatch and hand-over require both,
+  plus no unconfirmed payer-name mismatch and no open balance. `src/lib/paymentFacts.ts` derives the
+  mismatch, balance (TCS changed by KYC after payment) and "refund due" (cancelled after payment).
 - **Realtime**: in-process EventEmitter (`src/lib/realtime.ts`) streamed to the admin via SSE at
   `GET /api/admin/stream`. This is single-process; for multiple instances swap the bus for
   Redis/Postgres LISTEN-NOTIFY.
@@ -143,6 +149,14 @@ To go live: implement `RazorpayProvider.start()` (create a Razorpay order, retur
 details), verify `X-Razorpay-Signature` in `verifyWebhook()`, record payer name/account for
 PAY-2 reconciliation, and set `PAYMENT_PROVIDER=razorpay`. The webhook endpoint is
 `POST /api/payments/webhook`.
+
+## Mobile verification (OTP)
+
+An order is created only after its mobile number is verified: `POST /api/otp/send` -> `POST /api/otp/verify`
+-> `POST /api/orders` with the returned proof, which is used up in the same transaction as the order.
+Rules are in `src/lib/otpRules.ts` (limits in `COMPLIANCE.otp`), storage in the `otp_challenges` table.
+To go live: implement `OtpProvider` with an SMS gateway in `src/lib/otpProvider.ts` and set `OTP_PROVIDER`
+to its name. Only the `demo` provider ever returns the code to the browser.
 
 ## Reviews
 

@@ -17,12 +17,14 @@ type ModalProps = {
   className?: string;
   onEscapeKeyDown?: (e: KeyboardEvent) => void;
   onInteractOutside?: (e: Event) => void;
+  /** choose what gets focus on opening (call preventDefault); default: first focusable, i.e. Close */
+  onOpenAutoFocus?: (e: Event) => void;
 };
 
 const sizes = { sm: "sm:max-w-md", md: "sm:max-w-lg", lg: "sm:max-w-2xl" };
 
 /** Accessible dialog (Radix): focus-trapped, Esc/backdrop close. */
-export function Modal({ open, onOpenChange, title, description, children, headerActions, size = "md", mobileSheet = true, className, onEscapeKeyDown, onInteractOutside }: ModalProps) {
+export function Modal({ open, onOpenChange, title, description, children, headerActions, size = "md", mobileSheet = true, className, onEscapeKeyDown, onInteractOutside, onOpenAutoFocus }: ModalProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -30,6 +32,7 @@ export function Modal({ open, onOpenChange, title, description, children, header
         <Dialog.Content
           onEscapeKeyDown={onEscapeKeyDown}
           onInteractOutside={onInteractOutside}
+          onOpenAutoFocus={onOpenAutoFocus}
           className={cn(
             "fixed z-50 flex flex-col bg-surface shadow-[0_24px_64px_-24px_rgba(14,23,38,0.35)] focus:outline-none",
             mobileSheet
