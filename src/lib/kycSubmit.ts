@@ -6,9 +6,23 @@ import type { Prisma } from "@prisma/client";
 import { checkLrs } from "@/lib/compliance";
 import { prisma, num } from "@/lib/db";
 import { IntakeError, assertKycValid, kycRecordData, parseKycValues, readDocuments, storeDocuments } from "@/lib/kycIntake";
-import { applyTransition, transition, type MachineOrder } from "@/lib/orderMachine";
+import { applyTransition, lockOrder, toMachineOrder, transition } from "@/lib/orderMachine";
+import { maskPan, normalizePan } from "@/lib/payIdentity";
 import { roundToRupee, tcsAmount, tcsRatePercent, type PricingSettings, type Quote } from "@/lib/pricing";
-import type { KycStatus, OrderStatus } from "@/lib/schemas";
+
+/**
+ * A PAN on file never changes silently. The customer's first KYC cannot replace the one given at
+ * payment; staff at the counter, and a customer re-submitting a rejected KYC, can correct it, which
+ * returns a note for the order history.
+ */
+export function checkPanChange(onFile: string | null, entered: string | undefined, who: { staff: boolean; firstKyc: boolean }): string | null {
+  if (!onFile || !entered || normalizePan(entered) === normalizePan(onFile)) return null;
+  if (who.firstKyc && !who.staff) {
+    const message = `The PAN given at payment was ${maskPan(onFile)}. It cannot be replaced here; please contact us if it is wrong.`;
+    throw new IntakeError(409, "PAN_ON_FILE", message, { pan: message });
+  }
+  return `PAN changed from ${maskPan(onFile)} to ${maskPan(normalizePan(entered))}`;
+}
 
 export async function submitKycForOrder(
   orderId: string,
@@ -24,16 +38,7 @@ export async function submitKycForOrder(
   if (who.staff && order.fulfilment !== "STORE_PICKUP")
     throw new IntakeError(409, "ILLEGAL_TRANSITION", "Counter KYC entry is only for Store Pickup orders.");
 
-  const m: MachineOrder = {
-    side: order.side as MachineOrder["side"],
-    status: order.status as OrderStatus,
-    fulfilment: order.fulfilment as MachineOrder["fulfilment"],
-    paymentStatus: order.paymentStatus as MachineOrder["paymentStatus"],
-    kycStatus: order.kyc.status as KycStatus,
-    originalsSighted: order.kyc.originalsSighted,
-    dispatched: !!order.dispatchedAt,
-  };
-  const pre = transition(m, { type: "SUBMIT_KYC" });
+  const pre = transition(toMachineOrder(order), { type: "SUBMIT_KYC" });
   if (!pre.ok) throw new IntakeError(409, pre.code, pre.message);
 
   const v = parseKycValues(JSON.parse(String(form.get("kyc") ?? "{}")));
@@ -43,6 +48,11 @@ export async function submitKycForOrder(
     v.store_id = v.store_id ?? order.storeId ?? undefined;
     v.pickup_date = v.pickup_date ?? order.pickupDate?.toISOString().slice(0, 10);
   }
+
+  // a PAN given at payment stays unless it is corrected in the open (see checkPanChange)
+  const panOnFile = order.kyc.pan;
+  const panNote = checkPanChange(panOnFile, v.pan, { staff: who.staff, firstKyc: order.kyc.status === "NOT_SUBMITTED" });
+  v.pan = v.pan ?? panOnFile ?? undefined;
 
   const files = await readDocuments(form);
   const present = new Set<string>([...order.kyc.documents.map((d) => d.type), ...files.map((f) => f.code)]);
@@ -81,6 +91,7 @@ export async function submitKycForOrder(
       ratePercent: tcsRatePercent(order.purpose, s.tcsRates, order.purpose === "EDUCATION" && !!v.funded_by_education_loan),
     });
     if (tcs !== num(order.tcsInr)) {
+      // on a paid order amountPaidInr stays as it was, so the difference shows up as a balance
       orderUpdate.tcsInr = tcs;
       orderUpdate.totalInr = roundToRupee(gross + num(order.serviceChargeInr) + num(order.gstInr) + tcs);
     }
@@ -88,19 +99,25 @@ export async function submitKycForOrder(
 
   const stored = await storeDocuments(files);
   const data = kycRecordData(v, { ip: who.ip, userAgent: who.userAgent, now, enteredBy: who.staff ? "STAFF" : "CUSTOMER", withDeclarations: true });
+  // one transaction: the payment-side facts checked above must still be true when the KYC is saved
   await prisma.$transaction(async (tx) => {
+    await lockOrder(tx, order.id);
+    const fresh = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { kyc: { select: { pan: true } } } });
+    if (fresh.status !== order.status || fresh.paymentStatus !== order.paymentStatus || fresh.kyc?.pan !== panOnFile)
+      throw new IntakeError(409, "ORDER_CHANGED", "Your order was updated a moment ago. Please reload the page and submit again.");
     const replaced = stored.map((s) => s.type);
     if (replaced.length)
       await tx.kycDocument.updateMany({ where: { kycId: order.kyc!.id, type: { in: replaced }, superseded: false }, data: { superseded: true } });
     await tx.kycRecord.update({ where: { id: order.kyc!.id }, data: { ...data, documents: { create: stored } } });
     await tx.order.update({ where: { id: order.id }, data: orderUpdate });
+    if (panNote) await tx.orderEvent.create({ data: { orderId: order.id, type: "kyc.pan_changed", message: panNote, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
+    // compares the payer name and flags a balance if the order is already paid
+    await applyTransition(
+      order.id,
+      { type: "SUBMIT_KYC" },
+      { kind: who.staff ? "ADMIN" : "CUSTOMER", name: who.actorName, ip: who.ip },
+      { meta: { documents: stored.length, enteredBy: who.staff ? "STAFF" : "CUSTOMER", resubmission: order.status === "KYC_REJECTED" }, tx },
+    );
   });
-
-  await applyTransition(
-    order.id,
-    { type: "SUBMIT_KYC" },
-    { kind: who.staff ? "ADMIN" : "CUSTOMER", name: who.actorName, ip: who.ip },
-    { meta: { documents: stored.length, enteredBy: who.staff ? "STAFF" : "CUSTOMER", resubmission: order.status === "KYC_REJECTED" } },
-  );
   return { ref: order.ref };
 }

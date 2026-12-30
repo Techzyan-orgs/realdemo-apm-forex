@@ -238,7 +238,9 @@ export const handOverSchema = z.object({
 
 export const payStartSchema = z.object({
   token: z.string().min(10),
-  payer_name: z.string().trim().min(2),
+  payer_name: z.string().trim().max(120).regex(/\p{L}.*\p{L}/u, "Enter your full name"),
+  /** the amount the customer saw; refused if the order total has changed since */
+  amount_inr: z.number().optional(),
   /** only when the KYC has no PAN; whether it is needed is decided by lib/payIdentity.ts */
   pan: z
     .string()

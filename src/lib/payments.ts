@@ -4,7 +4,8 @@
  */
 export type PaymentStart = { orderRef: string; amountInr: number; payerName: string; returnUrl: string };
 export type PaymentSession = { provider: string; sessionId: string; redirectUrl?: string; immediatelyPaid?: boolean; payerAccount?: string };
-export type PaymentWebhookResult = { orderRef: string; paid: boolean; reference: string; payerName?: string; payerAccount?: string };
+/** amountInr: what was charged. Real adapters must fill it in; without it the current order total is assumed. */
+export type PaymentWebhookResult = { orderRef: string; paid: boolean; reference: string; amountInr?: number; payerName?: string; payerAccount?: string };
 
 export interface PaymentProvider {
   name: string;
@@ -20,9 +21,9 @@ export class MockProvider implements PaymentProvider {
   }
   async verifyWebhook(req: Request) {
     if (process.env.NODE_ENV === "production") return null;
-    const body = (await req.json().catch(() => null)) as { orderRef?: string; reference?: string } | null;
+    const body = (await req.json().catch(() => null)) as { orderRef?: string; reference?: string; amountInr?: number; payerName?: string } | null;
     if (!body?.orderRef) return null;
-    return { orderRef: body.orderRef, paid: true, reference: body.reference ?? `mock_${Date.now()}` };
+    return { orderRef: body.orderRef, paid: true, reference: body.reference ?? `mock_${Date.now()}`, amountInr: body.amountInr, payerName: body.payerName };
   }
 }
 

@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { IntakeError } from "@/lib/kycIntake";
+import { checkPanChange } from "@/lib/kycSubmit";
+import { validateKyc } from "@/lib/kycValidation";
+import { toPublicStatus, type OrderWithLive } from "@/lib/orderDto";
+import { toMachineOrder } from "@/lib/orderMachine";
+import { paymentFacts, type PaymentRow } from "@/lib/paymentFacts";
+
+const row = (o: Partial<PaymentRow> = {}): PaymentRow => ({
+  side: "BUY", status: "PAID", paymentStatus: "PAID", paymentMode: "ONLINE", payerName: "Asha Verma", payerMatchesApplicant: false,
+  totalInr: 50000, amountPaidInr: 50000, refundDueAt: null, kyc: { status: "APPROVED", fullName: "Asha Verma" }, ...o,
+});
+const kyc = (fullName: string | null, status = "SUBMITTED") => ({ status, fullName });
+
+describe("payer name check", () => {
+  it("tells 'not compared yet' from 'mismatch'", () => {
+    expect(paymentFacts(row({ kyc: kyc(null, "NOT_SUBMITTED") })).payerCheck).toBe("NOT_COMPARED");
+    expect(paymentFacts(row({ kyc: kyc("Asha  VERMA") })).payerCheck).toBe("MATCH");
+    expect(paymentFacts(row({ kyc: kyc("Ravi Kumar") })).payerCheck).toBe("MISMATCH");
+    expect(paymentFacts(row({ kyc: kyc("Ravi Kumar"), payerMatchesApplicant: true })).payerCheck).toBe("MISMATCH_CONFIRMED");
+  });
+  it("does not apply to unpaid orders, even with a payer name from an abandoned payment, or to store payments", () => {
+    const other = kyc("Ravi Kumar", "APPROVED");
+    expect(paymentFacts(row({ paymentStatus: "PENDING", paymentMode: null, kyc: other })).payerCheck).toBeNull();
+    expect(paymentFacts(row({ paymentMode: "CARD_OR_UPI_AT_STORE", kyc: other })).payerCheck).toBeNull();
+  });
+  it("only an unconfirmed mismatch blocks release", () => {
+    const m = (o: Partial<PaymentRow>) => toMachineOrder({ ...row(o), fulfilment: "COURIER", dispatchedAt: null, kyc: { ...kyc("Ravi Kumar", "APPROVED"), originalsSighted: false } }).payerMismatch;
+    expect(m({})).toBe(true);
+    expect(m({ payerMatchesApplicant: true })).toBe(false);
+  });
+});
+
+describe("balance, KYC pending and refund", () => {
+  it("the amount paid never moves: a changed total becomes a balance or an excess", () => {
+    expect(paymentFacts(row({ totalInr: 52500.5 }))).toMatchObject({ amountPaidInr: 50000, balanceDueInr: 2500.5, excessPaidInr: 0 });
+    expect(paymentFacts(row({ totalInr: 48000 }))).toMatchObject({ amountPaidInr: 50000, balanceDueInr: 0, excessPaidInr: 2000 });
+    expect(paymentFacts(row({ paymentStatus: "PENDING", amountPaidInr: null, totalInr: 1 }))).toMatchObject({ amountPaidInr: null, balanceDueInr: 0 });
+  });
+  it("orders paid before the column existed count as paid in full", () => {
+    expect(paymentFacts(row({ amountPaidInr: null, payerMatchesApplicant: true }))).toMatchObject({ amountPaidInr: 50000, balanceDueInr: 0, payerCheck: "MATCH", paidKycPending: false });
+  });
+  it("paidKycPending until approval", () => {
+    for (const s of ["NOT_SUBMITTED", "SUBMITTED", "REJECTED"]) expect(paymentFacts(row({ status: "PLACED", kyc: kyc(null, s) })).paidKycPending).toBe(true);
+    expect(paymentFacts(row()).paidKycPending).toBe(false);
+    expect(paymentFacts(row({ paymentStatus: "NOT_DUE", kyc: kyc(null, "NOT_SUBMITTED") })).paidKycPending).toBe(false);
+  });
+  it("a refund is for what was paid, and a cancelled order has no balance", () => {
+    expect(paymentFacts(row({ status: "CANCELLED", totalInr: 52500, refundDueAt: new Date(), kyc: kyc("Asha Verma", "REJECTED") }))).toMatchObject({
+      refundDue: true, refundDueInr: 50000, balanceDueInr: 0, paidKycPending: false,
+    });
+  });
+});
+
+describe("PAN given at payment, then typed again in the KYC", () => {
+  const first = { staff: false, firstKyc: true };
+  it("is kept, and a different one is refused, not swapped in", () => {
+    expect(checkPanChange("ABCDE1234F", undefined, first)).toBeNull();
+    expect(checkPanChange("ABCDE1234F", "abcde1234f", first)).toBeNull();
+    expect(checkPanChange(null, "ABCDE1234F", first)).toBeNull();
+    expect(() => checkPanChange("ABCDE1234F", "PQRST5678K", first)).toThrow(IntakeError);
+  });
+  it("can be corrected by staff or after a rejection, with a masked note for the history", () => {
+    for (const who of [{ staff: true, firstKyc: true }, { staff: false, firstKyc: false }])
+      expect(checkPanChange("ABCDE1234F", "PQRST5678K", who)).toBe("PAN changed from ABXXXXXX4F to PQXXXXXX8K");
+  });
+  it("the form does not ask for it again", () => {
+    const ctx = { side: "BUY", fulfilment: "COURIER", purpose: "LEISURE", grossInr: 1, usdEquivalent: 1 } as const;
+    expect(validateKyc({}, ctx, new Set()).fields.pan).toBeTruthy();
+    expect(validateKyc({}, ctx, new Set(), { panOnFile: true }).fields.pan).toBeUndefined();
+  });
+});
+
+describe("what the customer sees", () => {
+  const at = new Date("2026-12-30T06:00:00Z");
+  const order = (o: Partial<PaymentRow> & Record<string, unknown>) =>
+    toPublicStatus({
+      ref: "APB-261230-0001", fulfilment: "COURIER", createdAt: at, paidAt: at, kycSubmittedAt: at, kycApprovedAt: at, dispatchedAt: null, handedOverAt: null, cancelledAt: null,
+      lines: [], courierName: null, courierAwb: null, ...row(o), kyc: { rejectionReason: null, originalsSighted: false, ...(o.kyc ?? row().kyc) },
+    } as unknown as OrderWithLive);
+  const step = (s: ReturnType<typeof order>, key: string) => s.timeline.find((t) => t.key === key)?.state;
+
+  it("new order: can pay and can do KYC", () => {
+    for (const fulfilment of ["COURIER", "STORE_PICKUP"]) {
+      const s = order({ fulfilment, status: "PLACED", paymentStatus: "NOT_DUE", paymentMode: null, payerName: null, kyc: kyc(null, "NOT_SUBMITTED") });
+      expect([s.canPay, s.needsKyc, s.paid]).toEqual([true, true, false]);
+      expect(s.nextStep).toMatch(/KYC/);
+    }
+  });
+  it("paid before KYC: never looks ready to dispatch", () => {
+    const s = order({ status: "PLACED", kyc: kyc(null, "NOT_SUBMITTED") });
+    expect([s.canPay, s.needsKyc, step(s, "payment"), step(s, "dispatch")]).toEqual([false, true, "done", "pending"]);
+    expect(s.nextStep).toContain("only after your KYC is approved");
+  });
+  it("rejected: must re-submit before paying; stays paid if paid", () => {
+    const unpaid = order({ status: "KYC_REJECTED", paymentStatus: "NOT_DUE", paymentMode: null, kyc: kyc("Asha Verma", "REJECTED") });
+    expect([unpaid.canPay, unpaid.needsKyc]).toEqual([false, true]);
+    expect(order({ status: "KYC_REJECTED", kyc: kyc("Asha Verma", "REJECTED") }).nextStep).toContain("stays paid");
+  });
+  it("shows a balance, a name check and a refund, without any KYC name", () => {
+    const s = order({ totalInr: 52500, kyc: kyc("Ravi Kumar", "APPROVED") });
+    expect(s.notices.join(" ")).toMatch(/Balance due: ₹2,500.*different from the name/);
+    expect(step(s, "dispatch")).toBe("pending");
+    expect(JSON.stringify(s)).not.toMatch(/Ravi|Asha/);
+    const c = order({ status: "CANCELLED", refundDueAt: at, cancelledAt: at });
+    expect(c.nextStep).toContain("refund");
+    expect(step(c, "refund")).toBe("current");
+    expect(c.timeline.map((t) => t.key)).toEqual(["placed", "kyc", "payment", "cancelled", "refund"]);
+    expect(order({}).notices).toEqual([]);
+  });
+});

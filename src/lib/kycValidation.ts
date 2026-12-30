@@ -163,7 +163,7 @@ export function validateSkip(v: KycValues, c: ValidationCtx): Record<string, str
 }
 
 /** Full KYC validation. `docsPresent` = document codes uploaded (or already on file). */
-export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<string>, opts: { staff?: boolean } = {}): KycErrors {
+export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<string>, opts: { staff?: boolean; /** given at payment, shown masked */ panOnFile?: boolean } = {}): KycErrors {
   const now = c.now ?? new Date();
   const today = istDateKey(now);
   const fields: Record<string, string> = {};
@@ -171,6 +171,7 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
 
   for (const k of required) {
     if (k === "prior_lrs_inr") continue; // defaults to 0
+    if (k === "pan" && opts.panOnFile) continue;
     if (blank((v as Record<string, unknown>)[k])) fields[k] = `${FIELD_LABELS[k] ?? k} is required`;
   }
 

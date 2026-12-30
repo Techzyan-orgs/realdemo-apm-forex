@@ -7,6 +7,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { num } from "@/lib/db";
 import { complianceChecklist, kycFieldGroups, type FullOrder } from "@/lib/adminOrderDetail";
 import { documentLabel } from "@/lib/compliance";
+import { paymentFacts } from "@/lib/paymentFacts";
 import { purposeLabel } from "@/data/purposes";
 import { countryName } from "@/data/countries";
 import { getBusinessDetails } from "@/lib/business";
@@ -132,8 +133,12 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
   if (o.travelDate) w.kv("Travel date", o.travelDate.toISOString().slice(0, 10));
   w.kv("Mobile", o.mobile);
   if (o.store) w.kv("Store", `${o.store.name}${o.pickupDate ? `, pickup ${o.pickupDate.toISOString().slice(0, 10)}` : ""}`);
+  const money = paymentFacts(o);
   w.kv("Payment", `${o.paymentStatus}${o.paymentMode ? ` (${o.paymentMode})` : ""}${o.paidAt ? ` at ${ist(o.paidAt)}` : ""}`);
-  if (o.payerName) w.kv("Payer (PAY-2)", `${o.payerName}${o.payerAccount ? ` / ${o.payerAccount}` : ""} - matches applicant: ${o.payerMatchesApplicant ? "yes" : "not confirmed"}`);
+  if (o.payerName) w.kv("Payer (PAY-2)", `${o.payerName}${o.payerAccount ? ` / ${o.payerAccount}` : ""} - name check: ${money.payerCheck?.toLowerCase().replace(/_/g, " ") ?? "-"}`);
+  if (money.balanceDueInr) w.kv("Balance due", inr(money.balanceDueInr));
+  if (money.excessPaidInr) w.kv("Excess to return", inr(money.excessPaidInr));
+  if (money.refundDue) w.kv("Refund due", inr(money.refundDueInr));
   if (o.courierName) w.kv("Courier", `${o.courierName}, AWB ${o.courierAwb ?? "-"}, dispatched ${ist(o.dispatchedAt)}`);
   if (o.handedOverAt) w.kv("Handed over", ist(o.handedOverAt));
   const flags = (o.flags as unknown as string[]) ?? [];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isKycName, isValidPan, maskPan, panStep, resolvePan } from "@/lib/payIdentity";
+import { isFullName, isKycName, isValidPan, maskPan, panStep, resolvePan } from "@/lib/payIdentity";
 import { payStartSchema } from "@/lib/schemas";
 
 const RESIDENT = "Resident Indian";
@@ -22,8 +22,8 @@ describe("panStep: what the payment page asks", () => {
     for (const residentialStatus of [RESIDENT, NRI, FOREIGN]) expect(panStep({ residentialStatus, panOnFile: "ABCDE1234F" })).toEqual({ kind: "ON_FILE", masked: "ABXXXXXX4F" });
   });
   it("asks residents (and unknown residency) but not NRIs or foreign nationals", () => {
-    expect(panStep({ residentialStatus: RESIDENT, panOnFile: null }).kind).toBe("ASK");
-    expect(panStep({ residentialStatus: null, panOnFile: "" }).kind).toBe("ASK");
+    expect(panStep({ residentialStatus: RESIDENT, panOnFile: null })).toEqual({ kind: "ASK", beforeKyc: false });
+    expect(panStep({ residentialStatus: null, panOnFile: "" })).toEqual({ kind: "ASK", beforeKyc: true });
     expect(panStep({ residentialStatus: NRI, panOnFile: null }).kind).toBe("NOT_NEEDED");
     expect(panStep({ residentialStatus: FOREIGN, panOnFile: null }).kind).toBe("NOT_NEEDED");
   });
@@ -34,6 +34,11 @@ describe("resolvePan: what the server accepts", () => {
     expect(resolvePan({ residentialStatus: RESIDENT, panOnFile: null, entered: undefined })).toMatchObject({ ok: false });
     expect(resolvePan({ residentialStatus: RESIDENT, panOnFile: null, entered: "ABCDE12345" })).toMatchObject({ ok: false });
     expect(resolvePan({ residentialStatus: RESIDENT, panOnFile: null, entered: "abcde1234f" })).toEqual({ ok: true, newPan: "ABCDE1234F" });
+  });
+  it("before KYC everyone needs a PAN, and those without one are sent to KYC first", () => {
+    const r = resolvePan({ residentialStatus: null, panOnFile: null, entered: undefined });
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining("complete your KYC first") });
+    expect(resolvePan({ residentialStatus: null, panOnFile: null, entered: "ABCDE1234F" })).toEqual({ ok: true, newPan: "ABCDE1234F" });
   });
   it("never lets the client override a PAN on file", () => {
     const onFile = { residentialStatus: RESIDENT, panOnFile: "ABCDE1234F" };
@@ -51,6 +56,10 @@ describe("payer name and request body", () => {
     expect(isKycName("  asha   VERMA ", "Asha Verma")).toBe(true);
     expect(isKycName("Asha", "Asha Verma")).toBe(false);
     expect(isKycName("", "")).toBe(false);
+    for (const [n, ok] of [["Al", true], ["রবি কুমার", true], ["A", false], ["12", false], ["  ", false]] as const) {
+      expect(isFullName(n)).toBe(ok);
+      expect(payStartSchema.safeParse({ token: "x".repeat(32), payer_name: n, payer_confirmed: true }).success).toBe(ok);
+    }
   });
   it("rejects a malformed PAN and treats a blank one as not given", () => {
     const body = { token: "x".repeat(32), payer_name: "Asha Verma", payer_confirmed: true };

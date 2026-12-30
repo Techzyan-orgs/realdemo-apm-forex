@@ -40,6 +40,8 @@ model Order {
   payerAccount          String?   @map("payer_account")
   payerMatchesApplicant Boolean   @default(false) @map("payer_matches_applicant")
   paidAt                DateTime? @map("paid_at")
+  amountPaidInr         Decimal?  @map("amount_paid_inr") // what was actually paid; never changed by KYC (null = totalInr)
+  refundDueAt           DateTime? @map("refund_due_at") // cancelled after payment
   kycSubmittedAt        DateTime? @map("kyc_submitted_at")
   kycApprovedAt         DateTime? @map("kyc_approved_at")
   dispatchedAt          DateTime? @map("dispatched_at")
