@@ -3,7 +3,7 @@ import { canPayOnline, transition, type Action, type MachineOrder } from "@/lib/
 
 const base: MachineOrder = {
   side: "BUY", status: "KYC_SUBMITTED", fulfilment: "COURIER", paymentStatus: "NOT_DUE", kycStatus: "SUBMITTED",
-  originalsSighted: false, dispatched: false, payerMismatch: false, balanceInr: 0,
+  originalsSighted: false, dispatched: false, payerMismatch: false, balanceInr: 0, refundDueInr: 0, refundSent: false,
 };
 const handOver = { type: "HAND_OVER" as const, originalsSighted: true, inPerson: true, cashAtStoreAllowed: true };
 const dispatch = { type: "DISPATCH" as const, courierName: "BlueDart", awb: "AWB123" };
@@ -129,6 +129,17 @@ describe("cancel and refund", () => {
     for (const s of ["placedPaid", "submittedPaid", "rejectedPaid", "approvedPaid"] as const)
       expect(transition({ ...base, ...STATES[s] }, { type: "CANCEL", reason: "KYC failed" })).toMatchObject({ status: "CANCELLED", refundDue: true, message: "Cancelled: KYC failed - refund due" });
     for (const s of ["placed", "submitted", "rejected", "approved"] as const) expect(transition({ ...base, ...STATES[s] }, { type: "CANCEL" })).not.toHaveProperty("refundDue");
+  });
+  it("REFUND_SENT: only on a cancelled order with a refund due, once, with a reference", () => {
+    const send = { type: "REFUND_SENT" as const, reference: " UTR123456 " };
+    const due: MachineOrder = { ...base, ...STATES.cancelled, paymentStatus: "PAID", refundDueInr: 47604 };
+    expect(transition(due, send)).toMatchObject({ ok: true, status: "CANCELLED", paymentStatus: "PAID", eventType: "payment.refund_sent", message: "Refund of INR 47,604 sent (reference UTR123456)" });
+    for (const reference of ["", "   ", "abc", "x".repeat(61)]) expect(code(due, { ...send, reference })).toBe("REFERENCE_REQUIRED");
+    expect(code({ ...due, refundDueInr: 0, refundSent: true }, send)).toBe("REFUND_ALREADY_SENT");
+    expect(code({ ...base, ...STATES.cancelled }, send)).toBe("NO_REFUND_DUE");
+    for (const s of Object.keys(STATES) as State[]) if (s !== "cancelled") expect(code({ ...base, ...STATES[s] }, send)).toBe("NO_REFUND_DUE");
+    // nothing else opens up on a cancelled order
+    expect(code(due, { type: "SETTLE_BALANCE" })).toBe("TERMINAL");
   });
   it("money the provider reports late is recorded: rejected KYC stays paid, cancelled becomes refund due", () => {
     expect(code({ ...base, ...STATES.rejected }, { ...pay, received: true })).toBe("ok:KYC_REJECTED/REJECTED/PAID");

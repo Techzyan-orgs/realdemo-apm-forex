@@ -139,6 +139,7 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
   if (money.balanceDueInr) w.kv("Balance due", inr(money.balanceDueInr));
   if (money.excessPaidInr) w.kv("Excess to return", inr(money.excessPaidInr));
   if (money.refundDue) w.kv("Refund due", inr(money.refundDueInr));
+  if (money.refundSentAt) w.kv("Refund sent", `${inr(money.refundSentInr)} at ${ist(new Date(money.refundSentAt))}, reference ${money.refundReference ?? "-"}, by ${money.refundSentBy ?? "-"}`);
   if (o.courierName) w.kv("Courier", `${o.courierName}, AWB ${o.courierAwb ?? "-"}, dispatched ${ist(o.dispatchedAt)}`);
   if (o.handedOverAt) w.kv("Handed over", ist(o.handedOverAt));
   const flags = (o.flags as unknown as string[]) ?? [];

@@ -52,6 +52,18 @@ describe("balance, KYC pending and refund", () => {
   });
 });
 
+describe("refund sent", () => {
+  const cancelled = { status: "CANCELLED", refundDueAt: new Date(), totalInr: 52500, amountPaidInr: 52500 }; // 2,500 balance settled after paying 50,000
+  const sent = { ...cancelled, refundSentAt: new Date("2026-12-30T06:00:00Z"), refundSentInr: 52500, refundReference: "UTR123456", refundSentBy: "Owner" };
+  it("the amount due includes a balance settled after payment, and orders without the new columns still work", () => {
+    expect(paymentFacts(row(cancelled))).toMatchObject({ refundDue: true, refundDueInr: 52500, refundSentAt: null, refundSentInr: 0, refundReference: null });
+  });
+  it("is no longer due once sent, and keeps date, amount, reference and who", () => {
+    expect(paymentFacts(row(sent))).toMatchObject({ refundDue: false, refundDueInr: 0, refundSentAt: "2026-12-30T06:00:00.000Z", refundSentInr: 52500, refundReference: "UTR123456", refundSentBy: "Owner" });
+    expect(toMachineOrder({ ...row(sent), fulfilment: "COURIER", dispatchedAt: null, kyc: null })).toMatchObject({ refundDueInr: 0, refundSent: true });
+  });
+});
+
 describe("PAN given at payment, then typed again in the KYC", () => {
   const first = { staff: false, firstKyc: true };
   it("is kept, and a different one is refused, not swapped in", () => {
@@ -107,5 +119,12 @@ describe("what the customer sees", () => {
     expect(step(c, "refund")).toBe("current");
     expect(c.timeline.map((t) => t.key)).toEqual(["placed", "kyc", "payment", "cancelled", "refund"]);
     expect(order({}).notices).toEqual([]);
+  });
+  it("refund sent: date and amount, but never the reference or who sent it", () => {
+    const s = order({ status: "CANCELLED", refundDueAt: at, cancelledAt: at, refundSentAt: at, refundSentInr: 50000, refundReference: "UTR123456", refundSentBy: "Owner" });
+    expect(s.notices).toEqual(["Refund sent: ₹50,000 on 30 Dec 2026."]);
+    expect(s.nextStep).toContain("your refund has been sent");
+    expect(s.timeline.at(-1)).toMatchObject({ key: "refund", label: "Refund sent", state: "done" });
+    expect(JSON.stringify(s)).not.toMatch(/UTR123456|Owner|being arranged|Refund due/);
   });
 });

@@ -2,7 +2,7 @@
 import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
 import { prisma, num } from "@/lib/db";
-import { formatInr, maskId } from "@/lib/format";
+import { formatDate, formatInr, maskId } from "@/lib/format";
 import { canPayOnline } from "@/lib/orderMachine";
 import { paymentFacts, type PaymentFacts } from "@/lib/paymentFacts";
 import type { KycStatus, OrderStatus } from "@/lib/schemas";
@@ -44,7 +44,7 @@ export type LiveOrderDTO = {
   dispatchedAt: string | null;
   handedOverAt: string | null;
   paidAt: string | null;
-} & PaymentFacts; // payerCheck, payerName, paidKycPending, amountPaidInr, balanceDueInr, excessPaidInr, refundDue, refundDueInr
+} & PaymentFacts; // payerCheck, payerName, paidKycPending, amountPaidInr, balanceDueInr, excessPaidInr, refundDue, refundDueInr, refundSentAt, refundSentInr, refundReference, refundSentBy
 
 export function toLiveOrderDto(o: OrderWithLive): LiveOrderDTO {
   return {
@@ -149,12 +149,13 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
   });
   // a cancelled order keeps only what really happened
   if (status === "CANCELLED") steps.splice(0, steps.length, ...steps.filter((s) => s.state === "done" || s.state === "error"), { key: "cancelled", label: "Cancelled", state: "error", at: o.cancelledAt?.toISOString() });
+  if (money.refundSentAt) steps.push({ key: "refund", label: "Refund sent", state: "done", at: money.refundSentAt });
   if (money.refundDue) steps.push({ key: "refund", label: "Refund being arranged", state: "current", at: o.refundDueAt?.toISOString() });
 
   const needsKyc = status === "KYC_REJECTED" || (status === "PLACED" && kyc === "NOT_SUBMITTED");
   const nextStep =
     status === "HANDED_OVER" ? "Completed. Thank you for exchanging with APB."
-    : status === "CANCELLED" ? (money.refundDue ? "This order was cancelled. A refund of your payment is being arranged." : "This order was cancelled.")
+    : status === "CANCELLED" ? (money.refundSentAt ? "This order was cancelled and your refund has been sent." : money.refundDue ? "This order was cancelled. A refund of your payment is being arranged." : "This order was cancelled.")
     : status === "KYC_REJECTED" ? (paid ? "Please re-upload your KYC documents. Your order stays paid; your forex is released once your KYC is approved." : side === "BUY" ? "Please re-upload your KYC documents. You can pay online once they are re-submitted." : "Please re-upload your KYC documents.")
     : status === "PAYMENT_PENDING" && canPay ? "KYC approved - complete your payment."
     : status === "KYC_SUBMITTED" ? (paid ? "Payment received. We are reviewing your KYC; your forex is released once it is approved." : canPay ? "We are reviewing your KYC. You can pay online now; your forex is released only after KYC approval." : "We are reviewing your KYC.")
@@ -178,6 +179,8 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. The details in your KYC changed the tax (TCS) on this order after you paid. Our team will contact you to collect it before your forex is released.`] : []),
     ...(money.excessPaidInr ? [`You paid ${formatInr(money.excessPaidInr, 0)} more than is due. The details in your KYC lowered the tax (TCS) on this order after you paid. Our team will contact you to return it.`] : []),
     ...(money.payerCheck === "MISMATCH" && status !== "CANCELLED" ? ["The name given at payment is different from the name on your KYC. Our team will check this with you before your forex is released."] : []),
+    // never the reference: this also goes to Track Order (the order page adds it)
+    ...(money.refundSentAt ? [`Refund sent: ${formatInr(money.refundSentInr, 0)} on ${formatDate(money.refundSentAt)}.`] : []),
     ...(money.refundDue ? [`Refund due: ${formatInr(money.refundDueInr, 0)}. Our team is arranging it and will contact you.`] : []),
   ];
 
