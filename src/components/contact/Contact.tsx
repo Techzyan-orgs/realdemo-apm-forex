@@ -14,7 +14,7 @@ export function Contact() {
   ];
   return (
     <section id="contact" aria-labelledby="contact-title" className="mx-auto max-w-7xl scroll-mt-20 px-4 pt-20 sm:px-6 sm:pt-28">
-      <div className="grid gap-8 rounded-[20px] border border-line bg-surface p-6 sm:p-10 lg:grid-cols-2 lg:gap-14">
+      <div className="grid grid-cols-1 gap-8 rounded-[20px] border border-line bg-surface p-6 sm:p-10 lg:grid-cols-2 lg:gap-14">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wider text-accent">Get in touch</p>
           <h2 id="contact-title" className="mt-2 font-display text-3xl font-bold tracking-tight sm:text-4xl">

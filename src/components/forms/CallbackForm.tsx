@@ -71,7 +71,7 @@ export function CallbackForm({ source = "CALLBACK", defaultNote = "", showPrefer
     );
 
   return (
-    <form onSubmit={submit} noValidate className={cn("grid gap-4", className)}>
+    <form onSubmit={submit} noValidate className={cn("grid grid-cols-1 gap-4", className)}>
       <Field label="Your name" required error={errors.name}>
         {({ id, describedBy, invalid }) => (
           <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />

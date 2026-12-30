@@ -26,7 +26,7 @@ export function RateTable({ currencies, side, updatedAt }: { currencies: Row[]; 
   };
 
   return (
-    <div className="overflow-hidden rounded-[20px] border border-line bg-surface">
+    <div className="relative overflow-hidden rounded-[20px] border border-line bg-surface">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-5 py-4">
         <h2 className="font-display text-xl font-semibold">{side === "BUY" ? "Today's rates to buy" : "Today's buy-back rates"}</h2>
         <p className="text-xs text-ink-muted">
@@ -38,16 +38,16 @@ export function RateTable({ currencies, side, updatedAt }: { currencies: Row[]; 
         <caption className="sr-only">{side === "BUY" ? "Rates at which you buy foreign currency (INR per unit)" : "Rates at which we buy your foreign currency (INR per unit)"}</caption>
         <thead className="bg-bg text-xs uppercase tracking-wide text-ink-muted">
           <tr>
-            <th scope="col" className="px-5 py-3 font-medium">
+            <th scope="col" className="px-3 py-3 font-medium sm:px-5">
               Currency
             </th>
             <th scope="col" className="hidden px-3 py-3 font-medium sm:table-cell">
               Name
             </th>
-            <th scope="col" className="px-3 py-3 text-right font-medium">
+            <th scope="col" className="px-1 py-3 text-right font-medium sm:px-3">
               {side === "BUY" ? "You pay (₹ / unit)" : "You get (₹ / unit)"}
             </th>
-            <th scope="col" className="px-5 py-3 text-right font-medium">
+            <th scope="col" className="px-3 py-3 text-right font-medium sm:px-5">
               <span className="sr-only">Action</span>
             </th>
           </tr>
@@ -55,9 +55,9 @@ export function RateTable({ currencies, side, updatedAt }: { currencies: Row[]; 
         <tbody className="divide-y divide-line">
           {currencies.map((c) => (
             <tr key={c.code} className="transition-colors hover:bg-bg/60">
-              <td className="px-5 py-3">
-                <div className="flex items-center gap-3">
-                  <Image src={c.imagePath} alt="" width={60} height={40} className="h-10 w-[60px] shrink-0 rounded-md object-cover ring-1 ring-line" />
+              <td className="px-3 py-3 sm:px-5">
+                <div className="flex items-center gap-2.5 sm:gap-3">
+                  <Image src={c.imagePath} alt="" width={60} height={40} className="hidden h-8 w-12 shrink-0 min-[350px]:block sm:h-10 sm:w-[60px] rounded-md object-cover ring-1 ring-line" />
                   <div>
                     <div className="flex items-center gap-1.5 font-semibold">
                       <Flag iso2={FLAG_FOR[c.code] ?? c.countries[0]?.iso2 ?? "un"} />
@@ -68,8 +68,8 @@ export function RateTable({ currencies, side, updatedAt }: { currencies: Row[]; 
                 </div>
               </td>
               <td className="hidden px-3 py-3 text-ink-muted sm:table-cell">{c.name}</td>
-              <td className="num px-3 py-3 text-right text-base font-semibold">{formatRate(side === "BUY" ? c.sellRate : c.buyRate)}</td>
-              <td className="px-5 py-3 text-right">
+              <td className="num px-1 py-3 text-right text-base font-semibold sm:px-3">{formatRate(side === "BUY" ? c.sellRate : c.buyRate)}</td>
+              <td className="px-3 py-3 text-right sm:px-5">
                 <button type="button" className={buttonClass(side === "BUY" ? "primary" : "secondary", "sm")} onClick={() => add(c.code)} aria-label={`${side === "BUY" ? "Buy" : "Sell"} ${c.name}`}>
                   {side === "BUY" ? "Buy" : "Sell"}
                 </button>
