@@ -57,6 +57,10 @@ export function MoneyBadges({ money: m }: { money: PaymentFacts & { documentsAtD
   );
 }
 
+/** `fromRef`: LiveOrderDTO.savedFromRef */
+export const ReturningBadge = ({ fromRef }: { fromRef: string | null }) =>
+  fromRef && <span title={`KYC filled in from order ${fromRef}`}><Badge tone="accent">Returning customer</Badge></span>;
+
 /** `passed`: OrderActions.departurePassed */
 export const DepartureBadge = ({ passed }: { passed: string | null }) => passed && <Badge tone="danger">Departure date passed</Badge>;
 

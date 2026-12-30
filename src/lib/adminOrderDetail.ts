@@ -1,8 +1,9 @@
 /** Full order detail for the admin KYC review page, dossier PDF and GET /api/admin/orders/[id]. */
+import { COMPLIANCE } from "@/config/compliance";
 import { prisma, num } from "@/lib/db";
 import {
   checkCashCap, checkDestination, checkLrs, checkTravelDate, documentLabel, isAdult, requiredDocuments,
-  residencyFromLabel, cashAcceptanceAllowed, cashPayoutAllowed, sellIdCopyRequired, cdfRequired, panRequired,
+  istDateKey, residencyFromLabel, shortDocumentLabel, cashAcceptanceAllowed, cashPayoutAllowed, sellIdCopyRequired, cdfRequired, panRequired,
   type RuleResult,
 } from "@/lib/compliance";
 import { handOverContext } from "@/lib/adminActions";
@@ -10,9 +11,11 @@ import { orderActions } from "@/lib/adminOrderActions";
 import { formatAddress } from "@/lib/deliveryAddress";
 import { documentsAtDoor, toMachineOrder } from "@/lib/orderMachine";
 import { paymentFacts } from "@/lib/paymentFacts";
+import { reuseInclude, reuseInfo } from "@/lib/savedDetails";
+import { addressProofIsOld } from "@/lib/savedRules";
 import { purposeLabel } from "@/data/purposes";
 import { countryName } from "@/data/countries";
-import { maskId } from "@/lib/format";
+import { formatDate, maskId } from "@/lib/format";
 import type { Quote } from "@/lib/pricing";
 
 export async function loadOrder(id: string) {
@@ -21,7 +24,7 @@ export async function loadOrder(id: string) {
     include: {
       lines: { orderBy: { position: "asc" } },
       // files sent together share one createdAt: keep those of one type next to each other
-      kyc: { include: { documents: { orderBy: [{ createdAt: "asc" }, { type: "asc" }, { id: "asc" }] } } },
+      kyc: { include: { ...reuseInclude, documents: { ...reuseInclude.documents, orderBy: [{ createdAt: "asc" }, { type: "asc" }, { id: "asc" }] } } },
       events: { orderBy: { createdAt: "asc" } },
       store: true,
     },
@@ -31,6 +34,26 @@ export type FullOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>;
 
 const d = (v: Date | null | undefined) => (v ? v.toISOString() : null);
 const day = (v: Date | null | undefined) => (v ? v.toISOString().slice(0, 10) : null);
+
+type ReusedDocument = { fromRef: string; /** first upload, ISO */ uploadedAt: string; /** address proof past its months */ old: boolean };
+
+/**
+ * Returning customer: what came from earlier orders. `current` leaves out documents replaced since.
+ * The age counts up to the approval, so an order approved in time does not turn red later.
+ */
+function reuseOf(o: FullOrder) {
+  const info = reuseInfo(o.kyc);
+  if (!info) return null;
+  const at = (o.kyc?.status === "APPROVED" && o.kyc.reviewedAt) || new Date();
+  const documents = info.documents.map((x) => ({ ...x, old: x.type === "ADDRESS_PROOF" && addressProofIsOld(istDateKey(new Date(x.uploadedAt)), at) }));
+  const current = documents.filter((x) => !x.superseded);
+  return {
+    current,
+    byId: new Map<string, ReusedDocument>(documents.map(({ id, fromRef, uploadedAt, old }) => [id, { fromRef, uploadedAt, old }])),
+    summary: { detailsFromRef: info.detailsFromRef, documentCount: current.length, oldAddressProof: current.some((x) => x.old), approved: o.kyc?.status === "APPROVED" },
+  };
+}
+export type OrderReuse = NonNullable<ReturnType<typeof reuseOf>>["summary"];
 
 /** The quote as saved with the order: checkout stores { quote, compliance }, seeded and dev orders the quote itself. */
 function savedQuote(o: FullOrder): Partial<Quote> {
@@ -100,6 +123,18 @@ export function complianceChecklist(o: FullOrder): ChecklistItem[] {
         : { ruleId: "KYC-1", status: "fail", message: "Passport expires before the travel date." });
   } else {
     add("Customer identification", { ruleId: "KYC-1", status: "review", message: `No online KYC - record KYC ${place} before hand-over.` });
+  }
+
+  const reused = reuseOf(o)?.current ?? [];
+  if (reused.length) {
+    const bySource = new Map<string, Set<string>>();
+    for (const x of reused) {
+      const source = `${x.fromRef} (${formatDate(x.uploadedAt)})`;
+      const name = shortDocumentLabel(x.type) + (x.old ? ` - MORE THAN ${COMPLIANCE.kyc.addressProofMonths} MONTHS OLD` : "");
+      bySource.set(source, (bySource.get(source) ?? new Set()).add(name));
+    }
+    const list = [...bySource].map(([source, names]) => `from ${source}: ${[...names].join(", ")}`);
+    add("Reused documents", { ruleId: "KYC-1", status: "review", message: `Not uploaded for this order. Check that they are still valid: ${list.join("; ")}.` });
   }
 
   add("Originals sighted", k?.originalsSighted
@@ -173,6 +208,7 @@ const eventText = (e: { type: string; message: string; meta: unknown }) => {
 
 /** Order fields shared by the KYC page and the admin drawer. Pure: no queries beyond the loaded order. */
 function orderSummary(o: FullOrder) {
+  const reuse = reuseOf(o);
   return {
     id: o.id,
     ref: o.ref,
@@ -214,8 +250,10 @@ function orderSummary(o: FullOrder) {
           reviewedAt: d(o.kyc.reviewedAt),
         }
       : null,
+    /** returning customer, else null */
+    reuse: reuse?.summary ?? null,
     documents: (o.kyc?.documents ?? []).map((x) => ({
-      id: x.id, type: x.type, label: documentLabel(x.type), filename: x.originalFilename, mime: x.mime, sizeBytes: x.sizeBytes, sha256: x.sha256, superseded: x.superseded, createdAt: d(x.createdAt),
+      id: x.id, type: x.type, label: documentLabel(x.type), filename: x.originalFilename, mime: x.mime, sizeBytes: x.sizeBytes, sha256: x.sha256, superseded: x.superseded, createdAt: d(x.createdAt), reused: reuse?.byId.get(x.id) ?? null,
     })),
     events: o.events.map((e) => ({ id: e.id, type: e.type, message: eventText(e), actor: e.actor, at: d(e.createdAt) })),
   };

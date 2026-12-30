@@ -8,7 +8,8 @@ import { doorDocuments } from "@/components/admin/doorDocuments";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { KycActions } from "@/components/admin/KycActions";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { DepartureBadge, FlagBadges, KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
+import { DepartureBadge, FlagBadges, KycPill, MoneyBadges, PaymentPill, ReturningBadge, StatusPill } from "@/components/admin/pills";
+import { ReuseNotice } from "@/components/admin/ReuseNotice";
 import { Badge } from "@/components/ui/Badge";
 import { getOrderDetail } from "@/lib/adminOrderDetail";
 import { staffCanEnterKyc } from "@/lib/staffKyc";
@@ -77,6 +78,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               {o.side === "BUY" && <PaymentPill status={o.payment.status} mode={o.payment.mode} />}
               <MoneyBadges money={o.money} />
               <DepartureBadge passed={o.actions.departurePassed} />
+              <ReturningBadge fromRef={o.reuse?.detailsFromRef ?? null} />
               {o.isHighValue && <Badge tone="warn">High value</Badge>}
               {o.flags.some((f) => f !== "HIGH_VALUE") && <FlagBadges flags={o.flags} />}
             </div>
@@ -99,6 +101,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
                 </div>
               ))}
             </dl>
+            <ReuseNotice reuse={o.reuse} className="mt-4 text-sm" />
             {o.kyc?.rejectionReason && (
               <p className="mt-4 flex items-start gap-2 rounded-lg bg-danger/5 p-3 text-sm text-danger">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> Rejected: {o.kyc.rejectionReason}
@@ -133,8 +136,9 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               <dt className="text-ink-muted">Service charge</dt><dd className="text-right">{formatInr(c.serviceChargeInr)}</dd>
               <dt className="text-ink-muted">GST (on taxable value {formatInr(c.gstTaxableValueInr)})</dt><dd className="text-right">{formatInr(c.gstInr)}</dd>
               {c.tcsInr > 0 && (<><dt className="text-ink-muted">TCS</dt><dd className="text-right">{formatInr(c.tcsInr)}</dd></>)}
-              <dt className="font-semibold">{o.side === "BUY" ? "Amount payable" : "Amount receivable"}</dt>
+              <dt className="font-semibold">{o.side === "SELL" ? "Amount receivable" : o.money.amountPaidInr === null ? "Amount payable" : "Order total"}</dt>
               <dd className="text-right text-lg font-bold">{formatInr(c.totalInr, 0)}</dd>
+              {o.money.amountPaidInr !== null && (<><dt className="font-semibold">Amount paid</dt><dd className="text-right font-semibold">{formatInr(o.money.amountPaidInr, 0)}</dd></>)}
               <dt className="text-xs text-ink-muted">USD equivalent</dt><dd className="text-right text-xs text-ink-muted">{formatUsd(c.usdEquivalent)}</dd>
             </dl>
           </Card>
@@ -204,7 +208,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               canReject={canReject}
               afterApproval={afterApproval}
               approveHint={
-                canApprove ? (fails ? `${fails} check(s) failing - review before approving.` : undefined)
+                canApprove ? (fails ? `${fails} check(s) failing - review before approving.` : o.reuse?.documentCount ? `${o.reuse.documentCount} reused document(s) - check that they are still valid.` : undefined)
                 : kycStatus === "APPROVED" ? `Approved${o.kyc?.reviewedAt ? ` ${formatDateTime(o.kyc.reviewedAt)}` : ""}.`
                 : kycStatus === "REJECTED" ? doorCheck ? "Rejected. The customer can upload again, or record a new door check." : "Waiting for the customer to re-upload."
                 : doorCheck === "RECORD" ? "Record the door check first, then the KYC details."

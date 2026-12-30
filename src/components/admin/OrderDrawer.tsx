@@ -4,7 +4,8 @@ import { AlertTriangle, ExternalLink, Phone, RotateCw } from "lucide-react";
 import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { DepartureBadge, formatMoney, KycPill, MoneyBadges, PaymentPill } from "@/components/admin/pills";
+import { DepartureBadge, formatMoney, KycPill, MoneyBadges, PaymentPill, ReturningBadge } from "@/components/admin/pills";
+import { ReuseNotice } from "@/components/admin/ReuseNotice";
 import { Button } from "@/components/ui/Button";
 import type { OrderDrawerDTO } from "@/lib/adminOrderDetail";
 import {
@@ -106,7 +107,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
   return (
     <div className="grid items-start gap-3 @2xl:grid-cols-2 @4xl:grid-cols-3">
       <div className="flex min-w-0 flex-col gap-3">
-        <Section title="Customer">
+        <Section title="Customer" right={<ReturningBadge fromRef={o.reuse?.detailsFromRef ?? null} />}>
           <Fields
             rows={[
               ["Name", o.customerName],
@@ -204,7 +205,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
               <dd className="text-right">{formatInr(v)}</dd>
             </div>
           ))}
-          <dt className="font-semibold">{buy ? "Total payable" : "Total receivable"}</dt>
+          <dt className="font-semibold">{!buy ? "Total receivable" : money.amountPaidInr === null ? "Total payable" : "Order total"}</dt>
           <dd className="text-right text-base font-bold">{formatInr(c.totalInr, 0)}</dd>
         </dl>
       </Section>
@@ -216,6 +217,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
               Rejected: {kyc.rejectionReason}
             </p>
           )}
+          <ReuseNotice reuse={o.reuse} className="mb-2" />
           {submitted ? (
             <Fields
               rows={[

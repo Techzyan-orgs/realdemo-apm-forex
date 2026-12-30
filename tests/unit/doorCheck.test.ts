@@ -15,7 +15,7 @@ vi.mock("@/lib/db", () => {
         return Object.assign(h.kyc!, data);
       },
     },
-    kycDocument: { updateMany: async () => ({}) },
+    kycDocument: { findFirst: async () => null, updateMany: async () => ({}) },
     orderEvent: { create: async ({ data }: { data: Rec }) => void h.events.push(data) },
     auditLog: { create: async ({ data }: { data: Rec }) => void h.audits.push(data) },
     store: { findMany: async () => [] },

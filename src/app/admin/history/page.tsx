@@ -6,7 +6,7 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { HistoryFilters } from "@/components/admin/HistoryFilters";
 import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
 import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
+import { KycPill, MoneyBadges, PaymentPill, ReturningBadge, StatusPill } from "@/components/admin/pills";
 import { Badge } from "@/components/ui/Badge";
 import { PURPOSES, purposeLabel } from "@/data/purposes";
 import { SUPPORTED_CURRENCY_CODES } from "@/data/currencies";
@@ -95,6 +95,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                     <td className="px-3 py-2">
                       {o.customerName ?? <span className="text-ink-muted">-</span>}
                       <div className="text-[11px] text-ink-muted num">{o.mobile}{o.panMasked ? ` · PAN ${o.panMasked}` : ""}</div>
+                      <ReturningBadge fromRef={o.savedFromRef} />
                     </td>
                     <td className="px-3 py-2">{o.side === "BUY" ? "Buy" : "Sell"}</td>
                     <td className="px-3 py-2 whitespace-nowrap num">{o.lines.map((l) => `${l.currency} ${formatNumber(l.forexAmount)}`).join(" + ")}</td>

@@ -4,6 +4,7 @@ import { guardAdmin } from "@/lib/adminGuard";
 import { doorCheckStep } from "@/lib/adminOrderActions";
 import { prisma, num } from "@/lib/db";
 import { submitKycForOrder } from "@/lib/kycSubmit";
+import { paymentFacts } from "@/lib/paymentFacts";
 import { handleRouteError } from "@/lib/routeErrors";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         grossInr: num(o.grossInr),
         usdEquivalent: num(o.usdEquivalent),
         totalInr: num(o.totalInr),
+        paid: o.paymentStatus === "PAID" ? paymentFacts(o) : null,
         lines: o.lines.map((l) => ({ currency: l.currency, forexAmount: num(l.forexAmount) })),
         kycStatus: o.kyc?.status ?? "NOT_SUBMITTED",
         documents: o.kyc?.documents.map((d) => d.type) ?? [],

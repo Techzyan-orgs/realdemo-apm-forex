@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
+import { Logo } from "@/components/Logo";
 import { cn } from "@/lib/format";
 
 type Tab = "live" | "history" | "banners" | "business";
@@ -15,8 +16,9 @@ export function AdminHeader({ active, title, right, children }: { active?: Tab; 
   return (
     <header className="border-b border-line bg-surface">
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-2 px-3 pt-4 sm:px-6">
-        <div className="mr-auto flex items-baseline gap-3">
-          <span className="font-display text-lg font-bold whitespace-nowrap text-accent">APB Forex</span>
+        <div className="mr-auto flex items-center gap-3">
+          {/* the drawing has empty space on its right */}
+          <Logo className="-mr-4 h-8 shrink-0" />
           <h1 className="font-display text-lg font-semibold text-ink">{title}</h1>
         </div>
         {right}

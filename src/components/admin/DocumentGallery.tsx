@@ -4,9 +4,10 @@ import { useState } from "react";
 import { Download, FileText, Maximize2 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/Badge";
-import { cn } from "@/lib/format";
+import { COMPLIANCE } from "@/config/compliance";
+import { cn, formatDate } from "@/lib/format";
 
-export type GalleryDoc = { id: string; type: string; label: string; filename: string; mime: string; sizeBytes: number; sha256: string; superseded: boolean; createdAt: string | null };
+export type GalleryDoc = { id: string; type: string; label: string; filename: string; mime: string; sizeBytes: number; sha256: string; superseded: boolean; createdAt: string | null; /** file of an earlier order of this customer */ reused?: { fromRef: string; uploadedAt: string; old: boolean } | null };
 
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -51,6 +52,12 @@ export function DocumentGallery({ orderId, docs: given, compact = false }: { ord
               <div className={cn("flex-1", compact ? "min-w-0" : "min-w-28")}>
                 <p className={cn("font-medium leading-snug", compact ? "line-clamp-2 text-xs" : "text-sm")} title={compact ? d.label : undefined}>{d.label}</p>
                 <p className="truncate text-xs text-ink-muted" title={d.filename}>{d.filename} · {kb(d.sizeBytes)}</p>
+                {d.reused && (
+                  <p className="mt-0.5 text-[11px] leading-snug text-warn" data-testid="doc-reused">
+                    Reused from <span className="num">{d.reused.fromRef}</span>, uploaded {formatDate(d.reused.uploadedAt)}
+                    {d.reused.old && !d.superseded && <strong className="block text-danger">More than {COMPLIANCE.kyc.addressProofMonths} months old</strong>}
+                  </p>
+                )}
                 {!compact && <p className="truncate font-mono text-[10px] text-ink-muted" title={`SHA-256 ${d.sha256}`}>sha256 {d.sha256.slice(0, 16)}…</p>}
                 {d.superseded && <Badge className="mt-1">Superseded</Badge>}
               </div>
