@@ -5,6 +5,8 @@ import { parseKycValues, IntakeError } from "@/lib/kycIntake";
 
 const now = new Date("2026-11-15T06:00:00Z");
 const buyCourier: ValidationCtx = { side: "BUY", fulfilment: "COURIER", purpose: "LEISURE", grossInr: 50000, usdEquivalent: 560, now };
+/** days from the fixed "now" of these tests */
+const istKey = (n: number) => new Date(now.getTime() + n * 86400000).toISOString().slice(0, 10);
 const allBuyDocs = new Set(["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "AIR_TICKET", "ADDRESS_PROOF", "PHOTO"]);
 
 const valid: KycValues = {
@@ -79,10 +81,15 @@ describe("validateKyc", () => {
     // SELL-2: below INR 50,000 the ID copy is optional
     expect(requiredDocsFor(base, { ...sell, grossInr: 40000, usdEquivalent: 450 })).toEqual([]);
   });
-  it("skip validation needs pickup slot and travel date", () => {
-    const e = validateSkip({}, { ...buyCourier, fulfilment: "STORE_PICKUP" });
-    expect(Object.keys(e).sort()).toEqual(["destination_country", "pickup_date", "store_id", "travel_date"]);
-    expect(validateSkip({ store_id: "s", pickup_date: "2026-12-10", travel_date: "2026-12-05", destination_country: "US" }, { ...buyCourier, fulfilment: "STORE_PICKUP" }).pickup_date).toMatch(/on or before/);
+  it("skip: never asks for travel details, only for the pickup slot", () => {
+    const pickup: ValidationCtx = { ...buyCourier, fulfilment: "STORE_PICKUP" };
+    expect(validateSkip({ destination_country: "US" }, buyCourier)).toEqual({});
+    expect(Object.keys(validateSkip({}, pickup)).sort()).toEqual(["destination_country", "pickup_date", "store_id"]);
+    const slot = { store_id: "s", destination_country: "US", pickup_date: istKey(3) };
+    // a departure date typed in the form is not judged here, however wrong
+    for (const travel_date of [undefined, istKey(-5), istKey(1), istKey(400)]) expect(validateSkip({ ...slot, travel_date }, pickup)).toEqual({});
+    expect(validateSkip({ ...slot, pickup_date: istKey(-1) }, pickup).pickup_date).toMatch(/past/);
+    expect(validateSkip({ ...slot, pickup_date: istKey(61) }, pickup).pickup_date).toMatch(/within 60 days/);
   });
 });
 

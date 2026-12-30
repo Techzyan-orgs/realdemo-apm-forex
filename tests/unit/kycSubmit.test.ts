@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** submitKycForOrder against a fake database: what is written to the order, and what goes in its history. */
 type Row = Record<string, unknown>;
-const db = vi.hoisted(() => ({ order: {} as Row, kyc: {} as Row, orderWrites: [] as Row[], events: [] as Row[], lookups: [] as Row[] }));
+const db = vi.hoisted(() => ({ order: {} as Row, kyc: {} as Row, orderWrites: [] as Row[], superseded: [] as Row[], created: [] as Row[], events: [] as Row[], lookups: [] as Row[] }));
 vi.mock("@/lib/db", () => {
   const read = async () => ({ ...db.order, kyc: { ...db.kyc, documents: DOCS } });
   const tx = {
@@ -20,14 +20,23 @@ vi.mock("@/lib/db", () => {
         return db.order;
       },
     },
-    kycRecord: { update: async ({ data }: { data: Row }) => Object.assign(db.kyc, { ...data, documents: undefined }) },
-    kycDocument: { updateMany: async () => ({ count: 0 }) },
+    kycRecord: {
+      update: async ({ data }: { data: Row }) => {
+        db.created.push(...((data.documents as { create: Row[] } | undefined)?.create ?? []));
+        return Object.assign(db.kyc, { ...data, documents: undefined });
+      },
+    },
+    kycDocument: { updateMany: async ({ where }: { where: Row }) => db.superseded.push(where) },
     orderEvent: { create: async ({ data }: { data: Row }) => db.events.push(data) },
     auditLog: { create: async () => ({}) },
     store: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => [{ id: "s1", name: "Dum Dum" }, { id: "s2", name: "Park Street" }].filter((s) => where.id.in.includes(s.id)) },
   };
   return { prisma: { ...tx, $transaction: (f: (t: typeof tx) => unknown) => f(tx) }, num: (v: unknown) => Number(v ?? 0) };
 });
+vi.mock("@/lib/storage", async (original) => ({
+  ...(await original<typeof import("@/lib/storage")>()),
+  storage: () => ({ put: async (d: Buffer) => ({ key: "k", size: d.length, sha256: "x" }) }),
+}));
 const DOCS = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "AIR_TICKET", "ADDRESS_PROOF", "PHOTO"].map((type) => ({ type }));
 
 const { submitKycForOrder } = await import("@/lib/kycSubmit");
@@ -45,8 +54,9 @@ const values = {
   travel_date: day(20), ticket_pnr_or_number: "P1", visa_status: "Visa not required", occupation: "Eng", source_of_funds: "Salary / Savings",
   lrs_declaration: true, self_use: true, privacy_consent: true, declaration_name: "Asha Verma",
 };
-const submit = (extra: Row = {}, who = customer) => {
+const submit = (extra: Row = {}, who = customer, files: [code: string, name: string][] = []) => {
   const form = new FormData();
+  for (const [code, name] of files) form.append(`doc_${code}`, new File(["%PDF-1.4 test"], name));
   form.set("kyc", JSON.stringify({ ...values, ...extra }));
   return submitKycForOrder("o1", form, who);
 };
@@ -57,6 +67,8 @@ beforeEach(() => {
   db.orderWrites = [];
   db.events = [];
   db.lookups = [];
+  db.superseded = [];
+  db.created = [];
   db.order = {
     id: "o1", ref: "APB-1", side: "BUY", status: "PLACED", fulfilment: "STORE_PICKUP", purpose: "LEISURE", destinationCountry: "US", mobile: "+919811112222", paymentStatus: "PAID", paymentMode: "ONLINE",
     payerName: "Asha Verma", payerMatchesApplicant: false, totalInr: 47000, amountPaidInr: 47000, grossInr: 46000, usdEquivalent: 500, serviceChargeInr: 0, gstInr: 1000, tcsInr: 0,
@@ -196,5 +208,99 @@ describe("passport and bank account after a rejected KYC", () => {
   });
   it("staff entry is unchanged: an empty passport number is still refused", async () => {
     await expect(submit({ passport_number: "" }, staff)).rejects.toMatchObject({ fields: { passport_number: "Passport number is required" } });
+  });
+});
+
+describe("several files of one type", () => {
+  it("new files replace every earlier file of that type, and no other type", async () => {
+    Object.assign(db.order, { status: "KYC_REJECTED" });
+    db.kyc.status = "REJECTED";
+    await submit({}, customer, [["AIR_TICKET", "out.pdf"], ["AIR_TICKET", "back.pdf"], ["OTHER", "note.pdf"]]);
+    expect(db.created.map((d) => [d.type, d.originalFilename])).toEqual([["AIR_TICKET", "out.pdf"], ["AIR_TICKET", "back.pdf"], ["OTHER", "note.pdf"]]);
+    expect(db.superseded).toHaveLength(1);
+    expect(new Set((db.superseded[0].type as { in: string[] }).in)).toEqual(new Set(["AIR_TICKET", "OTHER"]));
+    expect(db.superseded[0].superseded).toBe(false);
+  });
+  it("no new files: nothing is replaced", async () => {
+    await submit();
+    expect([db.created, db.superseded]).toEqual([[], []]);
+  });
+});
+
+describe("courier documents checked at the door", () => {
+  beforeEach(() => {
+    Object.assign(db.order, { fulfilment: "COURIER", status: "PLACED", dispatchedAt: null, travelDate: utc(day(20)), storeId: null, pickupDate: null });
+    Object.assign(db.kyc, { returnDate: utc(day(30)), ticketPnrOrNumber: "PNR9" });
+  });
+  const dispatched = (kycStatus = "NOT_SUBMITTED") => {
+    Object.assign(db.order, { status: "DISPATCHED", dispatchedAt: new Date() });
+    db.kyc.status = kycStatus;
+  };
+  it("staff can enter the KYC only after dispatch; the order stays dispatched", async () => {
+    await expect(submit({}, staff)).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+    dispatched();
+    await submit({}, staff);
+    expect([db.order.status, db.kyc.status, db.kyc.enteredBy]).toEqual(["DISPATCHED", "SUBMITTED", "STAFF"]);
+    expect(db.kyc.declarationIp).toBe("recorded at the door (x)");
+  });
+  it("the customer can still upload after dispatch, and again after a rejection, but not twice", async () => {
+    for (const s of ["NOT_SUBMITTED", "REJECTED"]) {
+      dispatched(s);
+      await submit();
+      expect([db.order.status, db.kyc.status]).toEqual(["DISPATCHED", "SUBMITTED"]);
+    }
+    await expect(submit()).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+    dispatched("APPROVED");
+    await expect(submit()).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+  });
+  it("a balance and a name mismatch found at the door are flagged", async () => {
+    dispatched();
+    db.order.payerName = "Ravi Kumar";
+    await submit({ prior_lrs_inr: 1100000 }, staff);
+    expect(Number(db.order.totalInr)).toBeGreaterThan(47000);
+    expect(db.order.amountPaidInr).toBe(47000);
+    expect(db.events.map((e) => e.type)).toEqual(expect.arrayContaining(["payment.payer_mismatch", "payment.balance_due"]));
+  });
+  const given = { addressLine1: "5 Lake View", addressLine2: null, city: "Kolkata", state: "West Bengal", pincode: "700064" };
+  const sameTyped = { address_line1: " 5  lake view", city: "Kolkata", state: "West Bengal", pincode: "700064" };
+  const addressNotes = () => db.events.filter((e) => e.type === "order.address_changed").map((e) => `${e.actor}: ${e.message}`);
+  it("address changed in a later KYC before dispatch: saved, with a note", async () => {
+    Object.assign(db.kyc, given);
+    await submit();
+    expect(db.kyc.addressLine1).toBe("12 Road");
+    expect(addressNotes()).toEqual(["CUSTOMER: Delivery address changed from 5 Lake View, Kolkata, West Bengal 700064 to 12 Road, Kolkata, WB 700028"]);
+  });
+  it("no note when it is the same, when there was none, or for Store Pickup", async () => {
+    Object.assign(db.kyc, given);
+    await submit(sameTyped);
+    db.order.status = "PLACED";
+    Object.assign(db.kyc, { status: "NOT_SUBMITTED", addressLine1: null, city: null, state: null, pincode: null });
+    await submit();
+    Object.assign(db.order, { fulfilment: "STORE_PICKUP", status: "PLACED", storeId: "s1", pickupDate: utc(day(3)) });
+    Object.assign(db.kyc, { status: "NOT_SUBMITTED" }, given);
+    await submit();
+    expect(addressNotes()).toEqual([]);
+  });
+  it("after dispatch the customer cannot change it, staff can with a note, and a blank staff form keeps it", async () => {
+    dispatched();
+    Object.assign(db.kyc, given);
+    await expect(submit()).rejects.toMatchObject({ status: 409, code: "ADDRESS_LOCKED", fields: { address_line1: expect.stringContaining("on its way to 5 Lake View") } });
+    expect([db.kyc.addressLine1, db.kyc.status]).toEqual(["5 Lake View", "NOT_SUBMITTED"]);
+    await submit(sameTyped);
+    expect(db.kyc.status).toBe("SUBMITTED");
+    dispatched("REJECTED");
+    await submit({ address_line1: "", city: "", state: "", pincode: "" }, staff);
+    expect(addressNotes()).toEqual([]);
+    dispatched("REJECTED");
+    await submit({}, staff);
+    expect(addressNotes()).toEqual([expect.stringMatching(/^ADMIN: Delivery address changed after dispatch from 5 lake view.* to 12 Road/i)]);
+  });
+  it("travel details given at payment are not erased by a blank staff form, but the customer can clear them", async () => {
+    dispatched();
+    await submit({ travel_date: "", ticket_pnr_or_number: "" }, staff);
+    expect(db.kyc).toMatchObject({ travelDate: utc(day(20)), returnDate: utc(day(30)), ticketPnrOrNumber: "PNR9" });
+    dispatched("REJECTED");
+    await submit({ return_date: "" });
+    expect(db.kyc.returnDate).toBeNull();
   });
 });

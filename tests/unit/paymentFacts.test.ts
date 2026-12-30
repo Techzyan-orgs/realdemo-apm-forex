@@ -88,7 +88,7 @@ describe("what the customer sees", () => {
   const order = (o: Partial<PaymentRow> & Record<string, unknown>) =>
     toPublicStatus({
       ref: "APB-261230-0001", fulfilment: "COURIER", createdAt: at, paidAt: at, kycSubmittedAt: at, kycApprovedAt: at, dispatchedAt: null, handedOverAt: null, cancelledAt: null,
-      lines: [], courierName: null, courierAwb: null, ...row(o), kyc: { rejectionReason: null, originalsSighted: false, ...(o.kyc ?? row().kyc) },
+      lines: [], courierName: null, courierAwb: null, ...row(o), kyc: { rejectionReason: null, originalsSighted: false, addressLine1: "12 Road", addressLine2: null, city: "Kolkata", state: "WB", pincode: "700028", ...(o.kyc ?? row().kyc) },
     } as unknown as OrderWithLive);
   const step = (s: ReturnType<typeof order>, key: string) => s.timeline.find((t) => t.key === key)?.state;
 
@@ -96,13 +96,32 @@ describe("what the customer sees", () => {
     for (const fulfilment of ["COURIER", "STORE_PICKUP"]) {
       const s = order({ fulfilment, status: "PLACED", paymentStatus: "NOT_DUE", paymentMode: null, payerName: null, kyc: kyc(null, "NOT_SUBMITTED") });
       expect([s.canPay, s.needsKyc, s.paid]).toEqual([true, true, false]);
-      expect(s.nextStep).toMatch(/KYC/);
+      expect(s.nextStep).toMatch(/Upload your documents for online KYC, or/);
+      expect(s.nextStep).toMatch(fulfilment === "COURIER" ? /checks them at your door, collects the photocopies/ : /bring the originals and photocopies to the store/);
     }
   });
-  it("paid before KYC: never looks ready to dispatch", () => {
+  it("paid before KYC: courier orders wait for dispatch, documents online or at the door", () => {
     const s = order({ status: "PLACED", kyc: kyc(null, "NOT_SUBMITTED") });
-    expect([s.canPay, s.needsKyc, step(s, "payment"), step(s, "dispatch")]).toEqual([false, true, "done", "pending"]);
-    expect(s.nextStep).toContain("only after your KYC is approved");
+    expect([s.canPay, s.needsKyc, step(s, "payment"), step(s, "dispatch")]).toEqual([false, true, "done", "current"]);
+    expect(s.nextStep).toMatch(/^Payment received\. Upload your documents/);
+    expect(s.timeline.map((t) => t.key)).toEqual(["placed", "payment", "dispatch", "kyc", "handover"]);
+  });
+  it("dispatched before KYC: documents can still be uploaded, until they are approved", () => {
+    const sent = (status: string) => order({ status: "DISPATCHED", dispatchedAt: at, kyc: kyc(status === "NOT_SUBMITTED" ? null : "Asha Verma", status) });
+    const seen = ["NOT_SUBMITTED", "SUBMITTED", "REJECTED", "APPROVED"].map(sent);
+    expect(seen.map((s) => [s.needsKyc, s.kycRejected, s.documentsOpen, step(s, "dispatch")])).toEqual([[true, false, true, "done"], [false, false, false, "done"], [true, true, false, "done"], [false, false, false, "done"]]);
+    for (const s of seen) expect(s.nextStep).toMatch(/^On the way/);
+    expect(step(seen[0], "kyc")).toBe("current");
+    expect(seen[0].nextStep).toContain("at your door");
+  });
+  it("never tells the customer that KYC holds back the forex", () => {
+    for (const fulfilment of ["COURIER", "STORE_PICKUP"])
+      for (const status of ["PLACED", "KYC_SUBMITTED", "KYC_REJECTED", "PAID", "DISPATCHED"])
+        for (const k of ["NOT_SUBMITTED", "SUBMITTED", "REJECTED", "APPROVED"])
+          for (const paymentStatus of ["NOT_DUE", "PAID"]) {
+            const s = order({ fulfilment, status, paymentStatus, totalInr: 52500, kyc: kyc("Ravi Kumar", k) });
+            expect([s.nextStep, ...s.notices].join(" ")).not.toMatch(/released|only after|KYC is needed/);
+          }
   });
   it("rejected: must re-submit before paying; stays paid if paid", () => {
     const unpaid = order({ status: "KYC_REJECTED", paymentStatus: "NOT_DUE", paymentMode: null, kyc: kyc("Asha Verma", "REJECTED") });

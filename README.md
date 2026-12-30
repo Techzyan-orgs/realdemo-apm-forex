@@ -102,15 +102,23 @@ npm run dev
   `OrderEvent` + `AuditLog` row and publishes a realtime event.
 - **Payment and KYC in either order**: a customer can pay online right after ordering, before KYC
   (this replaces "KYC before payment" in `docs/spec.json`). `status` follows the KYC until it is
-  approved; `status = PAID` always means KYC approved *and* paid. Dispatch and hand-over require both,
-  plus no unconfirmed payer-name mismatch and no open balance. `src/lib/paymentFacts.ts` derives the
+  approved; `status = PAID` always means KYC approved *and* paid. Hand-over requires both, plus no
+  unconfirmed payer-name mismatch and no open balance. A paid courier order whose KYC was never
+  submitted may also be dispatched (`documentsAtDoor`): the courier checks the documents at the door,
+  staff record them with the staff KYC entry and approve it. From dispatch on, `status` stays
+  `DISPATCHED` and only `kyc.status` moves. An order placed with "Skip" gives its travel details on the
+  payment page (`src/lib/travelDetails.ts`), and for Courier the delivery address
+  (`src/lib/deliveryAddress.ts`), without which an order cannot be dispatched. An order already paid
+  without one takes it on the order page. `src/lib/paymentFacts.ts` derives the
   mismatch, balance (TCS changed by KYC after payment) "refund due" (cancelled after payment)
   and "refund sent" (staff returned the money themselves and recorded it with `REFUND_SENT`).
 - **Realtime**: in-process EventEmitter (`src/lib/realtime.ts`) streamed to the admin via SSE at
   `GET /api/admin/stream`. This is single-process; for multiple instances swap the bus for
   Redis/Postgres LISTEN-NOTIFY.
 - **Files**: `StorageProvider` (`src/lib/storage.ts`), local disk by default. KYC files are only
-  readable through guarded admin routes; type is checked by magic bytes; sha256 recorded.
+  readable through guarded admin routes; type is checked by magic bytes; sha256 recorded. Tickets,
+  address proof and "other" take up to 5 files each; re-submitting a type replaces all its files (the
+  earlier ones are kept as superseded).
 - **Record retention (AML-1)**: there are no hard-delete endpoints for orders, KYC or documents.
 - **Rates**: `RateProvider` interface (`src/lib/rates.ts`) with the open.er-api.com default;
   customer rates = reference x (1 ± margin%). Admin can refresh or override per currency.

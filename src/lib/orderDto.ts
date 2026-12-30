@@ -3,13 +3,15 @@ import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
 import { prisma, num } from "@/lib/db";
 import { formatDate, formatInr, maskId } from "@/lib/format";
-import { canPayOnline } from "@/lib/orderMachine";
+import { formatAddress, needsAddress } from "@/lib/deliveryAddress";
+import { documentsHowTo } from "@/lib/documentsCopy";
+import { canPayOnline, canSubmitKyc, documentsAtDoor } from "@/lib/orderMachine";
 import { paymentFacts, type PaymentFacts } from "@/lib/paymentFacts";
 import type { KycStatus, OrderStatus } from "@/lib/schemas";
 
 export const liveOrderInclude = {
   lines: { orderBy: { position: "asc" } },
-  kyc: { select: { status: true, fullName: true, rejectionReason: true, originalsSighted: true } },
+  kyc: { select: { status: true, fullName: true, rejectionReason: true, originalsSighted: true, addressLine1: true, addressLine2: true, city: true, state: true, pincode: true } },
 } satisfies Prisma.OrderInclude;
 
 export type OrderWithLive = Prisma.OrderGetPayload<{ include: typeof liveOrderInclude }>;
@@ -44,7 +46,23 @@ export type LiveOrderDTO = {
   dispatchedAt: string | null;
   handedOverAt: string | null;
   paidAt: string | null;
+  /**
+   * Paid courier order whose KYC was never submitted: the courier checks the documents at the door.
+   * True before and after dispatch, until a KYC is recorded (by staff) or uploaded (by the customer).
+   */
+  documentsAtDoor: boolean;
+  /** courier orders: where to deliver, on one line; null = no address on file (dispatch is refused) or Store Pickup */
+  deliveryAddress: string | null;
 } & PaymentFacts; // payerCheck, payerName, paidKycPending, amountPaidInr, balanceDueInr, excessPaidInr, refundDue, refundDueInr, refundSentAt, refundSentInr, refundReference, refundSentBy
+
+/** The row's own strings, typed for the state machine's helpers. */
+const machineFields = (o: OrderWithLive) => ({
+  side: o.side as "BUY" | "SELL",
+  status: o.status as OrderStatus,
+  fulfilment: o.fulfilment as "COURIER" | "STORE_PICKUP",
+  paymentStatus: o.paymentStatus as LiveOrderDTO["paymentStatus"],
+  kycStatus: (o.kyc?.status ?? "NOT_SUBMITTED") as KycStatus,
+});
 
 export function toLiveOrderDto(o: OrderWithLive): LiveOrderDTO {
   return {
@@ -77,6 +95,8 @@ export function toLiveOrderDto(o: OrderWithLive): LiveOrderDTO {
     dispatchedAt: o.dispatchedAt?.toISOString() ?? null,
     handedOverAt: o.handedOverAt?.toISOString() ?? null,
     paidAt: o.paidAt?.toISOString() ?? null,
+    documentsAtDoor: documentsAtDoor(machineFields(o)),
+    deliveryAddress: o.fulfilment === "COURIER" ? formatAddress(o.kyc) : null,
     ...paymentFacts(o),
   };
 }
@@ -100,6 +120,12 @@ export type PublicOrderStatus = {
   timeline: TimelineStep[];
   canPay: boolean;
   needsKyc: boolean;
+  /** the last KYC was rejected and has to be sent again */
+  kycRejected: boolean;
+  /** no KYC was ever sent: show the list of documents to upload or keep ready */
+  documentsOpen: boolean;
+  /** paid courier order without a delivery address: asked on the order page, no second payment */
+  needsAddress: boolean;
   rejectionReason: string | null;
   nextStep: string;
   paid: boolean;
@@ -108,21 +134,24 @@ export type PublicOrderStatus = {
 };
 
 export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
-  const kyc = (o.kyc?.status ?? "NOT_SUBMITTED") as KycStatus;
-  const status = o.status as OrderStatus;
-  const side = o.side as "BUY" | "SELL";
-  const fulfilment = o.fulfilment as "COURIER" | "STORE_PICKUP";
-  const paid = o.paymentStatus === "PAID";
+  const m = machineFields(o);
+  const { side, status, fulfilment, kycStatus: kyc } = m;
+  const paid = m.paymentStatus === "PAID";
   const money = paymentFacts(o);
-  const canPay = canPayOnline({ side, paymentStatus: o.paymentStatus as "NOT_DUE" | "PENDING" | "PAID", status });
+  const canPay = canPayOnline(m);
+  const atDoor = documentsAtDoor(m);
+  const addressOpen = paid && needsAddress(o);
   const blocked = money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0;
   const steps: TimelineStep[] = [{ key: "placed", label: "Order placed", state: "done", at: o.createdAt.toISOString() }];
 
-  if (kyc === "REJECTED")
-    steps.push({ key: "kyc", label: "KYC rejected", state: "error", detail: o.kyc?.rejectionReason ?? null });
-  else if (kyc === "APPROVED") steps.push({ key: "kyc", label: "KYC approved", state: "done", at: o.kycApprovedAt?.toISOString() });
-  else if (kyc === "SUBMITTED") steps.push({ key: "kyc", label: "KYC submitted - under review", state: "current", at: o.kycSubmittedAt?.toISOString() });
-  else steps.push({ key: "kyc", label: fulfilment === "STORE_PICKUP" ? "KYC at the store" : "KYC pending", state: "current" });
+  const kycStep: TimelineStep =
+    kyc === "REJECTED" ? { key: "kyc", label: "KYC rejected", state: "error", detail: o.kyc?.rejectionReason ?? null }
+    : kyc === "APPROVED" ? { key: "kyc", label: "KYC approved", state: "done", at: o.kycApprovedAt?.toISOString() }
+    : kyc === "SUBMITTED" ? { key: "kyc", label: "KYC submitted - under review", state: "current", at: o.kycSubmittedAt?.toISOString() }
+    : { key: "kyc", label: fulfilment === "STORE_PICKUP" ? "Documents: online or at the store" : "Documents: online or at your door", state: atDoor && !o.dispatchedAt ? "pending" : "current" };
+  // dispatched, or ready to be, before the KYC: the documents come after the dispatch
+  const kycAfterDispatch = atDoor || (!!o.dispatchedAt && kyc !== "APPROVED");
+  if (!kycAfterDispatch) steps.push(kycStep);
 
   if (side === "BUY")
     steps.push({
@@ -136,10 +165,12 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     steps.push({
       key: "dispatch",
       label: o.dispatchedAt ? "Courier dispatched" : "Courier dispatch",
-      state: o.dispatchedAt ? "done" : status === "PAID" && !blocked ? "current" : "pending",
+      state: o.dispatchedAt ? "done" : (status === "PAID" || atDoor) && !blocked && !addressOpen ? "current" : "pending",
       at: o.dispatchedAt?.toISOString(),
       detail: o.dispatchedAt ? `${o.courierName ?? ""} · AWB ${o.courierAwb ?? ""}` : null,
     });
+
+  if (kycAfterDispatch) steps.push(kycStep);
 
   steps.push({
     key: "handover",
@@ -152,20 +183,26 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
   if (money.refundSentAt) steps.push({ key: "refund", label: "Refund sent", state: "done", at: money.refundSentAt });
   if (money.refundDue) steps.push({ key: "refund", label: "Refund being arranged", state: "current", at: o.refundDueAt?.toISOString() });
 
-  const needsKyc = status === "KYC_REJECTED" || (status === "PLACED" && kyc === "NOT_SUBMITTED");
+  const needsKyc = canSubmitKyc(m);
+  const howTo = documentsHowTo(fulfilment);
   const nextStep =
     status === "HANDED_OVER" ? "Completed. Thank you for exchanging with APB."
     : status === "CANCELLED" ? (money.refundSentAt ? "This order was cancelled and your refund has been sent." : money.refundDue ? "This order was cancelled. A refund of your payment is being arranged." : "This order was cancelled.")
-    : status === "KYC_REJECTED" ? (paid ? "Please re-upload your KYC documents. Your order stays paid; your forex is released once your KYC is approved." : side === "BUY" ? "Please re-upload your KYC documents. You can pay online once they are re-submitted." : "Please re-upload your KYC documents.")
-    : status === "PAYMENT_PENDING" && canPay ? "KYC approved - complete your payment."
-    : status === "KYC_SUBMITTED" ? (paid ? "Payment received. We are reviewing your KYC; your forex is released once it is approved." : canPay ? "We are reviewing your KYC. You can pay online now; your forex is released only after KYC approval." : "We are reviewing your KYC.")
-    : status === "PLACED" && fulfilment === "COURIER" ? (paid ? "Payment received. Now complete your KYC online: your forex is dispatched only after your KYC is approved." : "Complete your KYC online and pay, in either order. Your forex is dispatched only after KYC approval and payment.")
-    : status === "PLACED" && side === "BUY" ? (paid ? "Payment received. KYC is still needed before your forex is released: complete it online, or bring your original passport, visa and ticket to the store." : "Pay online now or at the store. KYC is needed before your forex is released: complete it online, or bring your original passport, visa and ticket to the store.")
-    : status === "PLACED" ? "Bring your original passport, visa and ticket to the store, or complete KYC online now."
-    : status === "PAID" && blocked ? "Payment received and KYC approved. One more check is needed before your forex is released."
+    : status === "KYC_REJECTED" ? `Please correct your documents and upload them again${fulfilment === "STORE_PICKUP" ? ", or bring the originals and photocopies to the store" : ""}. ${paid ? "Your order stays paid." : side === "BUY" ? "You can pay online as soon as they are sent." : ""}`.trim()
+    : status === "PAYMENT_PENDING" && canPay ? "Your documents are approved. Complete your payment."
+    : status === "KYC_SUBMITTED" ? `${paid ? "Payment received. " : ""}We are checking your documents.${canPay ? " You can pay online now." : ""}`
+    : addressOpen ? `Payment received. Add your delivery address so that we can send your order.${kyc === "NOT_SUBMITTED" ? ` ${howTo}` : ""}`
+    : status === "PLACED" && fulfilment === "COURIER" ? `${paid ? "Payment received." : "Pay online to confirm your order."} ${howTo}`
+    : status === "PLACED" && side === "BUY" ? `${paid ? "Payment received." : "Pay online now or at the store."} ${howTo}`
+    : status === "PLACED" ? `Visit the store with your foreign currency. ${howTo}`
+    : status === "PAID" && blocked ? "Payment received and documents approved. We need to settle one more thing with you first; see below."
     : status === "PAID" && fulfilment === "COURIER" ? "Payment received - we are preparing your courier."
-    : status === "PAID" ? "Payment received - your forex is ready for pickup."
-    : status === "DISPATCHED" ? "On the way. Keep your original passport ready for verification."
+    : status === "PAID" ? "Payment received - your order is ready for pickup."
+    : status === "DISPATCHED" && kyc === "NOT_SUBMITTED" ? `On the way. ${howTo}`
+    : status === "DISPATCHED" && kyc === "REJECTED" ? "On the way, but your documents need a correction. Please upload them again so that the courier can hand over your order."
+    : status === "DISPATCHED" && kyc === "SUBMITTED" ? "On the way. We are checking your documents. Keep your original passport ready to show the courier."
+    : status === "DISPATCHED" && blocked ? "On the way. We need to settle one more thing with you before the courier hands over your order; see below."
+    : status === "DISPATCHED" ? "On the way. Keep your original passport ready to show the courier."
     : side === "SELL" && kyc === "APPROVED" ? "Visit the store with your foreign currency and original ID."
     : "We will update you shortly.";
 
@@ -176,9 +213,9 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
 
   const notices = [
     ...(noCash ? [`Cash cannot be accepted for this order: the limit is ${formatInr(COMPLIANCE.pay.cashAcceptanceLimitInr, 0)} in total over ${COMPLIANCE.pay.aggregationWindowDays} days. Pay online, or by card, UPI or cheque/DD at the store.`] : []),
-    ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. The details in your KYC changed the tax (TCS) on this order after you paid. Our team will contact you to collect it before your forex is released.`] : []),
+    ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. The details in your KYC changed the tax (TCS) on this order after you paid. Our team will contact you to collect it before we hand over your order.`] : []),
     ...(money.excessPaidInr ? [`You paid ${formatInr(money.excessPaidInr, 0)} more than is due. The details in your KYC lowered the tax (TCS) on this order after you paid. Our team will contact you to return it.`] : []),
-    ...(money.payerCheck === "MISMATCH" && status !== "CANCELLED" ? ["The name given at payment is different from the name on your KYC. Our team will check this with you before your forex is released."] : []),
+    ...(money.payerCheck === "MISMATCH" && status !== "CANCELLED" ? ["The name given at payment is different from the name on your KYC. Our team will check this with you before we hand over your order."] : []),
     // never the reference: this also goes to Track Order (the order page adds it)
     ...(money.refundSentAt ? [`Refund sent: ${formatInr(money.refundSentInr, 0)} on ${formatDate(money.refundSentAt)}.`] : []),
     ...(money.refundDue ? [`Refund due: ${formatInr(money.refundDueInr, 0)}. Our team is arranging it and will contact you.`] : []),
@@ -194,6 +231,9 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     timeline: steps,
     canPay,
     needsKyc,
+    kycRejected: needsKyc && kyc === "REJECTED",
+    needsAddress: addressOpen,
+    documentsOpen: needsKyc && kyc === "NOT_SUBMITTED",
     rejectionReason: kyc === "REJECTED" ? o.kyc?.rejectionReason ?? null : null,
     nextStep,
     paid,

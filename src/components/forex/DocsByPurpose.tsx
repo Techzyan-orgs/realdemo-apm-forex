@@ -60,7 +60,7 @@ export function DocsByPurpose() {
               </div>
             )}
             <p className="mt-4 text-xs text-ink-muted">
-              Upload clear copies online. Originals (passport, and visa/ticket where applicable) are verified at hand-over. If you upload Aadhaar as
+              Upload clear copies online, or show the originals with photocopies at the store or to the courier at your door. Originals (passport, and visa/ticket where applicable) are checked at hand-over. If you upload Aadhaar as
               address proof, mask the first 8 digits - Aadhaar is never mandatory.
             </p>
           </Tabs.Content>

@@ -107,5 +107,9 @@ export async function compressDocumentImage(data: Buffer, mime: string): Promise
   }
 }
 
-export const sanitizeFilename = (name: string) =>
-  (name.split(/[\\/]/).pop() ?? "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
+/** At most 120 characters; a long name is cut before its extension. */
+export const sanitizeFilename = (name: string) => {
+  const clean = (name.split(/[\\/]/).pop() ?? "file").replace(/[^\w.\- ]+/g, "_");
+  const ext = clean.length > 120 ? (/\.\w{1,5}$/.exec(clean)?.[0] ?? "") : "";
+  return clean.slice(0, 120 - ext.length) + ext || "file";
+};

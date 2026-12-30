@@ -4,6 +4,7 @@
  * writes an OrderEvent and an AuditLog row. (The admin dashboard picks changes up by polling.)
  */
 import type { Prisma } from "@prisma/client";
+import { hasAddress, type StoredAddress } from "@/lib/deliveryAddress";
 import { isKycName } from "@/lib/payIdentity";
 import { paymentFacts, type PaymentRow } from "@/lib/paymentFacts";
 import type { OrderStatus, KycStatus, PaymentMode } from "@/lib/schemas";
@@ -12,6 +13,9 @@ import type { OrderStatus, KycStatus, PaymentMode } from "@/lib/schemas";
  * Payment and KYC can happen in either order. `status` follows the KYC until it is approved;
  * status PAID therefore always means "KYC approved AND paid" (ready to release). An order paid
  * earlier keeps its KYC status with paymentStatus PAID.
+ * A paid courier order may also be dispatched with no KYC at all: the courier checks the documents at
+ * the door. From then on `status` stays DISPATCHED and only kycStatus moves, until the KYC recorded at
+ * the door (or uploaded late) is approved and the order can be handed over.
  */
 export type MachineOrder = {
   side: "BUY" | "SELL";
@@ -21,6 +25,10 @@ export type MachineOrder = {
   kycStatus: KycStatus;
   originalsSighted: boolean;
   dispatched: boolean;
+  /** BUY without a departure date: placed with "Skip" and not given at payment */
+  travelMissing: boolean;
+  /** courier order without a delivery address: placed with "Skip" and not given at payment */
+  addressMissing: boolean;
   /** paid online under a name that differs from the KYC, not yet confirmed by staff (PAY-2) */
   payerMismatch: boolean;
   /** total minus amount paid, once paid: > 0 customer owes, < 0 paid too much */
@@ -30,7 +38,8 @@ export type MachineOrder = {
   refundSent: boolean;
 };
 
-export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedAt: Date | null; kyc: { status: string; fullName: string | null; originalsSighted: boolean } | null }): MachineOrder {
+/** travelDate / address undefined = not loaded, so not judged (applyTransition always loads the whole row) */
+export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedAt: Date | null; travelDate?: Date | null; kyc: ({ status: string; fullName: string | null; originalsSighted: boolean } & StoredAddress) | null }): MachineOrder {
   const f = paymentFacts(o);
   return {
     side: o.side as MachineOrder["side"],
@@ -40,6 +49,8 @@ export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedA
     kycStatus: (o.kyc?.status ?? "NOT_SUBMITTED") as KycStatus,
     originalsSighted: o.kyc?.originalsSighted ?? false,
     dispatched: !!o.dispatchedAt,
+    addressMissing: o.side === "BUY" && o.fulfilment === "COURIER" && !!o.kyc && o.kyc.addressLine1 !== undefined && !hasAddress(o.kyc),
+    travelMissing: o.side === "BUY" && o.travelDate === null,
     payerMismatch: f.payerCheck === "MISMATCH",
     balanceInr: f.balanceDueInr - f.excessPaidInr,
     refundDueInr: f.refundDueInr,
@@ -95,6 +106,17 @@ function moneyBlocker(o: MachineOrder): TransitionResult | null {
   return null;
 }
 
+/** A dispatched courier order that still has no approved KYC: KYC steps move kycStatus only. */
+const kycOpenAfterDispatch = (o: MachineOrder) => o.fulfilment === "COURIER" && o.status === "DISPATCHED" && o.kycStatus !== "APPROVED";
+
+/** Paid courier order whose KYC was never submitted: the courier checks the documents at the door. */
+export const documentsAtDoor = (o: Pick<MachineOrder, "side" | "fulfilment" | "status" | "paymentStatus" | "kycStatus">) =>
+  o.side === "BUY" && o.fulfilment === "COURIER" && o.paymentStatus === "PAID" && o.kycStatus === "NOT_SUBMITTED" && (o.status === "PLACED" || o.status === "DISPATCHED");
+
+/** Can a KYC be sent in now, by the customer or by staff? */
+export const canSubmitKyc = (o: Pick<MachineOrder, "status" | "kycStatus">) =>
+  o.status === "PLACED" || o.status === "KYC_REJECTED" || (o.status === "DISPATCHED" && (o.kycStatus === "NOT_SUBMITTED" || o.kycStatus === "REJECTED"));
+
 export function transition(o: MachineOrder, a: Action): TransitionResult {
   // money that arrives for an order cancelled in the meantime must not be lost
   if (a.type === "MARK_PAID" && a.received && o.status === "CANCELLED" && o.side === "BUY" && o.paymentStatus !== "PAID")
@@ -115,12 +137,13 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
 
   switch (a.type) {
     case "SUBMIT_KYC": {
-      if (!(o.status === "PLACED" || o.status === "KYC_REJECTED"))
-        return fail("ILLEGAL_TRANSITION", "KYC can only be submitted for a placed or rejected order.");
-      return { ok: true, ...keep, status: "KYC_SUBMITTED", kycStatus: "SUBMITTED", eventType: "kyc.submitted", message: "KYC submitted" };
+      if (!canSubmitKyc(o)) return fail("ILLEGAL_TRANSITION", "KYC can only be submitted for an order that still needs it.");
+      return { ok: true, ...keep, status: o.status === "DISPATCHED" ? "DISPATCHED" : "KYC_SUBMITTED", kycStatus: "SUBMITTED", eventType: "kyc.submitted", message: "KYC submitted" };
     }
     case "APPROVE_KYC": {
       const fromSubmitted = o.status === "KYC_SUBMITTED" && o.kycStatus === "SUBMITTED";
+      if (kycOpenAfterDispatch(o) && o.kycStatus === "SUBMITTED")
+        return { ok: true, ...keep, status: "DISPATCHED", kycStatus: "APPROVED", eventType: "kyc.approved", message: "KYC approved - order already dispatched" };
       const atCounter = o.status === "PLACED" && o.fulfilment === "STORE_PICKUP" && !!a.staffEntered;
       if (!fromSubmitted && !atCounter)
         return fail("ILLEGAL_TRANSITION", "KYC can be approved only after submission (or at the counter for store pickup).");
@@ -131,10 +154,11 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
       return { ok: true, status: "KYC_APPROVED", kycStatus: "APPROVED", paymentStatus: "NOT_DUE", eventType: "kyc.approved", message: "KYC approved" };
     }
     case "REJECT_KYC": {
-      if (o.status !== "KYC_SUBMITTED" && !(o.status === "PLACED" && o.fulfilment === "STORE_PICKUP"))
+      const afterDispatch = kycOpenAfterDispatch(o) && o.kycStatus === "SUBMITTED";
+      if (o.status !== "KYC_SUBMITTED" && !afterDispatch && !(o.status === "PLACED" && o.fulfilment === "STORE_PICKUP"))
         return fail("ILLEGAL_TRANSITION", "KYC can be rejected only after submission.");
       if (!a.reason?.trim()) return fail("REASON_REQUIRED", "A rejection reason is required.");
-      return { ok: true, ...keep, status: "KYC_REJECTED", kycStatus: "REJECTED", eventType: "kyc.rejected", message: `KYC rejected: ${a.reason.trim()}` };
+      return { ok: true, ...keep, status: afterDispatch ? "DISPATCHED" : "KYC_REJECTED", kycStatus: "REJECTED", eventType: "kyc.rejected", message: `KYC rejected: ${a.reason.trim()}` };
     }
     case "MARK_PAID": {
       if (o.side !== "BUY") return fail("ILLEGAL_TRANSITION", "Only BUY orders take payment.");
@@ -146,7 +170,7 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
       const approved = o.kycStatus === "APPROVED";
       return {
         ok: true, status: approved ? "PAID" : o.status, kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: "ONLINE",
-        eventType: "payment.paid", message: approved ? "Payment received" : "Payment received - KYC approval still needed before release",
+        eventType: "payment.paid", message: approved ? "Payment received" : "Payment received - KYC approval still needed before hand-over",
       };
     }
     case "SETTLE_BALANCE": {
@@ -158,16 +182,24 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
     }
     case "DISPATCH": {
       if (o.fulfilment !== "COURIER") return fail("ILLEGAL_TRANSITION", "Only Courier orders are dispatched.");
-      if (o.kycStatus !== "APPROVED") return fail("KYC_NOT_APPROVED", "Courier orders are dispatched only after KYC approval.", "KYC-1");
+      if (o.status === "DISPATCHED") return fail("ILLEGAL_TRANSITION", "Order is already dispatched.");
+      if (o.kycStatus === "SUBMITTED") return fail("KYC_NOT_APPROVED", "Review the submitted KYC before dispatch.", "KYC-1");
+      if (o.kycStatus === "REJECTED") return fail("KYC_NOT_APPROVED", "The KYC was rejected. The customer must re-submit it before dispatch.", "KYC-1");
       if (o.paymentStatus !== "PAID") return fail("NOT_PAID", "Courier orders are dispatched only after payment.");
-      if (o.status !== "PAID") return fail("ILLEGAL_TRANSITION", "Order is not awaiting dispatch.");
+      // no KYC yet is fine (checked at the door), but only on an order that never had one
+      const atDoor = documentsAtDoor(o);
+      if (!atDoor && o.kycStatus !== "APPROVED") return fail("KYC_NOT_APPROVED", "Courier orders are dispatched only after KYC approval.", "KYC-1");
+      if (!atDoor && o.status !== "PAID") return fail("ILLEGAL_TRANSITION", "Order is not awaiting dispatch.");
+      if (o.travelMissing) return fail("TRAVEL_DETAILS_MISSING", "The departure date is missing. Get the travel details before dispatch.", "ELIG-3");
+      if (o.addressMissing) return fail("ADDRESS_MISSING", "There is no delivery address on this order. Ask the customer to add it on their order page (Track Order), then dispatch.");
       const blocked = moneyBlocker(o);
       if (blocked) return blocked;
       if (!a.courierName?.trim() || !a.awb?.trim()) return fail("COURIER_DETAILS_REQUIRED", "Courier name and AWB are required.");
-      return { ok: true, ...keep, status: "DISPATCHED", eventType: "order.dispatched", message: `Dispatched via ${a.courierName.trim()} (AWB ${a.awb.trim()})` };
+      return { ok: true, ...keep, status: "DISPATCHED", eventType: "order.dispatched", message: `Dispatched via ${a.courierName.trim()} (AWB ${a.awb.trim()})${atDoor ? " - documents to be checked at the door" : ""}` };
     }
     case "HAND_OVER": {
-      if (o.kycStatus !== "APPROVED") return fail("KYC_NOT_APPROVED", "Hand-over requires approved KYC.", "KYC-1");
+      if (o.kycStatus !== "APPROVED")
+        return fail("KYC_NOT_APPROVED", kycOpenAfterDispatch(o) ? "Record the documents checked at the door as KYC and approve it before hand-over." : "Hand-over requires approved KYC.", "KYC-1");
       if (!a.originalsSighted) return fail("ORIGINALS_NOT_SIGHTED", "Original passport must be sighted and match KYC.", "KYC-2");
       if (!a.inPerson) return fail("NOT_IN_PERSON", "Forex must be handed to the applicant in person.", "ELIG-1");
       if (o.fulfilment === "COURIER" && o.status !== "DISPATCHED") return fail("NOT_DISPATCHED", "Courier orders must be dispatched first.");

@@ -122,8 +122,8 @@ export function DetailsScreen({
         <div className="grid gap-3 sm:grid-cols-2" role="radiogroup">
           {(
             [
-              { v: "COURIER", icon: Truck, title: "Courier", sub: "Doorstep delivery, online KYC required", disabled: !buy },
-              { v: "STORE_PICKUP", icon: Store, title: "Store Pickup", sub: buy ? "KYC online or at the store" : "Bring your currency and ID to the store", disabled: false },
+              { v: "COURIER", icon: Truck, title: "Courier", sub: "Doorstep delivery; documents online or at your door", disabled: !buy },
+              { v: "STORE_PICKUP", icon: Store, title: "Store Pickup", sub: buy ? "Documents online or at the store" : "Bring your currency and ID to the store", disabled: false },
             ] as const
           ).map((o) => {
             const checked = draft.fulfilment === o.v;

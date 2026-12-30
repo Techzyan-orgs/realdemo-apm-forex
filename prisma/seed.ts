@@ -337,6 +337,7 @@ async function seedDemoOrders() {
             residentialStatus: d.name ? "Resident Indian" : null,
             submittedAt: d.kyc !== "NOT_SUBMITTED" ? new Date() : null,
             originalsSighted: d.status === "HANDED_OVER",
+            ...(d.kyc !== "NOT_SUBMITTED" ? { addressLine1: `${10 + i} Demo Street`, city: "Kolkata", state: "West Bengal", pincode: "700028" } : {}),
           },
         },
         events: {

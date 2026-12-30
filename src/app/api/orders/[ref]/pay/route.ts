@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { apiError, clientIp, json, validationError } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { saveAddress } from "@/lib/addressSave";
+import { addressErrors, needsAddress } from "@/lib/deliveryAddress";
 import { prisma } from "@/lib/db";
 import { IntakeError } from "@/lib/kycIntake";
 import { applyTransition, canPayOnline, lockOrder } from "@/lib/orderMachine";
@@ -10,6 +12,8 @@ import { handleRouteError } from "@/lib/routeErrors";
 import { payStartSchema, type OrderStatus } from "@/lib/schemas";
 import { verifyOrderToken } from "@/lib/tokens";
 import { num } from "@/lib/db";
+import { formatDate } from "@/lib/format";
+import { travelErrors, travelStep } from "@/lib/travelDetails";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +27,29 @@ async function savePan(tx: Prisma.TransactionClient, orderId: string, pan: strin
   await audit(tx, { actor: "customer", action: "order.pan_added", entity: "Order", entityId: orderId, ip });
 }
 
+const day = (d: Date | null | undefined) => d?.toISOString().slice(0, 10) ?? null;
+const utc = (key: string) => new Date(`${key}T00:00:00.000Z`);
+
+/** Save the travel details asked before the payment. Refused if a KYC or another tab got there first. */
+async function saveTravel(tx: Prisma.TransactionClient, orderId: string, t: { travel_date: string; return_date?: string; ticket_number?: string }, seen: Date | null, ip: string) {
+  await lockOrder(tx, orderId);
+  const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { travelDate: true, kyc: { select: { status: true } } } });
+  if (day(fresh.travelDate) !== day(seen) || (fresh.kyc && fresh.kyc.status !== "NOT_SUBMITTED"))
+    throw new IntakeError(409, "ORDER_CHANGED", "Your order was updated a moment ago. Please reload the page.");
+  await tx.order.update({ where: { id: orderId }, data: { travelDate: utc(t.travel_date) } });
+  await tx.kycRecord.updateMany({
+    where: { orderId },
+    data: { travelDate: utc(t.travel_date), returnDate: t.return_date ? utc(t.return_date) : null, ticketPnrOrNumber: t.ticket_number ?? null },
+  });
+  await tx.orderEvent.create({ data: { orderId, type: "order.travel_added", message: `Travel details given at payment (departure ${formatDate(utc(t.travel_date))})`, actor: "CUSTOMER", meta: {} } });
+  await audit(tx, { actor: "customer", action: "order.travel_added", entity: "Order", entityId: orderId, ip });
+}
+
 /**
- * POST /api/orders/[ref]/pay {token, payer_name, payer_confirmed, pan?} - starts payment.
- * Works before or after KYC (not while a rejected KYC waits for re-submission). PAN rules:
+ * POST /api/orders/[ref]/pay {token, payer_name, payer_confirmed, pan?, travel_date?, return_date?, ticket_number?, address_line1?, ...} - starts payment.
+ * Works before or after KYC (not while a rejected KYC waits for re-submission). An order placed with
+ * "Skip" gives its travel details here first (lib/travelDetails.ts), and for Courier the delivery
+ * address (lib/deliveryAddress.ts). PAN rules:
  * lib/payIdentity.ts. A payer name that differs from the KYC is accepted and flagged for staff (PAY-2).
  */
 export async function POST(req: Request, { params }: { params: Promise<{ ref: string }> }) {
@@ -52,6 +76,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
   if (parsed.data.amount_inr !== undefined && parsed.data.amount_inr !== amountInr)
     return apiError(409, "AMOUNT_CHANGED", "The amount payable has changed. Please reload the page and check it before paying.");
 
+  const step = travelStep({ travelDate: day(order.travelDate), kycSubmitted: !!order.kyc && order.kyc.status !== "NOT_SUBMITTED" });
+  if (step.kind === "PASSED") return apiError(422, "COMPLIANCE", step.message, { rule_id: "ELIG-3" });
+  const { travel_date, return_date, ticket_number } = parsed.data;
+  if (step.kind === "ASK") {
+    const errors = travelErrors({ travel_date, return_date }, day(order.pickupDate));
+    const first = Object.values(errors)[0];
+    if (first) return apiError(422, "COMPLIANCE", first, { rule_id: "ELIG-3", fields: errors as Record<string, string> });
+  }
+  const travel = step.kind === "ASK" ? { travel_date: travel_date!, return_date, ticket_number } : null;
+
+  const { address_line1, address_line2, city, state, pincode } = parsed.data;
+  const address = needsAddress(order) ? { address_line1, address_line2, city, state, pincode } : null;
+  if (address) {
+    const errors = addressErrors(address);
+    if (Object.keys(errors).length)
+      return apiError(400, "VALIDATION", "Enter the address where we should deliver your forex.", { fields: errors as Record<string, string> });
+  }
+
   const pan = resolvePan({ residentialStatus: order.kyc?.residentialStatus, panOnFile: order.kyc?.pan || order.pan, entered: parsed.data.pan });
   if (!pan.ok) return apiError(422, "COMPLIANCE", pan.message, { rule_id: "KYC-1", fields: { pan: pan.message } });
 
@@ -66,6 +108,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
     const ip = clientIp(req);
     if (session.immediatelyPaid) {
       await prisma.$transaction(async (tx) => {
+        if (travel) await saveTravel(tx, order.id, travel, order.travelDate, ip);
+        if (address) await saveAddress(tx, order.id, address, "at payment", ip);
         if (pan.newPan) await savePan(tx, order.id, pan.newPan, ip);
         await applyTransition(
           order.id,
@@ -84,6 +128,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
       return json({ status: "PAID", provider: session.provider });
     }
     await prisma.$transaction(async (tx) => {
+      if (travel) await saveTravel(tx, order.id, travel, order.travelDate, ip);
+      if (address) await saveAddress(tx, order.id, address, "at payment", ip);
       if (pan.newPan) await savePan(tx, order.id, pan.newPan, ip);
       await tx.order.update({ where: { id: order.id }, data: { payerName: parsed.data.payer_name, paymentReference: session.sessionId } });
     });
