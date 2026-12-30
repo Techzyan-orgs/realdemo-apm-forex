@@ -13,11 +13,13 @@ import { Field, Input, NativeSelect } from "@/components/ui/Field";
 import { COMPLIANCE } from "@/config/compliance";
 import { COUNTRIES } from "@/data/countries";
 import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, maxFilesFor, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
+import { amountLines, type PaidMoney } from "@/lib/amountLines";
 import { addressFields, type StoredAddress } from "@/lib/deliveryAddress";
-import { cn, formatInr } from "@/lib/format";
+import { cn } from "@/lib/format";
 import type { MaskedOnFile } from "@/lib/kycPrefill";
 import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type KycValues } from "@/lib/kycValidation";
 import { GENDERS, RESIDENTIAL_STATUSES, SOURCES_OF_FUNDS, VISA_STATUSES } from "@/lib/schemas";
+import { AmountLines } from "./AmountLines";
 import { DocumentTile } from "./DocumentTile";
 import { FormA2Declaration } from "./FormA2Declaration";
 import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/imageShrink";
@@ -33,6 +35,8 @@ export type KycFormOrder = {
   grossInr: number;
   usdEquivalent: number;
   totalInr?: number;
+  /** set once the order is paid: the form then shows what was paid, not an amount payable */
+  paid?: PaidMoney | null;
   travelDate?: string | null;
   /** given at payment; staff entry shows them once its route returns them */
   returnDate?: string | null;
@@ -570,9 +574,7 @@ export function KycForm({
         </Button>
       </div>
       {order.totalInr !== undefined && (
-        <p className="text-right text-xs text-ink-muted">
-          {buy ? "Amount payable" : "Amount receivable"}: <span className="num font-medium text-ink">{formatInr(order.totalInr, 0)}</span>
-        </p>
+        <AmountLines lines={amountLines({ side: order.side, totalInr: order.totalInr, paid: order.paid })} />
       )}
     </form>
   );

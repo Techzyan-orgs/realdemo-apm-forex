@@ -7,6 +7,7 @@ import { hasAddress } from "@/lib/deliveryAddress";
 import { kycPrefill, maskedOnFile } from "@/lib/kycPrefill";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
+import { paymentFacts } from "@/lib/paymentFacts";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Upload KYC", robots: { index: false, follow: false } };
@@ -62,6 +63,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
             grossInr: num(order.grossInr),
             usdEquivalent: num(order.usdEquivalent),
             totalInr: num(order.totalInr),
+            paid: s.paid ? paymentFacts(order) : null,
             travelDate: order.travelDate?.toISOString().slice(0, 10) ?? null,
             storeId: order.storeId,
             pickupDate: order.pickupDate?.toISOString().slice(0, 10) ?? null,
