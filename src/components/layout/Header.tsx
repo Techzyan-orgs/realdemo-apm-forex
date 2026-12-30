@@ -54,7 +54,7 @@ export function Header() {
   /** Desktop links sit inside a single pill: frosted glass over the hero, a soft tray once solid. */
   const linkCls = (active = false) =>
     cn(
-      "relative whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors duration-200 xl:px-3.5 xl:text-sm",
+      "relative whitespace-nowrap rounded-full px-1.5 py-1.5 text-[13px] font-medium transition-colors duration-200 min-[1100px]:px-2.5 xl:px-3 xl:text-sm",
       transparent
         ? active
           ? "bg-white text-ink"
@@ -99,14 +99,14 @@ export function Header() {
             mobile
               ? cls()
               : cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-semibold transition-colors duration-200 xl:px-3.5 xl:text-sm",
+                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-1.5 py-1.5 text-[13px] font-semibold transition-colors duration-200 min-[1100px]:px-2.5 xl:px-3 xl:text-sm",
                   transparent
                     ? "bg-white/20 text-white ring-1 ring-inset ring-white/30 hover:bg-white/30"
                     : "bg-accent-soft text-accent ring-1 ring-inset ring-accent/20 hover:bg-accent/15",
                 )
           }
         >
-          {!mobile && <Calculator className="h-3.5 w-3.5" aria-hidden="true" />}
+          {!mobile && <Calculator className="hidden h-3.5 w-3.5 xl:block" aria-hidden="true" />}
           Currency Converter
         </button>
         <a href="/about" target="_blank" rel="noopener" className={cls()} onClick={close}>
@@ -155,7 +155,7 @@ export function Header() {
             <nav
               aria-label="Main"
               className={cn(
-                "flex items-center gap-0.5 rounded-full border p-1 transition-colors duration-300",
+                "flex items-center rounded-full border p-1 min-[1100px]:gap-0.5 transition-colors duration-300",
                 transparent ? "border-white/20 bg-white/10 backdrop-blur-md" : "border-line bg-bg",
               )}
             >
@@ -200,7 +200,7 @@ export function Header() {
               type="button"
               onClick={() => openTrack()}
               className={cn(
-                "inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors duration-200",
+                "inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-semibold lg:px-3 min-[1100px]:px-4 transition-colors duration-200",
                 transparent
                   ? "bg-white text-ink hover:bg-white/90"
                   : "bg-accent text-accent-ink hover:bg-[#0c625b]",

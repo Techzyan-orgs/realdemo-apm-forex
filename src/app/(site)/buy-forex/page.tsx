@@ -65,7 +65,7 @@ export default async function BuyForexPage() {
         side="BUY"
         currencies={currencies.map((c) => ({ code: c.code, name: c.name, countries: c.countries, buyRate: c.buyRate, sellRate: c.sellRate }))}
       />
-      <div className="mx-auto grid max-w-7xl gap-16 px-4 py-16 sm:px-6">
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-16 px-4 py-16 sm:px-6">
         <RateTable currencies={currencies} side="BUY" updatedAt={settings.ratesUpdatedAt} />
 
         <section aria-labelledby="docs-title">
