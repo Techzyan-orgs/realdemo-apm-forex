@@ -2,11 +2,13 @@ import { CheckCircle2, CreditCard, Upload } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CopyRef } from "@/components/checkout/CopyRef";
+import { OrderDocumentsLater } from "@/components/checkout/DocumentsLater";
 import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
 import { Timeline } from "@/components/checkout/Timeline";
 import { buttonClass } from "@/components/ui/Button";
 import { countryName } from "@/data/countries";
 import { purposeLabel } from "@/data/purposes";
+import { num } from "@/lib/db";
 import { formatForex, formatInr } from "@/lib/format";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
@@ -56,6 +58,13 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             )}
           </div>
         </div>
+
+        {s.status === "PLACED" && s.needsKyc && s.fulfilment === "COURIER" && (
+          <OrderDocumentsLater
+            orderRef={s.ref}
+            order={{ side: s.side, purpose: order.purpose, fulfilment: s.fulfilment, grossInr: num(order.grossInr), usdEquivalent: num(order.usdEquivalent) }}
+          />
+        )}
 
         <div className="mt-8 grid gap-8 sm:grid-cols-2">
           <section aria-labelledby="tl">

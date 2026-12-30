@@ -61,6 +61,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
           stores={stores}
           existingDocs={kyc?.documents.map((d) => d.type) ?? []}
           initialValues={kycPrefill(kyc)}
+          restoreTyped={(kyc?.status ?? "NOT_SUBMITTED") === "NOT_SUBMITTED"}
         />
       </div>
     </main>

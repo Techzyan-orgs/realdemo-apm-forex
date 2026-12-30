@@ -224,7 +224,7 @@ export function KycForm({
     </div>
   );
 
-  const optionalDocs: DocumentCode[] = buy ? ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "ADDRESS_PROOF"] : ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "ADDRESS_PROOF"];
+  const optionalDocs: DocumentCode[] = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "ADDRESS_PROOF", "OTHER"];
   const docsToShow = DOCUMENTS.filter((d) => reqDocs.includes(d.code) || optionalDocs.includes(d.code));
 
   const submitLabel = staff ? "Save KYC (recorded at counter)" : mode === "resubmit" ? "Submit KYC" : "Submit KYC & Place Order";

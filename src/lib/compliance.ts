@@ -150,7 +150,8 @@ export type DocumentCode =
   | "MEDICAL_LETTER"
   | "BUSINESS_LETTER"
   | "CDF"
-  | "PHOTO";
+  | "PHOTO"
+  | "OTHER";
 
 export const DOCUMENTS: { code: DocumentCode; label: string; hint?: string }[] = [
   { code: "PASSPORT_FRONT", label: "Passport - photo page" },
@@ -169,6 +170,8 @@ export const DOCUMENTS: { code: DocumentCode; label: string; hint?: string }[] =
   { code: "BUSINESS_LETTER", label: "Employer / company letter on letterhead" },
   { code: "CDF", label: "Customs Currency Declaration Form" },
   { code: "PHOTO", label: "Recent photograph / selfie" },
+  // never returned by requiredDocuments(): always offered, never required
+  { code: "OTHER", label: "Other document", hint: "Anything else that supports your application." },
 ];
 export const DOCUMENT_CODES = DOCUMENTS.map((d) => d.code) as [DocumentCode, ...DocumentCode[]];
 export const documentLabel = (code: string) => DOCUMENTS.find((d) => d.code === code)?.label ?? code;
