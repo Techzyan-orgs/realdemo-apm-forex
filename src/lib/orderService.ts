@@ -20,6 +20,7 @@ import { nextOrderRef } from "@/lib/orderRef";
 import { assertOtpVerified, consumeOtp } from "@/lib/otp";
 import { otpProvider } from "@/lib/otpProvider";
 import { buildQuote } from "@/lib/quoteService";
+import { keepSavedNumbers, reuseDocuments, savedForSubmit, savedUseEvent } from "@/lib/savedDetails";
 import { orderDraftSchema } from "@/lib/schemas";
 import { orderToken } from "@/lib/tokens";
 import { zodFields } from "@/lib/api";
@@ -57,6 +58,10 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   v.mobile = draft.mobile;
   if (mode === "SKIP") v.travel_date = undefined; // asked on the payment page, with the return date and ticket
 
+  // the OTP above also proves whose saved details these are
+  const saved = mode === "FULL" ? await savedForSubmit(form, draft.mobile) : null;
+  if (saved) keepSavedNumbers(v, saved, draft.side, now);
+
   const { quote, compliance, settings } = await buildQuote({
     side: draft.side,
     purpose: draft.purpose,
@@ -72,7 +77,9 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
 
   const ctx = { side: draft.side, fulfilment: draft.fulfilment, purpose: draft.purpose, grossInr: quote.grossInr, usdEquivalent: quote.usdEquivalent, now };
   const files = mode === "FULL" ? await readDocuments(form) : [];
-  if (mode === "FULL") assertKycValid(v, ctx, new Set(files.map((f) => f.code)));
+  const uploaded = new Set<string>(files.map((f) => f.code));
+  const reuse = saved ? reuseDocuments(saved, v, uploaded, now) : null;
+  if (mode === "FULL") assertKycValid(v, ctx, new Set([...uploaded, ...(reuse?.map((d) => d.type) ?? [])]));
   else assertSkipValid(v, ctx);
 
   let storeId: string | null = null;
@@ -92,7 +99,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
     hasRecentRelatedOrder: repeat,
   });
 
-  const stored = await storeDocuments(files);
+  const stored = await storeDocuments(files, draft.mobile);
   const kycData = full ? kycRecordData(v, { ip: meta.ip, userAgent: meta.userAgent, now, enteredBy: "CUSTOMER", withDeclarations: true }) : null;
 
   const mobileVerified = otpProvider().name === "demo" ? "Mobile number verified (demo code, no SMS)" : "Mobile number verified by OTP";
@@ -132,14 +139,15 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         },
         kyc: {
           create: full
-            ? { ...kycData!, status: "SUBMITTED", documents: { create: stored } }
+            ? { ...kycData!, status: "SUBMITTED", savedFromOrderId: saved?.source.details.order.id ?? null, documents: { create: [...stored, ...(reuse ?? [])] } }
             : { status: "NOT_SUBMITTED", mobile: draft.mobile, destinationCountry: v.destination_country ?? null },
         },
         events: {
           create: [
             { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - documents online or at the door" : "Order placed - documents online or at the store", actor: "CUSTOMER", meta: { mode } },
             { type: "mobile.verified", message: mobileVerified, actor: "CUSTOMER", meta: {} },
-            ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length } }] : []),
+            ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length + (reuse?.length ?? 0) } }] : []),
+            ...(saved && reuse ? [savedUseEvent(saved, reuse)] : []),
           ],
         },
       },

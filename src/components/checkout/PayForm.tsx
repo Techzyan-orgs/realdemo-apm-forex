@@ -34,6 +34,8 @@ export function PayForm({
   fulfilment,
   travel,
   askAddress,
+  savedPan,
+  savedAddress,
 }: {
   orderRef: string;
   token: string;
@@ -49,6 +51,9 @@ export function PayForm({
   travel: { destination: string; pickupDate: string | null } | null;
   /** courier order without a delivery address */
   askAddress: boolean;
+  /** from an earlier order on the same number: shown masked, with "Change" */
+  savedPan: { masked: string; version: string } | null;
+  savedAddress: AddressInput | null;
 }) {
   const router = useRouter();
   const [pan, setPan] = useState("");
@@ -74,10 +79,15 @@ export function PayForm({
   const tripErr = (k: keyof TravelInput) => err?.travel?.[k] ?? (tripTouched[k] || trip[k] !== undefined || tripNow[k] ? tripErrors[k] : undefined);
 
   const [addressEdit, setAddressEdit] = useState<AddressInput | null>(null);
-  const address: AddressInput = addressEdit ?? Object.fromEntries(ADDRESS_KEYS.map((k) => [k, draft?.[k] ?? ""]));
+  // typed at checkout first, then the saved one; never a mix of the two
+  const typedAddress = ADDRESS_KEYS.some((k) => draft?.[k]);
+  const fromSaved = !addressEdit && !typedAddress && !!savedAddress;
+  const address: AddressInput = addressEdit ?? (fromSaved ? savedAddress! : Object.fromEntries(ADDRESS_KEYS.map((k) => [k, draft?.[k] ?? ""])));
   const addressReady = !askAddress || Object.keys(addressErrors(address)).length === 0;
 
-  const panReady = panStep.kind !== "ASK" || isValidPan(pan);
+  const [ownPan, setOwnPan] = useState(false);
+  const useSavedPan = !!savedPan && !ownPan;
+  const panReady = panStep.kind !== "ASK" || useSavedPan || isValidPan(pan);
   const nameReady = isFullName(payer);
   const nameDiffers = nameReady && !!kycName && !isKycName(payer, kycName);
   const panErr =
@@ -95,7 +105,7 @@ export function PayForm({
       const res = await fetch(`/api/orders/${orderRef}/pay`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, payer_name: payer, amount_inr: amountInr, payer_confirmed: true, ...(panStep.kind === "ASK" ? { pan } : {}), ...(travel ? tripNow : {}), ...(askAddress ? address : {}) }),
+        body: JSON.stringify({ token, payer_name: payer, amount_inr: amountInr, payer_confirmed: true, ...(panStep.kind === "ASK" ? (useSavedPan ? { saved_pan: savedPan.version } : { pan }) : {}), ...(travel ? tripNow : {}), ...(askAddress ? address : {}) }),
       });
       const j = await res.json().catch(() => null);
       if (!res.ok) {
@@ -182,6 +192,7 @@ export function PayForm({
       )}
       {askAddress && (
         <AddressFields
+          note={fromSaved ? "Filled in from your last order. Please check it, and change it if you want the delivery somewhere else." : undefined}
           value={address}
           onChange={(v) => {
             setAddressEdit(v);
@@ -220,7 +231,19 @@ export function PayForm({
           )}
         </Field>
       )}
-      {panStep.kind === "ASK" && (
+      {panStep.kind === "ASK" && useSavedPan && (
+        <Field label="PAN" hint="From your last order.">
+          {({ id, describedBy }) => (
+            <div className="flex gap-2">
+              <Input id={id} aria-describedby={describedBy} value={savedPan.masked} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid="pay-pan-saved" />
+              <Button variant="secondary" onClick={() => setOwnPan(true)} aria-label="Change PAN" data-testid="pay-pan-change">
+                Change
+              </Button>
+            </div>
+          )}
+        </Field>
+      )}
+      {panStep.kind === "ASK" && !useSavedPan && (
         <Field label="PAN" required error={panErr} hint={panStep.beforeKyc ? "Needed to pay before KYC. It will be added to your KYC." : "Mandatory for resident Indians. It will be added to your KYC."}>
           {({ id, describedBy, invalid }) => (
             <Input
@@ -242,6 +265,20 @@ export function PayForm({
             />
           )}
         </Field>
+      )}
+      {savedPan && ownPan && (
+        <button
+          type="button"
+          className="text-xs font-medium text-accent underline underline-offset-2"
+          onClick={() => {
+            setOwnPan(false);
+            setPan("");
+            setErr(null);
+          }}
+          data-testid="pay-pan-keep"
+        >
+          Use {savedPan.masked}
+        </button>
       )}
       {panStep.kind === "ASK" && panStep.beforeKyc && kycHref && !panReady && (
         <p className="text-sm text-ink-muted" data-testid="pay-no-pan">

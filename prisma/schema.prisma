@@ -68,6 +68,8 @@ model Order {
   lines  OrderLine[]
   kyc    KycRecord?
   events OrderEvent[]
+  // KYCs of later orders that a returning customer filled from this one
+  reusedIn KycRecord[] @relation("KycSavedFrom")
   store  Store?       @relation(fields: [storeId], references: [id])
 
   @@index([status])
@@ -140,10 +142,13 @@ model KycRecord {
   originalsSighted      Boolean   @default(false) @map("originals_sighted")
   submittedAt           DateTime? @map("submitted_at")
   reviewedAt            DateTime? @map("reviewed_at")
+  // returning customer: the earlier order whose details filled this form (this record keeps its own copy)
+  savedFromOrderId      String?   @map("saved_from_order_id")
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
 
   order     Order         @relation(fields: [orderId], references: [id])
+  savedFrom Order?        @relation("KycSavedFrom", fields: [savedFromOrderId], references: [id])
   documents KycDocument[]
 
   @@map("kyc_records")
@@ -159,9 +164,14 @@ model KycDocument {
   storageKey       String   @map("storage_key")
   sha256           String
   superseded       Boolean  @default(false) // re-uploads supersede, never delete (AML-1)
+  // returning customer: the first record of this file (always the original upload, never another reuse).
+  // Records may share a storageKey, so a stored file must never be deleted or overwritten.
+  reusedFromId     String?  @map("reused_from_id")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
   kyc              KycRecord @relation(fields: [kycId], references: [id])
+  reusedFrom       KycDocument?  @relation("KycDocumentReuse", fields: [reusedFromId], references: [id])
+  reuses           KycDocument[] @relation("KycDocumentReuse")
 
   @@index([kycId])
   @@map("kyc_documents")

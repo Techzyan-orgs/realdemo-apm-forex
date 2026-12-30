@@ -1,8 +1,9 @@
 "use client";
 /**
- * Mobile verification between "Place order" and the order itself. `verify()` opens the dialog and
- * resolves with a proof for POST /api/orders, or null if the customer closes it. The KYC form stays
- * mounted underneath, so typed details and chosen files are untouched either way.
+ * Mobile verification: before an order is placed, before saved details are shown, and before a late
+ * KYC filled from them is sent. `verify()` opens the dialog and resolves with a proof, or null if the
+ * customer closes it. A proof stays usable for a while, so the next step needs no second code. The KYC
+ * form stays mounted underneath, so typed details and chosen files are untouched either way.
  */
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -13,6 +14,13 @@ import { Modal } from "@/components/ui/Modal";
 type Challenge = { id: string; mobile: string; expiresAt: number; demoCode?: string };
 type Proof = { value: string; mobile: string; validUntil: number };
 
+export type OtpPurpose = "order" | "saved" | "kyc";
+const COPY: Record<OtpPurpose, { why: (number: string) => string; button: string; working: string }> = {
+  order: { why: (n) => `Your order is placed only after ${n} is verified.`, button: "Verify and place order", working: "Number verified. Placing your order…" },
+  saved: { why: (n) => `To protect your details, we show them only after ${n} is verified.`, button: "Verify", working: "Number verified. Looking for your details…" },
+  kyc: { why: (n) => `Your form uses saved details, so ${n} must be verified before you send it.`, button: "Verify and submit", working: "Number verified. Sending your KYC…" },
+};
+
 const post = async (url: string, body: unknown) => {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return { ok: res.ok, body: await res.json().catch(() => null) };
@@ -21,6 +29,7 @@ const post = async (url: string, body: unknown) => {
 export function useOtpStep() {
   const [open, setOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [purpose, setPurpose] = useState<OtpPurpose>("order");
   const [mobile, setMobile] = useState("");
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [resendAt, setResendAt] = useState(0);
@@ -68,15 +77,16 @@ export function useOtpStep() {
   };
 
   /** Proof for this mobile, or null if cancelled. After it resolves with a proof, call finish(). */
-  const verify = (to: string): Promise<string | null> => {
+  const verify = (to: string, why: OtpPurpose = "order"): Promise<string | null> => {
     const at = Date.now();
+    setPurpose(why);
     setMobile(to);
     setNow(at);
     setErr(null);
     setOpen(true);
     const p = proof.current;
     if (p && p.mobile === to && p.validUntil > at) {
-      // verified a moment ago, but the order was refused for another reason: no second code needed
+      // verified a moment ago (saved details, or an order refused for another reason): no second code
       setPlacing(true);
       return Promise.resolve(p.value);
     }
@@ -145,14 +155,14 @@ export function useOtpStep() {
         input.current.focus();
       }}
       title="Verify your mobile number"
-      description={placing ? undefined : `Your order is placed only after ${number} is verified.`}
+      description={placing ? undefined : COPY[purpose].why(number)}
       size="sm"
       mobileSheet={false}
     >
       <div className="px-5 py-5" data-testid="otp-dialog">
         {placing ? (
           <p role="status" className="flex items-center justify-center gap-2 py-6 text-sm text-ink-muted">
-            <Loader2 className="h-5 w-5 animate-spin" /> Number verified. Placing your order…
+            <Loader2 className="h-5 w-5 animate-spin" /> {COPY[purpose].working}
           </p>
         ) : (
           <form onSubmit={submit} noValidate className="space-y-4">
@@ -207,7 +217,7 @@ export function useOtpStep() {
             <div className="flex flex-col gap-2">
               {challenge && (
                 <Button type="submit" size="lg" disabled={!!busy || expired || code.length !== 6} data-testid="otp-verify">
-                  {busy === "verify" && <Loader2 className="h-4 w-4 animate-spin" />} Verify and place order
+                  {busy === "verify" && <Loader2 className="h-4 w-4 animate-spin" />} {COPY[purpose].button}
                 </Button>
               )}
               <Button variant={challenge ? "ghost" : "secondary"} disabled={!!busy || wait > 0} onClick={() => void send(mobile)} data-testid="otp-resend">

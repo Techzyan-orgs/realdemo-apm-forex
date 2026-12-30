@@ -13,6 +13,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
+/** Records of several orders can share one stored file, so there is deliberately no way to delete or replace one. */
 export interface StorageProvider {
   put(data: Buffer, ext: string, prefix?: string): Promise<{ key: string; sha256: string; size: number }>;
   get(key: string): Promise<Buffer>;
@@ -38,7 +39,7 @@ export class LocalDiskProvider implements StorageProvider {
     const key = newKey(ext, prefix);
     const p = this.resolve(key);
     await mkdir(path.dirname(p), { recursive: true });
-    await writeFile(p, data, { mode: 0o600 });
+    await writeFile(p, data, { mode: 0o600, flag: "wx" }); // never over an existing file
     return { key, sha256: sha256(data), size: data.length };
   }
   async get(key: string) {
@@ -54,6 +55,7 @@ export class VercelBlobProvider implements StorageProvider {
     await put(key, data, {
       access: "private",
       addRandomSuffix: false,
+      allowOverwrite: false,
       contentType: CONTENT_TYPES[ext] ?? "application/octet-stream",
     });
     return { key, sha256: sha256(data), size: data.length };

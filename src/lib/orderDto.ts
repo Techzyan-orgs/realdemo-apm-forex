@@ -11,7 +11,7 @@ import type { KycStatus, OrderStatus } from "@/lib/schemas";
 
 export const liveOrderInclude = {
   lines: { orderBy: { position: "asc" } },
-  kyc: { select: { status: true, fullName: true, rejectionReason: true, originalsSighted: true, addressLine1: true, addressLine2: true, city: true, state: true, pincode: true } },
+  kyc: { select: { status: true, fullName: true, rejectionReason: true, originalsSighted: true, savedFrom: { select: { ref: true } }, addressLine1: true, addressLine2: true, city: true, state: true, pincode: true } },
 } satisfies Prisma.OrderInclude;
 
 export type OrderWithLive = Prisma.OrderGetPayload<{ include: typeof liveOrderInclude }>;
@@ -51,6 +51,8 @@ export type LiveOrderDTO = {
    * True before and after dispatch, until a KYC is recorded (by staff) or uploaded (by the customer).
    */
   documentsAtDoor: boolean;
+  /** returning customer: ref of the earlier order whose details filled this KYC, else null */
+  savedFromRef: string | null;
   /** courier orders: where to deliver, on one line; null = no address on file (dispatch is refused) or Store Pickup */
   deliveryAddress: string | null;
 } & PaymentFacts; // payerCheck, payerName, paidKycPending, amountPaidInr, balanceDueInr, excessPaidInr, refundDue, refundDueInr, refundSentAt, refundSentInr, refundReference, refundSentBy
@@ -96,6 +98,7 @@ export function toLiveOrderDto(o: OrderWithLive): LiveOrderDTO {
     handedOverAt: o.handedOverAt?.toISOString() ?? null,
     paidAt: o.paidAt?.toISOString() ?? null,
     documentsAtDoor: documentsAtDoor(machineFields(o)),
+    savedFromRef: o.kyc?.savedFrom?.ref ?? null,
     deliveryAddress: o.fulfilment === "COURIER" ? formatAddress(o.kyc) : null,
     ...paymentFacts(o),
   };

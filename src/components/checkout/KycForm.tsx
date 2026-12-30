@@ -13,13 +13,18 @@ import { Field, Input, NativeSelect } from "@/components/ui/Field";
 import { COMPLIANCE } from "@/config/compliance";
 import { COUNTRIES } from "@/data/countries";
 import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, maxFilesFor, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
-import { addressFields, type StoredAddress } from "@/lib/deliveryAddress";
-import { cn, formatInr } from "@/lib/format";
+import { amountLines, type PaidMoney } from "@/lib/amountLines";
+import { ADDRESS_KEYS, addressColumns, addressFields, sameAddress, type StoredAddress } from "@/lib/deliveryAddress";
+import { cn } from "@/lib/format";
 import type { MaskedOnFile } from "@/lib/kycPrefill";
 import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type KycValues } from "@/lib/kycValidation";
+import { isKycName } from "@/lib/payIdentity";
+import { addressProofIsOld, isTripDoc, tripAllows, uploadAgainReason, type Changed, type SavedDetails } from "@/lib/savedRules";
 import { GENDERS, RESIDENTIAL_STATUSES, SOURCES_OF_FUNDS, VISA_STATUSES } from "@/lib/schemas";
+import { AmountLines } from "./AmountLines";
 import { DocumentTile } from "./DocumentTile";
 import { FormA2Declaration } from "./FormA2Declaration";
+import { SavedDetailsBox } from "./SavedDetailsBox";
 import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/imageShrink";
 
 export type StoreOpt = { id: string; name: string; address: string; hours: string };
@@ -33,6 +38,8 @@ export type KycFormOrder = {
   grossInr: number;
   usdEquivalent: number;
   totalInr?: number;
+  /** set once the order is paid: the form then shows what was paid, not an amount payable */
+  paid?: PaidMoney | null;
   travelDate?: string | null;
   /** given at payment; staff entry shows them once its route returns them */
   returnDate?: string | null;
@@ -42,7 +49,9 @@ export type KycFormOrder = {
   storeId?: string | null;
   pickupDate?: string | null;
 };
-export type SubmitResult = { ok: true } | { ok: false; message: string; fields?: Record<string, string>; ruleId?: string };
+export type SubmitResult = { ok: true } | { ok: false; message: string; fields?: Record<string, string>; ruleId?: string; code?: string };
+/** null = the customer closed the OTP dialog */
+export type UnlockResult = { ok: true; details: SavedDetails | null } | { ok: false; message: string } | null;
 export type KycFormMode = "checkout" | "resubmit" | "staff";
 
 const SORTED_COUNTRIES = [...COUNTRIES].sort((a, b) => a.name.localeCompare(b.name));
@@ -65,6 +74,7 @@ export function KycForm({
   onFile = {},
   panLocked = false,
   addressLocked = false,
+  unlockSaved,
 }: {
   mode: KycFormMode;
   order: KycFormOrder;
@@ -82,10 +92,12 @@ export function KycForm({
   panLocked?: boolean;
   /** the order is on its way to this address */
   addressLocked?: boolean;
+  /** returning customers: verifies the mobile number, then loads the saved details; absent = not offered */
+  unlockSaved?: () => Promise<UnlockResult>;
 }) {
   const staff = mode === "staff";
   const today = istDateKey(new Date());
-  const { register, control, setValue, setFocus } = useForm<KycValues>({
+  const { register, control, setValue, setFocus, getValues } = useForm<KycValues>({
     defaultValues: {
       nationality: "Indian",
       residential_status: "Resident Indian",
@@ -113,15 +125,31 @@ export function KycForm({
     () => ({ side: order.side, fulfilment: order.fulfilment, purpose: order.purpose, grossInr: order.grossInr, usdEquivalent: order.usdEquivalent }),
     [order.side, order.fulfilment, order.purpose, order.grossInr, order.usdEquivalent],
   );
-  const kycOptions = { staff, onFile: Object.keys(onFile), bookedPickupDate: order.pickupDate };
+  const [saved, setSaved] = useState<SavedDetails | null>(null);
+  /** saved documents the customer does not want to use */
+  const [dropped, setDropped] = useState<DocumentCode[]>([]);
+  const masks: MaskedOnFile = { ...saved?.masks, ...onFile }; // what is on file for this order wins
+  const kycOptions = { staff, onFile: Object.keys(masks), bookedPickupDate: order.pickupDate };
   const [changing, setChanging] = useState<Partial<Record<keyof MaskedOnFile, boolean>>>({});
   const buy = order.side === "BUY";
   const courier = order.fulfilment === "COURIER";
   const store = order.fulfilment === "STORE_PICKUP";
   const required = requiredFieldsFor(values, ctx);
-  for (const k of Object.keys(onFile)) required.delete(k); // empty keeps the one on file
+  for (const k of Object.keys(masks)) required.delete(k); // empty keeps the one on file
   const reqDocs = requiredDocsFor(values, ctx);
-  const present = new Set<string>([...existingDocs, ...Object.keys(files).filter((k) => files[k as DocumentCode]?.length)]);
+  const changed: Changed | null = saved && {
+    name: !!values.full_name && !isKycName(values.full_name, saved.values.full_name),
+    passport: saved.passportExpired || !!values.passport_number,
+    pan: !!values.pan,
+    address: !sameAddress(addressColumns(values), addressColumns(saved.values)),
+  };
+  const trip = { destination: values.destination_country || null, date: values.travel_date || null };
+  const savedDocs = (saved?.docs ?? []).filter((d) => tripAllows(d, trip));
+  const againReason = (code: DocumentCode) => (changed && savedDocs.some((d) => d.type === code) ? uploadAgainReason(code, changed) : null);
+  /** stored documents this form will use: still valid, wanted, and no new file for them */
+  const reused = savedDocs.filter((d) => (!isTripDoc(d.type) || reqDocs.includes(d.type)) && !againReason(d.type) && !dropped.includes(d.type) && !existingDocs.includes(d.type));
+  const reusedNow = reused.filter((d) => !files[d.type]?.length).map((d) => d.type);
+  const present = new Set<string>([...existingDocs, ...reusedNow, ...Object.keys(files).filter((k) => files[k as DocumentCode]?.length)]);
 
   const live = attempt === "full" ? validateKyc(values, ctx, present, kycOptions) : null;
   const skipErr = attempt === "skip" ? validateSkip(values, ctx) : null;
@@ -175,6 +203,7 @@ export function KycForm({
     const fd = new FormData();
     if (kind === "FULL") {
       fd.set("kyc", JSON.stringify(clean(v)));
+      if (saved) fd.set("saved", JSON.stringify({ version: saved.version, reuse: reusedNow }));
       for (const [code, list] of Object.entries(files)) for (const f of list) fd.append(`doc_${code}`, f, f.name);
     } else {
       fd.set(
@@ -187,6 +216,7 @@ export function KycForm({
       const r = await submit(fd, kind);
       if (!r.ok) {
         setServerErr({ message: r.message, fields: r.fields ?? {} });
+        if (r.code === "SAVED_CHANGED") clearSaved();
         // after the re-render: the button is enabled again and the OTP dialog is gone
         setTimeout(() => (r.fields ? focusFirstError(Object.keys(r.fields)) : from?.focus()), 0);
       }
@@ -198,6 +228,31 @@ export function KycForm({
   useEffect(() => {
     if (skipRef) skipRef.current = (from) => void run("SKIP", from);
   });
+
+  /** Fill what is still empty; anything the customer has typed stays. An address is filled only as a whole. */
+  const applySaved = (d: SavedDetails) => {
+    const now = getValues();
+    const typedAddress = ADDRESS_KEYS.some((k) => now[k]);
+    for (const [k, v] of Object.entries(d.values) as [keyof KycValues, never][]) {
+      const preset = (k === "nationality" && now.nationality === "Indian") || (k === "residential_status" && now.residential_status === "Resident Indian");
+      const inAddress = (ADDRESS_KEYS as readonly string[]).includes(k) || k === "address_differs_from_passport";
+      if (inAddress ? !typedAddress : preset || !now[k]) setValue(k, v);
+    }
+    setChanging(Object.fromEntries((["pan", "passport_number", "payout_account_number"] as const).filter((k) => now[k]).map((k) => [k, true])));
+    setDropped([]);
+    setServerErr(null);
+    setSaved(d);
+  };
+  /** Take the saved details out again. What the customer typed or changed stays. */
+  const clearSaved = () => {
+    const now = getValues();
+    const blankValue: Partial<KycValues> = { nationality: "Indian", residential_status: "Resident Indian", address_differs_from_passport: false };
+    for (const k of Object.keys(saved?.values ?? {}) as (keyof KycValues)[])
+      if (now[k] === saved?.values[k] && !(addressLocked && (ADDRESS_KEYS as readonly string[]).includes(k))) setValue(k, (blankValue[k] ?? "") as never);
+    setChanging({});
+    setDropped([]);
+    setSaved(null);
+  };
 
   /* ---------- small render helpers ---------- */
   const text = (name: keyof KycValues & string, label: string, opts: { type?: string; hint?: React.ReactNode; placeholder?: string; upper?: boolean; inputMode?: "numeric" | "text" | "email"; min?: string; max?: string; autoComplete?: string; readOnly?: boolean; className?: string } = {}) => (
@@ -224,7 +279,7 @@ export function KycForm({
   );
   /** A number that may be on file: masked and read-only, with "Change" unless `lockedHint` is given. */
   const stored = (name: keyof MaskedOnFile, label: string, opts: Parameters<typeof text>[2], lockedHint?: string) => {
-    const mask = onFile[name];
+    const mask = masks[name];
     if (!mask) return text(name, label, opts);
     const id = name.replace(/_/g, "-");
     const toggle = (open: boolean) => {
@@ -242,7 +297,8 @@ export function KycForm({
         </div>
       );
     return (
-      <Field label={label} error={fieldErr[name]} hint={lockedHint ?? "On file. It stays as it is unless you change it."}>
+      // keyed: the masked box and the one for typing are different inputs
+      <Field key={`${id}-on-file`} label={label} error={fieldErr[name]} hint={lockedHint ?? (onFile[name] ? "On file. It stays as it is unless you change it." : "From your saved details. It stays as it is unless you change it.")}>
         {({ id: inputId, describedBy, invalid }) => (
           <div className="flex gap-2" data-field={name}>
             {/* named so that a server error can bring the customer here; the value is only the mask and is never submitted */}
@@ -292,8 +348,17 @@ export function KycForm({
     </div>
   );
 
+  const savedTile = (code: DocumentCode) => {
+    const d = reused.find((x) => x.type === code);
+    if (!d) return null;
+    const check =
+      code === "ADDRESS_PROOF" && addressProofIsOld(d.uploadedOn)
+        ? `This is more than ${COMPLIANCE.kyc.addressProofMonths} months old. Please check that it is still valid; a utility bill must be newer, so replace it.`
+        : undefined;
+    return { names: d.names, uploadedOn: d.uploadedOn, check, onDrop: () => setDropped((x) => [...x, code]) };
+  };
   const optionalDocs: DocumentCode[] = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "ADDRESS_PROOF", "OTHER"];
-  const docsToShow = DOCUMENTS.filter((d) => reqDocs.includes(d.code) || optionalDocs.includes(d.code));
+  const docsToShow = DOCUMENTS.filter((d) => reqDocs.includes(d.code) || optionalDocs.includes(d.code) || reused.some((x) => x.type === d.code));
 
   const submitLabel = staff ? courier ? "Save KYC (door check)" : "Save KYC (recorded at counter)" : mode === "resubmit" ? "Submit KYC" : "Submit KYC & Place Order";
 
@@ -308,6 +373,9 @@ export function KycForm({
       className="space-y-5"
       data-testid="kyc-form"
     >
+      {unlockSaved && (
+        <SavedDetailsBox unlock={unlockSaved} saved={saved} nameChanged={!!changed?.name} onFill={applySaved} onClear={clearSaved} className={SECTION} />
+      )}
       {store && (
         <section className={SECTION} aria-labelledby="sec-pickup">
           <h2 id="sec-pickup" className={H2}>
@@ -504,6 +572,8 @@ export function KycForm({
               maxFiles={maxFilesFor(d.code)}
               onFileCount={existingDocs.filter((t) => t === d.code).length}
               error={docErr(d.code)}
+              saved={savedTile(d.code)}
+              againReason={againReason(d.code)}
               onFiles={(list) => {
                 setFiles((s) => ({ ...s, [d.code]: list }));
                 setServerErr((e) => (e ? { ...e, fields: Object.fromEntries(Object.entries(e.fields).filter(([k]) => k !== `doc.${d.code}`)) } : e));
@@ -570,9 +640,7 @@ export function KycForm({
         </Button>
       </div>
       {order.totalInr !== undefined && (
-        <p className="text-right text-xs text-ink-muted">
-          {buy ? "Amount payable" : "Amount receivable"}: <span className="num font-medium text-ink">{formatInr(order.totalInr, 0)}</span>
-        </p>
+        <AmountLines lines={amountLines({ side: order.side, totalInr: order.totalInr, paid: order.paid })} />
       )}
     </form>
   );

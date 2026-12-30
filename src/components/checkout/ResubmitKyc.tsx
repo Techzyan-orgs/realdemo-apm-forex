@@ -5,7 +5,9 @@ import { ADDRESS_KEYS } from "@/lib/deliveryAddress";
 import { clearKycDraft, loadKycDraft } from "@/lib/kycDraft";
 import type { MaskedOnFile } from "@/lib/kycPrefill";
 import type { KycValues } from "@/lib/kycValidation";
-import { KycForm, type KycFormOrder, type StoreOpt, type SubmitResult } from "./KycForm";
+import { KycForm, type KycFormOrder, type StoreOpt, type SubmitResult, type UnlockResult } from "./KycForm";
+import { loadSavedDetails } from "./loadSavedDetails";
+import { useOtpStep } from "./useOtpStep";
 
 type Props = {
   orderRef: string;
@@ -22,6 +24,8 @@ type Props = {
   panLocked: boolean;
   /** already dispatched to the address on file: shown, not editable */
   addressLocked: boolean;
+  /** offer returning customers their saved details (first KYC of the order only) */
+  savedDetails: boolean;
 };
 
 const noop = () => () => {};
@@ -36,8 +40,16 @@ export function ResubmitKyc(props: Props) {
   return <ResubmitForm {...props} />;
 }
 
-function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialValues, restoreTyped, onFile, panLocked, addressLocked }: Props) {
+function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialValues, restoreTyped, onFile, panLocked, addressLocked, savedDetails }: Props) {
   const router = useRouter();
+  const otp = useOtpStep();
+  const unlockSaved = async (): Promise<UnlockResult> => {
+    const proof = await otp.verify(order.mobile, "saved");
+    if (!proof) return null;
+    const { result, proofUsable } = await loadSavedDetails(order.mobile, proof, { ref: orderRef, token });
+    otp.finish({ usable: proofUsable });
+    return result;
+  };
   const [typed] = useState(() => {
     const kept = restoreTyped ? loadKycDraft(orderRef) : null;
     // the PAN given at payment wins over one typed at checkout
@@ -49,15 +61,22 @@ function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialVal
   });
   const submit = async (fd: FormData): Promise<SubmitResult> => {
     fd.set("token", token);
+    if (fd.has("saved")) {
+      const proof = await otp.verify(order.mobile, "kyc"); // the code entered a moment ago still counts
+      if (!proof) return { ok: false, message: "Your KYC has not been sent. Verify your mobile number to send it." };
+      fd.set("otp", proof);
+    }
     try {
       const res = await fetch(`/api/orders/${orderRef}/kyc`, { method: "POST", body: fd });
       const j = await res.json().catch(() => null);
-      if (!res.ok) return { ok: false, message: j?.error?.message ?? "Could not submit KYC.", fields: j?.error?.fields };
+      otp.finish({ usable: !res.ok && !String(j?.error?.code ?? "").startsWith("OTP_") });
+      if (!res.ok) return { ok: false, message: j?.error?.message ?? "Could not submit KYC.", fields: j?.error?.fields, code: j?.error?.code };
       clearKycDraft(orderRef);
       router.push(j.redirect);
       router.refresh();
       return { ok: true };
     } catch {
+      otp.finish({ usable: true });
       return { ok: false, message: "Network error - please try again." };
     }
   };
@@ -69,7 +88,8 @@ function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialVal
           We filled in the details you typed at checkout. Please check them, then add your documents and declarations.
         </p>
       )}
-      <KycForm mode="resubmit" order={order} stores={stores} existingDocs={existingDocs} initialValues={{ ...initialValues, ...typed }} submit={submit} onFile={onFile} panLocked={panLocked} addressLocked={addressLocked} />
+      <KycForm mode="resubmit" order={order} stores={stores} existingDocs={existingDocs} initialValues={{ ...initialValues, ...typed }} submit={submit} onFile={onFile} panLocked={panLocked} addressLocked={addressLocked} unlockSaved={savedDetails ? unlockSaved : undefined} />
+      {otp.dialog}
     </>
   );
 }

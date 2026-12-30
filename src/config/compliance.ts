@@ -57,6 +57,8 @@ export const COMPLIANCE = {
     minAgeYears: 18,
     /** SELL: PAN required when INR value >= this. */
     sellPanThresholdInr: 50000,
+    /** a reused address proof older than this many months: the customer is asked to check it */
+    addressProofMonths: 2,
   },
 
   /** AML-1 (verify_with_compliance_officer). */
@@ -99,6 +101,8 @@ export const COMPLIANCE = {
   rateLimits: {
     track: { capacity: 5, windowMs: 10 * 60 * 1000 },
     orders: { capacity: 10, windowMs: 10 * 60 * 1000 },
+    /** opening saved details; the OTP before it has its own limits in Postgres */
+    savedDetails: { capacity: 10, windowMs: 10 * 60 * 1000 },
     callbacks: { capacity: 5, windowMs: 10 * 60 * 1000 },
     quote: { capacity: 120, windowMs: 60 * 1000 },
   },

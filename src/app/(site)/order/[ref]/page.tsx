@@ -10,8 +10,9 @@ import { buttonClass } from "@/components/ui/Button";
 import { countryName } from "@/data/countries";
 import { purposeLabel } from "@/data/purposes";
 import { num } from "@/lib/db";
+import { amountLines } from "@/lib/amountLines";
 import { formatAddress } from "@/lib/deliveryAddress";
-import { formatForex, formatInr } from "@/lib/format";
+import { cn, formatForex, formatInr } from "@/lib/format";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
 import { paymentFacts } from "@/lib/paymentFacts";
@@ -126,12 +127,14 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                   </dd>
                 </div>
               )}
-              <div className="flex justify-between border-t border-line pt-2 text-base font-semibold">
-                <dt>{s.side === "BUY" ? (s.paid ? "Order total" : "Amount payable") : "Amount receivable"}</dt>
-                <dd className="num">{formatInr(s.totalInr, 0)}</dd>
-              </div>
+              {amountLines({ side: s.side, totalInr: s.totalInr, completed: s.status === "HANDED_OVER", paid: s.paid ? refund : null }).map((l, i) => (
+                <div key={l.label} className={cn("flex justify-between", l.strong && "text-base font-semibold", i === 0 && "border-t border-line pt-2")} data-testid="order-amount">
+                  <dt className={l.strong ? undefined : "text-ink-muted"}>{l.label}</dt>
+                  <dd className="num">{formatInr(l.inr, 0)}</dd>
+                </div>
+              ))}
             </dl>
-            <p className="mt-3 text-xs text-ink-muted">Rates are indicative and are locked only on payment / at the counter.</p>
+            {!s.paid && <p className="mt-3 text-xs text-ink-muted">Rates are indicative and are locked only on payment / at the counter.</p>}
           </section>
         </div>
       </div>

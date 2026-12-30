@@ -4,11 +4,12 @@ import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
 import { PayForm } from "@/components/checkout/PayForm";
 import { countryName } from "@/data/countries";
 import { num, prisma } from "@/lib/db";
-import { needsAddress } from "@/lib/deliveryAddress";
+import { addressFields, hasAddress, needsAddress } from "@/lib/deliveryAddress";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
-import { panStep } from "@/lib/payIdentity";
+import { maskPan, panStep } from "@/lib/payIdentity";
 import { paymentProvider } from "@/lib/payments";
+import { savedForPayment } from "@/lib/savedDetails";
 import { travelStep } from "@/lib/travelDetails";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,9 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   const kyc = s.canPay ? await prisma.kycRecord.findUnique({ where: { orderId: order.id }, select: { pan: true, residentialStatus: true } }) : null;
   const kycSent = !!order.kyc && order.kyc.status !== "NOT_SUBMITTED";
   const travel = travelStep({ travelDate: day(order.travelDate), kycSubmitted: kycSent });
+  const pan = panStep({ residentialStatus: kyc?.residentialStatus, panOnFile: kyc?.pan || order.pan });
+  const askAddress = needsAddress(order);
+  const saved = s.canPay && (pan.kind === "ASK" || askAddress) ? await savedForPayment(order) : null;
   const back = `/order/${order.ref}?t=${encodeURIComponent(token)}`;
 
   return (
@@ -47,8 +51,10 @@ export default async function PayPage({ params, searchParams }: { params: Promis
               kycHref={s.needsKyc ? `/order/${order.ref}/kyc?t=${encodeURIComponent(token)}` : null}
               fulfilment={s.fulfilment}
               travel={travel.kind === "ASK" ? { destination: countryName(order.destinationCountry), pickupDate: day(order.pickupDate) } : null}
-              askAddress={needsAddress(order)}
-              panStep={panStep({ residentialStatus: kyc?.residentialStatus, panOnFile: kyc?.pan || order.pan })}
+              askAddress={askAddress}
+              panStep={pan}
+              savedPan={saved?.pan && pan.kind === "ASK" ? { masked: maskPan(saved.pan), version: saved.version } : null}
+              savedAddress={saved && askAddress && hasAddress(saved.address) ? addressFields(saved.address) : null}
             />
           </div>
         ) : (
