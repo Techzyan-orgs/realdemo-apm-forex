@@ -42,6 +42,11 @@ model Order {
   paidAt                DateTime? @map("paid_at")
   amountPaidInr         Decimal?  @map("amount_paid_inr") // what was actually paid; never changed by KYC (null = totalInr)
   refundDueAt           DateTime? @map("refund_due_at") // cancelled after payment
+  // staff returned the money themselves and recorded it (REFUND_SENT); set once, together
+  refundSentAt          DateTime? @map("refund_sent_at")
+  refundSentInr         Decimal?  @map("refund_sent_inr")
+  refundReference       String?   @map("refund_reference")
+  refundSentBy          String?   @map("refund_sent_by")
   kycSubmittedAt        DateTime? @map("kyc_submitted_at")
   kycApprovedAt         DateTime? @map("kyc_approved_at")
   dispatchedAt          DateTime? @map("dispatched_at")

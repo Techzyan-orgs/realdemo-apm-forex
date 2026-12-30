@@ -104,7 +104,8 @@ npm run dev
   (this replaces "KYC before payment" in `docs/spec.json`). `status` follows the KYC until it is
   approved; `status = PAID` always means KYC approved *and* paid. Dispatch and hand-over require both,
   plus no unconfirmed payer-name mismatch and no open balance. `src/lib/paymentFacts.ts` derives the
-  mismatch, balance (TCS changed by KYC after payment) and "refund due" (cancelled after payment).
+  mismatch, balance (TCS changed by KYC after payment) "refund due" (cancelled after payment)
+  and "refund sent" (staff returned the money themselves and recorded it with `REFUND_SENT`).
 - **Realtime**: in-process EventEmitter (`src/lib/realtime.ts`) streamed to the admin via SSE at
   `GET /api/admin/stream`. This is single-process; for multiple instances swap the bus for
   Redis/Postgres LISTEN-NOTIFY.

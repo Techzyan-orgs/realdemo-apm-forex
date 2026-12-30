@@ -19,6 +19,10 @@ export type PaymentRow = {
   /** null on orders paid before this column existed: they were paid in full */
   amountPaidInr: Money | null;
   refundDueAt: Date | null;
+  refundSentAt?: Date | null;
+  refundSentInr?: Money | null;
+  refundReference?: string | null;
+  refundSentBy?: string | null;
   kyc?: { status: string; fullName: string | null } | null;
 };
 
@@ -40,9 +44,16 @@ export type PaymentFacts = {
   balanceDueInr: number;
   /** customer paid this much too much (KYC lowered the total after payment); 0 if none */
   excessPaidInr: number;
-  /** cancelled after payment; the refund itself is made outside this system */
+  /** cancelled after payment and not returned yet; the refund itself is made outside this system */
   refundDue: boolean;
+  /** what the customer actually paid, including a balance settled later; 0 once sent */
   refundDueInr: number;
+  /** ISO time staff recorded the refund as sent, or null; the other three are set with it */
+  refundSentAt: string | null;
+  refundSentInr: number;
+  /** bank UTR or similar: staff, and the customer's token-protected order page only */
+  refundReference: string | null;
+  refundSentBy: string | null;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -61,6 +72,9 @@ export function paymentFacts(o: PaymentRow): PaymentFacts {
     else payerCheck = o.payerMatchesApplicant ? "MISMATCH_CONFIRMED" : "MISMATCH";
   }
 
+  const refundSent = paid && o.refundSentAt ? o.refundSentAt : null;
+  const refundDue = paid && !!o.refundDueAt && !refundSent;
+
   return {
     payerCheck,
     payerName: paid ? o.payerName : null,
@@ -68,7 +82,11 @@ export function paymentFacts(o: PaymentRow): PaymentFacts {
     amountPaidInr: amountPaid,
     balanceDueInr: Math.max(0, balance),
     excessPaidInr: Math.max(0, -balance),
-    refundDue: paid && !!o.refundDueAt,
-    refundDueInr: paid && o.refundDueAt ? amountPaid! : 0,
+    refundDue,
+    refundDueInr: refundDue ? amountPaid! : 0,
+    refundSentAt: refundSent?.toISOString() ?? null,
+    refundSentInr: refundSent ? Number(o.refundSentInr ?? 0) : 0,
+    refundReference: refundSent ? (o.refundReference ?? null) : null,
+    refundSentBy: refundSent ? (o.refundSentBy ?? null) : null,
   };
 }

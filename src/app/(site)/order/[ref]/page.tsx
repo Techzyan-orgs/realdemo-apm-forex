@@ -12,6 +12,7 @@ import { num } from "@/lib/db";
 import { formatForex, formatInr } from "@/lib/format";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
+import { paymentFacts } from "@/lib/paymentFacts";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your order", robots: { index: false, follow: false } };
@@ -22,6 +23,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   if (!access) return <OrderAccessDenied />;
   const { order, token } = access;
   const s = toPublicStatus(order);
+  const refund = paymentFacts(order); // the reference is shown here only, never in Track Order
   const q = `?t=${encodeURIComponent(token)}`;
 
   return (
@@ -64,6 +66,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             {s.notices.map((n) => (
               <li key={n}>{n}</li>
             ))}
+            {refund.refundReference && (
+              <li data-testid="refund-reference">
+                Refund reference: <span className="num break-all font-semibold">{refund.refundReference}</span>
+              </li>
+            )}
           </ul>
         )}
 

@@ -25,6 +25,9 @@ export type MachineOrder = {
   payerMismatch: boolean;
   /** total minus amount paid, once paid: > 0 customer owes, < 0 paid too much */
   balanceInr: number;
+  /** still to be returned to the customer of a cancelled order; 0 if nothing is due or it was sent */
+  refundDueInr: number;
+  refundSent: boolean;
 };
 
 export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedAt: Date | null; kyc: { status: string; fullName: string | null; originalsSighted: boolean } | null }): MachineOrder {
@@ -39,6 +42,8 @@ export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedA
     dispatched: !!o.dispatchedAt,
     payerMismatch: f.payerCheck === "MISMATCH",
     balanceInr: f.balanceDueInr - f.excessPaidInr,
+    refundDueInr: f.refundDueInr,
+    refundSent: !!f.refundSentAt,
   };
 }
 
@@ -67,7 +72,9 @@ export type Action =
       /** SELL-1 result for this order - computed by caller */
       cashPayoutAllowed?: boolean;
     }
-  | { type: "CANCEL"; reason?: string };
+  | { type: "CANCEL"; reason?: string }
+  /** staff returned the money of a cancelled order themselves; this only records it (nothing is paid out here) */
+  | { type: "REFUND_SENT"; /** bank UTR or similar */ reference: string };
 
 export type TransitionResult =
   | { ok: true; status: OrderStatus; kycStatus: KycStatus; paymentStatus: MachineOrder["paymentStatus"]; paymentMode?: PaymentMode; refundDue?: true; eventType: string; message: string }
@@ -92,6 +99,17 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
   // money that arrives for an order cancelled in the meantime must not be lost
   if (a.type === "MARK_PAID" && a.received && o.status === "CANCELLED" && o.side === "BUY" && o.paymentStatus !== "PAID")
     return { ok: true, status: "CANCELLED", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: "ONLINE", refundDue: true, eventType: "payment.paid", message: "Payment received after cancellation - refund due" };
+  // the only step a cancelled order can still take
+  if (a.type === "REFUND_SENT") {
+    if (o.refundSent) return fail("REFUND_ALREADY_SENT", "The refund for this order is already recorded as sent.");
+    if (o.status !== "CANCELLED" || o.refundDueInr <= 0) return fail("NO_REFUND_DUE", "There is no refund due on this order.");
+    const reference = a.reference?.trim() ?? "";
+    if (reference.length < 4 || reference.length > 60) return fail("REFERENCE_REQUIRED", "Enter the bank reference (UTR) of the refund, 4 to 60 characters.");
+    return {
+      ok: true, status: "CANCELLED", kycStatus: o.kycStatus, paymentStatus: o.paymentStatus,
+      eventType: "payment.refund_sent", message: `Refund of ${inr(o.refundDueInr)} sent (reference ${reference})`,
+    };
+  }
   if (TERMINAL.includes(o.status)) return fail("TERMINAL", `Order is already ${o.status.toLowerCase().replace("_", " ")}.`);
   const keep = { kycStatus: o.kycStatus, paymentStatus: o.paymentStatus };
 
@@ -247,6 +265,9 @@ export async function applyTransition(
       ...(action.type === "HAND_OVER" ? { handedOverAt: now } : {}),
       ...(action.type === "CANCEL" ? { cancelledAt: now } : {}),
       ...(r.refundDue ? { refundDueAt: now } : {}),
+      ...(action.type === "REFUND_SENT"
+        ? { refundSentAt: now, refundSentInr: m.refundDueInr, refundReference: action.reference.trim(), refundSentBy: actor.name }
+        : {}),
       ...(action.type === "MARK_PAID" ? { amountPaidInr: action.amountInr, payerName: action.payerName } : {}),
       ...(action.type === "SETTLE_BALANCE" || (action.type === "HAND_OVER" && order.side === "BUY" && m.paymentStatus !== "PAID") ? { amountPaidInr: order.totalInr } : {}),
       // compared afresh whenever either name changes, so an earlier staff confirmation never carries over
@@ -269,8 +290,9 @@ export async function applyTransition(
       await tx.kycRecord.update({ where: { id: order.kyc.id }, data: kycData });
     }
 
+    const refund = action.type === "REFUND_SENT" ? { refundSentInr: m.refundDueInr, reference: action.reference.trim() } : {};
     await tx.orderEvent.create({
-      data: { orderId, type: r.eventType, message: r.message, actor: actor.kind, meta: { ...(action.type === "SETTLE_BALANCE" ? { reference: action.reference ?? null } : {}), ...extra.meta } as Prisma.InputJsonValue },
+      data: { orderId, type: r.eventType, message: r.message, actor: actor.kind, meta: { ...(action.type === "SETTLE_BALANCE" ? { reference: action.reference ?? null } : {}), ...refund, ...extra.meta } as Prisma.InputJsonValue },
     });
     if (action.type === "MARK_PAID" || action.type === "SUBMIT_KYC") {
       const f = paymentFacts({ ...updated, kyc: order.kyc && { status: r.kycStatus, fullName: order.kyc.fullName } });
@@ -287,7 +309,7 @@ export async function applyTransition(
       entity: "Order",
       entityId: orderId,
       before: { status: order.status, paymentStatus: order.paymentStatus, kycStatus: m.kycStatus },
-      after: { status: r.status, paymentStatus: r.paymentStatus, kycStatus: r.kycStatus },
+      after: { status: r.status, paymentStatus: r.paymentStatus, kycStatus: r.kycStatus, ...refund },
       ip: actor.ip,
     });
     return { order: updated, result: r };
