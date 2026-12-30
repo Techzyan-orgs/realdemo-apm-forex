@@ -160,3 +160,13 @@ test("order page requires the signed token", async ({ page, request }) => {
   await page.goto("/order/APB-000000-0001?t=bogus");
   await expect(page.getByTestId("order-locked")).toBeVisible();
 });
+
+test("typed PAN and passport number are not sent anywhere before the KYC is submitted", async ({ page }) => {
+  const bodies: string[] = [];
+  page.on("request", (r) => bodies.push(`${r.url()} ${r.postData() ?? ""}`));
+  await goToCheckout(page, "COURIER", { currency: "USD", amount: "350", mobile: "9866667777" });
+  await fillBuyKyc(page);
+  await page.waitForResponse("**/api/quote"); // the live total still updates
+  await page.waitForTimeout(1000);
+  expect(bodies.filter((b) => /ABCDE1234F|Z1234567/i.test(b))).toEqual([]);
+});

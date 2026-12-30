@@ -3,11 +3,12 @@
  * Both end with the SUBMIT_KYC transition; the admin then Approves through orderMachine.
  */
 import type { Prisma } from "@prisma/client";
-import { checkLrs } from "@/lib/compliance";
+import { cashAcceptanceAllowed, checkCashAcceptance, checkLrs, type QuoteCompliance } from "@/lib/compliance";
 import { prisma, num } from "@/lib/db";
 import { IntakeError, assertKycValid, kycRecordData, parseKycValues, readDocuments, storeDocuments } from "@/lib/kycIntake";
 import { applyTransition, lockOrder, toMachineOrder, transition } from "@/lib/orderMachine";
 import { maskPan, normalizePan } from "@/lib/payIdentity";
+import { aggregatePriorBuyInr } from "@/lib/quoteService";
 import { roundToRupee, tcsAmount, tcsRatePercent, type PricingSettings, type Quote } from "@/lib/pricing";
 
 /**
@@ -22,6 +23,20 @@ export function checkPanChange(onFile: string | null, entered: string | undefine
     throw new IntakeError(409, "PAN_ON_FILE", message, { pan: message });
   }
   return `PAN changed from ${maskPan(onFile)} to ${maskPan(normalizePan(entered))}`;
+}
+
+/**
+ * PAY-1 again, now that the PAN and passport are known (an order placed without KYC was checked on
+ * its own total only). Being over the limit never refuses the KYC: it rules out cash, which the
+ * order page says (orderDto notices) and hand-over enforces with a fresh check.
+ */
+export function withCashCheck(snapshot: unknown, totalInr: number, priorInr: number): Prisma.InputJsonValue {
+  const snap = (snapshot ?? {}) as { compliance?: Partial<QuoteCompliance> };
+  const results = (snap.compliance?.results ?? []).filter((r) => r.ruleId !== "PAY-1");
+  return {
+    ...snap,
+    compliance: { ...snap.compliance, results: [...results, checkCashAcceptance(totalInr, priorInr)], cashAtStoreAllowed: cashAcceptanceAllowed(totalInr, priorInr) },
+  } as unknown as Prisma.InputJsonValue;
 }
 
 export async function submitKycForOrder(
@@ -95,6 +110,8 @@ export async function submitKycForOrder(
       orderUpdate.tcsInr = tcs;
       orderUpdate.totalInr = roundToRupee(gross + num(order.serviceChargeInr) + num(order.gstInr) + tcs);
     }
+    const priorCash = await aggregatePriorBuyInr({ pan: v.pan, passportNumber: v.passport_number }, order.id);
+    orderUpdate.quoteSnapshot = withCashCheck(order.quoteSnapshot, Number(orderUpdate.totalInr ?? num(order.totalInr)), priorCash);
   }
 
   const stored = await storeDocuments(files);

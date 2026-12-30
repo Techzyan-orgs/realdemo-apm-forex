@@ -22,8 +22,6 @@ type Watched = Pick<
   | "destination_country"
   | "prior_lrs_inr"
   | "funded_by_education_loan"
-  | "pan"
-  | "passport_number"
   | "travel_date"
   | "residential_status"
   | "visa_status"
@@ -47,6 +45,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
   const purpose = draft.purpose ?? "LEISURE";
   const destination = draft.side === "BUY" ? watched.destination_country || draft.destinationCountry : null;
 
+  // price inputs only: PAN and passport number stay in the browser until the KYC is submitted
   const params: QuoteParams | null = !lines.length
     ? null
     : {
@@ -56,8 +55,6 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
       lines: lines.map((l) => ({ currency: l.currency, forex_amount: l.amount })),
       prior_lrs_inr: draft.side === "BUY" ? Number(watched.prior_lrs_inr) || 0 : undefined,
       funded_by_education_loan: purpose === "EDUCATION" ? !!watched.funded_by_education_loan : undefined,
-      pan: /^[A-Z]{5}\d{4}[A-Z]$/i.test(watched.pan ?? "") ? watched.pan!.toUpperCase() : undefined,
-      passport_number: (watched.passport_number ?? "").length >= 6 ? watched.passport_number!.toUpperCase() : undefined,
     };
   const { result, loading } = useQuote(isClient && !placed ? params : null);
 
@@ -68,8 +65,6 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
         destination_country: v.destination_country,
         prior_lrs_inr: v.prior_lrs_inr,
         funded_by_education_loan: v.funded_by_education_loan,
-        pan: v.pan,
-        passport_number: v.passport_number,
         travel_date: v.travel_date,
         residential_status: v.residential_status,
         visa_status: v.visa_status,
