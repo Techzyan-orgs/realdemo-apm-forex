@@ -58,7 +58,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         <section aria-label="Orders" className="rounded-xl border border-line bg-surface">
           <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
             <h2 className="text-sm font-semibold">
-              {formatNumber(data.total)} order{data.total === 1 ? "" : "s"} <span className="font-normal text-ink-muted">· newest first · click a row to open its KYC page</span>
+              {formatNumber(data.total)} order{data.total === 1 ? "" : "s"} <span className="font-normal text-ink-muted">· newest first · click a row to see its details</span>
             </h2>
             <a href={`/api/admin/orders/export.csv${exportQs ? `?${exportQs}` : ""}`} className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium hover:border-ink/30" download>
               <Download className="h-3.5 w-3.5" /> Export CSV

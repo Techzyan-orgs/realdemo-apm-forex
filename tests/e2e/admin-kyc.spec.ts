@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createDevOrder, pdfText } from "./admin-helpers";
 
 test.describe("Admin KYC review", () => {
-  test("approve on the KYC page unlocks payment (order -> payment pending)", async ({ page, request }) => {
+  test("approve on the KYC page moves an unpaid order to payment pending", async ({ page, request }) => {
     const o = await createDevOrder(request, { name: "Approve Me", amount: 400 });
     await page.goto(`/admin/orders/${o.id}/kyc`);
     await page.waitForLoadState("networkidle");

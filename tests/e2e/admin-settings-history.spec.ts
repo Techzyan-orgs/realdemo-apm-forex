@@ -74,7 +74,8 @@ test.describe("Order history", () => {
     await expect(page).toHaveURL(/chip=completed/);
     await expect(page.locator("tbody [data-status]").first()).toHaveAttribute("data-status", "HANDED_OVER");
     const completed = Number(await page.getByTestId("summary-orders").textContent());
-    expect(ongoing + completed).toBe(all); // no cancelled orders in the e2e data
+    const cancelled = (await (await request.get("/api/admin/orders?scope=history&status=CANCELLED")).json()).total as number;
+    expect(ongoing + completed + cancelled).toBe(all);
 
     // CSV of the ongoing set
     await page.getByRole("group", { name: "Quick status" }).getByRole("button", { name: "Ongoing" }).click();

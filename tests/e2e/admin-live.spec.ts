@@ -81,7 +81,7 @@ test.describe("Admin live dashboard", () => {
     const before = detailRequests;
     await expect.poll(() => detailRequests).toBeGreaterThanOrEqual(before + 2);
     await request.post(`/api/admin/orders/${o.id}/kyc/approve`, { data: {} });
-    await expect(drawer.getByText("KYC approved - payment unlocked")).toBeVisible();
+    await expect(drawer.getByText("KYC approved - payment pending")).toBeVisible();
 
     // document preview through the guarded route
     await drawer.getByRole("button", { name: "Preview Passport - photo page" }).click();
