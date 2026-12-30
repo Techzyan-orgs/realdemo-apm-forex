@@ -29,6 +29,19 @@ export type FullOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>;
 const d = (v: Date | null | undefined) => (v ? v.toISOString() : null);
 const day = (v: Date | null | undefined) => (v ? v.toISOString().slice(0, 10) : null);
 
+/** The quote as saved with the order: checkout stores { quote, compliance }, seeded and dev orders the quote itself. */
+function savedQuote(o: FullOrder): Partial<Quote> {
+  const snap = (o.quoteSnapshot ?? {}) as unknown as Partial<Quote> & { quote?: Quote };
+  return snap.quote ?? snap;
+}
+
+/** CAP-2 against the USD rate the order was quoted at. Without that rate there is no answer, not a pass. */
+function lrsResult(o: FullOrder): RuleResult {
+  const rate = savedQuote(o).usdRefRate;
+  if (!rate || !(rate > 0)) return { ruleId: "CAP-2", status: "review", message: "LRS limit could not be checked: no USD rate was saved with this order. Check it by hand." };
+  return checkLrs(num(o.kyc?.priorLrsInr), num(o.grossInr), rate);
+}
+
 export type ChecklistItem = RuleResult & { label: string };
 
 export function complianceChecklist(o: FullOrder): ChecklistItem[] {
@@ -38,7 +51,6 @@ export function complianceChecklist(o: FullOrder): ChecklistItem[] {
   const residency = residencyFromLabel(k?.residentialStatus);
   const gross = num(o.grossInr);
   const usd = num(o.usdEquivalent);
-  const quote = o.quoteSnapshot as unknown as Partial<Quote>;
   const docs = (k?.documents ?? []).filter((x) => !x.superseded);
   const have = new Set(docs.map((x) => x.type));
   const submitted = k && k.status !== "NOT_SUBMITTED";
@@ -52,7 +64,7 @@ export function complianceChecklist(o: FullOrder): ChecklistItem[] {
     add("Destination eligible", checkDestination(o.destinationCountry));
     add("Purchase close to travel", checkTravelDate(o.travelDate, o.createdAt));
     add("Currency-note cap", checkCashCap(usd, o.destinationCountry, o.purpose));
-    add("LRS entitlement", checkLrs(num(k?.priorLrsInr), gross, quote.usdRefRate ?? 1));
+    add("LRS entitlement", lrsResult(o));
   }
 
   if (k?.dateOfBirth)
@@ -206,7 +218,7 @@ export async function getOrderDetail(id: string) {
   if (!o) return null;
   return {
     ...orderSummary(o),
-    quote: o.quoteSnapshot as unknown as Quote,
+    quote: savedQuote(o),
     flags: (o.flags as unknown as string[]) ?? [],
     fieldGroups: kycFieldGroups(o),
     checklist: complianceChecklist(o),
