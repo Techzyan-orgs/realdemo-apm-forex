@@ -6,7 +6,7 @@ import { handleRouteError } from "@/lib/routeErrors";
 
 export const dynamic = "force-dynamic";
 
-/** POST /api/orders (multipart: draft, kyc, mode=FULL|SKIP, doc_<CODE> files) -> {ref, token} */
+/** POST /api/orders (multipart: draft, kyc, mode=FULL|SKIP, otp proof from /api/otp/verify, doc_<CODE> files) -> {ref, token} */
 export async function POST(req: Request) {
   const ip = clientIp(req);
   const rl = rateLimit(`orders:${ip}`, COMPLIANCE.rateLimits.orders);

@@ -318,6 +318,26 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+/// Mobile verification before an order is placed. Only a keyed hash of the code (and of the IP) is
+/// stored. Rows are removed a day after they expire; the order keeps a "mobile.verified" event.
+model OtpChallenge {
+  id         String    @id
+  mobile     String // E.164
+  codeHash   String    @map("code_hash")
+  ipHash     String    @map("ip_hash")
+  attempts   Int       @default(0) // wrong codes entered
+  expiresAt  DateTime  @map("expires_at")
+  verifiedAt DateTime? @map("verified_at")
+  consumedAt DateTime? @map("consumed_at") // used to place an order; single use
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([mobile, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([createdAt])
+  @@map("otp_challenges")
+}
+
 // Daily sequence for human-friendly order refs (APB-YYMMDD-NNNN).
 model OrderSequence {
   day       String   @id // YYMMDD (Asia/Kolkata)

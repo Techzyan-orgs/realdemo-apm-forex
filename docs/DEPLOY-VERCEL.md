@@ -30,6 +30,7 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `NEXT_PUBLIC_*` contact values | as in `.env.example` |
    | `SHOW_SAMPLE_REVIEWS` | `true` (otherwise the reviews section is empty) |
    | `PAYMENT_PROVIDER` | `mock` |
+   | `OTP_PROVIDER` | `demo` (shows the code on screen, sends no SMS; also the default when unset) |
 
    `NEXT_PUBLIC_*` values are baked in at build time: redeploy after changing them.
 5. Deploy. The first build creates the tables in Neon.
@@ -48,7 +49,7 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 1. Home page loads: rates, banners, reviews (labelled samples), store map, footer with licence/CIN/GSTIN.
 2. Admin: open `/admin` → redirected to login → sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 3. Keep `/admin` open in one window. In another (or a phone): place a Store Pickup order with
-   "Skip and place order" → it appears on the dashboard within ~12 s and the sound plays.
+   "Skip and place order", entering the demo code shown on screen → it appears on the dashboard within ~12 s and the sound plays.
 4. Place a Courier order with full KYC and photo uploads → open it in admin → document previews load
    (served from Blob through the guarded route) → approve KYC → mock payment → dispatch.
 5. Request a callback from the site → it shows in the Callbacks panel within ~12 s.
@@ -59,6 +60,9 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 - **Login lockout and rate limits are kept in memory per server instance.** On Vercel, several
   instances can run at once, so the "5 failed logins → 15 min lock" is weaker than locally.
   Fine for a demo; move to a shared store (e.g. Upstash Redis) before production.
+- **Mobile verification is a demo:** with `OTP_PROVIDER=demo` the code is shown on screen, so it does
+  not prove who owns the number. Add a real SMS provider in `src/lib/otpProvider.ts` before going live.
+  (Codes, attempts and send limits are kept in Postgres, so they do hold across instances.)
 - **Polling, not push:** the dashboard checks every 12 s (`NEXT_PUBLIC_ADMIN_POLL_MS`) and keeps
   Neon awake while the admin tab is open. Add Pusher/Ably later if instant updates are needed.
 - **Uploads:** Vercel caps a request at 4.5 MB. Photos are shrunk in the browser (~1600 px JPEG)

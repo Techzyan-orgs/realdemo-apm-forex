@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fillBuyKyc, upload } from "./checkout-helpers";
+import { confirmOtp, fillBuyKyc, upload } from "./checkout-helpers";
 import { gotoAdmin, liveOrders } from "./admin-helpers";
 
 /**
@@ -64,6 +64,7 @@ test("courier order: appears in admin within 2s; approve -> Pay now in Track Ord
   await fillBuyKyc(page, "Integration Tester");
   await upload(page, ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "AIR_TICKET", "ADDRESS_PROOF", "PHOTO", "BUSINESS_LETTER"]);
   await page.getByTestId("kyc-submit").click();
+  await confirmOtp(page);
   await page.waitForURL(/\/order\/APB-\d{6}-\d{4}\?t=/);
   const ref = (await page.getByTestId("order-ref").textContent())!.trim();
 

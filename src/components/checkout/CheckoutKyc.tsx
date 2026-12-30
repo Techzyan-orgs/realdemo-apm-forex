@@ -12,6 +12,7 @@ import { useUi } from "@/stores/ui";
 import { DocumentsLaterList } from "./DocumentsLater";
 import { KycForm, type StoreOpt, type SubmitResult } from "./KycForm";
 import { OrderSummary } from "./OrderSummary";
+import { useOtpStep } from "./useOtpStep";
 
 const noop = () => () => {};
 const useIsClient = () => useSyncExternalStore(noop, () => true, () => false);
@@ -39,6 +40,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
   const skipRef = useRef<(() => void) | null>(null);
   /** everything typed so far; kept in this tab if the customer skips KYC */
   const typedRef = useRef<KycValues>({});
+  const otp = useOtpStep();
 
   const fulfilment = draft.side === "SELL" ? "STORE_PICKUP" : (draft.fulfilment ?? "COURIER");
   const lines = draft.lines.filter((l) => l.amount && l.amount > 0).map((l) => ({ currency: l.currency, amount: l.amount as number }));
@@ -100,7 +102,13 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
       </div>
     );
 
+  /** Called by KycForm once its own validation has passed: OTP first, then the order. */
   const submit = async (fd: FormData, kind: "FULL" | "SKIP"): Promise<SubmitResult> => {
+    const blocked = loading ? undefined : result?.compliance.results.find((r) => r.status === "fail");
+    if (blocked) return { ok: false, message: blocked.message, ruleId: blocked.ruleId };
+    const proof = await otp.verify(draft.mobile);
+    if (!proof) return { ok: false, message: "Your order has not been placed. Verify your mobile number to place it." };
+    fd.set("otp", proof);
     fd.set(
       "draft",
       JSON.stringify({
@@ -116,13 +124,17 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
     try {
       const res = await fetch("/api/orders", { method: "POST", body: fd });
       const j = await res.json().catch(() => null);
-      if (!res.ok) return { ok: false, message: j?.error?.message ?? "Could not place the order.", fields: j?.error?.fields, ruleId: j?.error?.rule_id };
+      if (!res.ok) {
+        otp.finish({ usable: !String(j?.error?.code ?? "").startsWith("OTP_") });
+        return { ok: false, message: j?.error?.message ?? "Could not place the order.", fields: j?.error?.fields, ruleId: j?.error?.rule_id };
+      }
       if (kind === "SKIP") saveKycDraft(j.ref, typedRef.current);
       setPlaced(true);
       useOrderDraft.getState().reset();
       router.push(j.redirect);
       return { ok: true };
     } catch {
+      otp.finish({ usable: true });
       return { ok: false, message: "Network error - please try again." };
     }
   };
@@ -243,6 +255,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
         destination={destination}
         onEdit={() => openCalculator({ screen: "list" })}
       />
+      {otp.dialog}
     </div>
   );
 }

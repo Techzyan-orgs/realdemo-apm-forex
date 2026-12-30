@@ -88,6 +88,7 @@ npm run dev
 | `CRON_SECRET` | If set, required as a bearer token by the reviews cron route |
 | `RATES_FEED_URL` | Reference rate feed (default `https://open.er-api.com/v6/latest/INR`) |
 | `PAYMENT_PROVIDER` | `mock` (dev) or `razorpay` (stub) |
+| `OTP_PROVIDER` | `demo` (default): the code is shown on screen, no SMS. Real providers go in `src/lib/otpProvider.ts` |
 
 ## Architecture notes
 
@@ -143,6 +144,14 @@ To go live: implement `RazorpayProvider.start()` (create a Razorpay order, retur
 details), verify `X-Razorpay-Signature` in `verifyWebhook()`, record payer name/account for
 PAY-2 reconciliation, and set `PAYMENT_PROVIDER=razorpay`. The webhook endpoint is
 `POST /api/payments/webhook`.
+
+## Mobile verification (OTP)
+
+An order is created only after its mobile number is verified: `POST /api/otp/send` -> `POST /api/otp/verify`
+-> `POST /api/orders` with the returned proof, which is used up in the same transaction as the order.
+Rules are in `src/lib/otpRules.ts` (limits in `COMPLIANCE.otp`), storage in the `otp_challenges` table.
+To go live: implement `OtpProvider` with an SMS gateway in `src/lib/otpProvider.ts` and set `OTP_PROVIDER`
+to its name. Only the `demo` provider ever returns the code to the browser.
 
 ## Reviews
 

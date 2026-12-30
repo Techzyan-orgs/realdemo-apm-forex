@@ -193,6 +193,13 @@ export const documentTypeSchema = z.enum(DOCUMENT_CODES);
 
 export const trackSchema = z.object({ ref: z.string().trim().toUpperCase().min(5).max(40), mobile: mobileSchema });
 
+export const otpSendSchema = z.object({ mobile: mobileSchema });
+export const otpVerifySchema = z.object({
+  challenge_id: z.string().min(10).max(64),
+  mobile: mobileSchema,
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code"),
+});
+
 export const callbackSchema = z.object({
   name: z.string().trim().min(2, "Enter your name").max(80),
   mobile: mobileSchema,
