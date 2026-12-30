@@ -50,7 +50,8 @@ vi.mock("@/lib/db", () => {
       updateMany: async () => ({ count: 0 }),
       findFirst: async ({ where }: Row) => db.kycs.filter((k) => orderOf(k).mobile === where.kyc.order.mobile).flatMap((k) => k.documents).find((d: Row) => d.sha256 === where.sha256) ?? null,
     },
-    orderEvent: { create: async ({ data }: Row) => void db.events.push(data), findFirst: async ({ where }: Row) => (db.orders.find((o) => o.id === where.orderId)?.verified ? { id: "e" } : null) },
+    orderEvent: { create: async ({ data }: Row) => void db.events.push(data), findFirst: async ({ where }: Row) =>
+        where.type === "mobile.verified" ? (db.orders.find((o) => o.id === where.orderId)?.verified ? { id: "e" } : null) : (db.events.findLast((e) => e.type === where.type && e.orderId === where.orderId) ?? null) },
     auditLog: { create: async () => ({}) },
   };
   return { prisma: { ...tx, $transaction: (f: (t: typeof tx) => unknown) => f(tx) }, num: (v: unknown) => Number(v ?? 0) };
@@ -195,8 +196,14 @@ describe("what a change makes unusable", () => {
     expect(again({ name: true })).toEqual(ALL.filter((t) => t !== "OTHER"));
   });
   it("capitals and spaces are not a change", () => {
-    const f = { name: "Asha Verma", passport: "Z1234567", pan: "ABCDE1234F", address: { addressLine1: "5 Lake View", city: "Kolkata", state: "WB", pincode: "700064" } };
-    expect(compareFacts({ name: " asha  VERMA", passport: "z1234567", pan: "abcde1234f", address: { ...f.address, addressLine1: "5  lake view " } }, f)).toEqual(same);
+    const f = { name: "Asha Verma", passport: { number: "Z1234567", issued: "2020-01-01", expires: "2032-01-01", place: "Kolkata", born: "1990-01-15" }, pan: "ABCDE1234F", address: { addressLine1: "5 Lake View", city: "Kolkata", state: "WB", pincode: "700064" } };
+    expect(compareFacts({ name: " asha  VERMA", passport: { ...f.passport, number: "z1234567", place: " KOLKATA" }, pan: "abcde1234f", address: { ...f.address, addressLine1: "5  lake view " } }, f)).toEqual(same);
+  });
+  it("each printed passport detail counts like the passport number", () => {
+    const p = { number: "Z1234567", issued: "2020-01-01", expires: "2032-01-01", place: "Kolkata", born: "1990-01-15" };
+    const f = { name: "Asha Verma", passport: p, pan: "ABCDE1234F", address: {} };
+    for (const o of [{ number: "Y1" }, { issued: "2020-01-02" }, { expires: "2033-01-01" }, { place: "Delhi" }, { born: "1990-01-16" }])
+      expect(compareFacts({ ...f, passport: { ...p, ...o } }, f)).toEqual({ ...same, passport: true });
   });
   it("trip documents: same destination and date, not departed", () => {
     const trip = { destination: "US", date: ist(20) };
@@ -216,6 +223,8 @@ describe("what a change makes unusable", () => {
     const refused = (o: Row) => refusedBy(() => S.reuseDocuments(u, { ...v, ...o }, new Set()));
     expect(refused({ full_name: "Ravi Verma" })).toEqual(ids);
     expect(refused({ passport_number: "Y7654321" })).toEqual(["PASSPORT_FRONT", "PASSPORT_BACK", "VISA"]);
+    for (const o of [{ passport_expiry_date: "2098-01-01" }, { passport_issue_date: "2020-01-02" }, { passport_place_of_issue: "Delhi" }, { date_of_birth: "1990-01-16" }])
+      expect(refused(o)).toEqual(["PASSPORT_FRONT", "PASSPORT_BACK", "VISA"]);
     expect(refused({ address_line1: "9 New Road" })).toEqual(["ADDRESS_PROOF"]);
     expect(refused({ destination_country: "TH" })).toEqual(["AIR_TICKET", "VISA"]);
     expect(refusedBy(() => S.reuseDocuments({ ...u, wanted: ["OTHER"] }, v, new Set()))).toEqual(["OTHER"]);
@@ -264,11 +273,59 @@ describe("submitting a late KYC from saved details", () => {
   });
   it("new passport and address: only those documents are uploaded again", async () => {
     const values = { passport_number: "Y7654321", address_line1: "9 New Road" };
-    await expect(submit(values)).rejects.toMatchObject({ fields: { "doc.PASSPORT_FRONT": expect.stringContaining("passport number"), "doc.ADDRESS_PROOF": expect.stringContaining("address") } });
+    await expect(submit(values)).rejects.toMatchObject({ fields: { "doc.PASSPORT_FRONT": expect.stringContaining("passport details"), "doc.ADDRESS_PROOF": expect.stringContaining("address") } });
     await submit(values, { reuse: ["PAN_CARD", "PHOTO", "AIR_TICKET"], files: [["PASSPORT_FRONT", "%PDF-1 a"], ["PASSPORT_BACK", "%PDF-1 b"], ["VISA", "%PDF-1 c"], ["ADDRESS_PROOF", "%PDF-1 d"]] });
     expect(second().passportNumber).toBe("Y7654321");
     expect(db.stored).toHaveLength(4);
     expect(second().documents.filter((d: Row) => d.reusedFromId).map((d: Row) => d.type)).toEqual(["PAN_CARD", "PHOTO", "AIR_TICKET"]);
+  });
+  const NEW_FILES = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "PHOTO", "ADDRESS_PROOF", "AIR_TICKET", "VISA"].map((t) => [t, `%PDF-1 asha ${t}`]);
+  const other = { full_name: "Bina Roy", declaration_name: "Bina Roy" };
+  it("another name, sent straight to the server: no saved number, no saved document, no link to the earlier order", async () => {
+    // her own files, but the numbers left out as if they were still the masked ones
+    await expect(submit(other, { reuse: [], files: NEW_FILES })).rejects.toMatchObject({ fields: { pan: "PAN is required", passport_number: "Passport number is required" } });
+    await expect(submit({ ...other, pan: "PQRST5678K", passport_number: "Y7654321" }, { reuse: ["PHOTO"], files: NEW_FILES.filter(([t]) => t !== "PHOTO") })).rejects.toMatchObject({ fields: { "doc.PHOTO": expect.stringContaining("the name is different") } });
+    expect([second().status, second().pan, second().passportNumber]).toEqual(["NOT_SUBMITTED", null, null]);
+
+    await submit({ ...other, pan: "PQRST5678K", passport_number: "Y7654321" }, { reuse: [], files: NEW_FILES });
+    expect(second()).toMatchObject({ fullName: "Bina Roy", pan: "PQRST5678K", passportNumber: "Y7654321" });
+    expect(second().savedFromOrderId ?? null).toBeNull();
+    expect(db.events.some((e) => e.type === "kyc.saved_details_used")).toBe(false);
+  });
+  it("a payout account is not carried over to another name either", async () => {
+    db.kycs[0].payoutAccountNumber = "000111222333";
+    const sell = (name: string) => {
+      const v: Row = { full_name: name, payout_mode: "BANK_TRANSFER_PAYOUT" };
+      return source().then((s) => (S.keepSavedNumbers(v, { source: s, wanted: [] }, "SELL"), [v.payout_account_number, v.pan, v.passport_number]));
+    };
+    expect(await sell("Bina Roy")).toEqual([undefined, undefined, undefined]);
+    expect(await sell(" asha  VERMA ")).toEqual(["000111222333", "ABCDE1234F", "Z1234567"]);
+  });
+  it("capitals and spaces in the name are not a change", async () => {
+    await submit({ full_name: "ASHA  verma", declaration_name: "asha verma" });
+    expect(second()).toMatchObject({ pan: "ABCDE1234F", savedFromOrderId: "1" });
+  });
+  it("changed expiry date: the old passport pages are refused, new ones accepted", async () => {
+    const v = { passport_expiry_date: "2098-01-01" };
+    await expect(submit(v)).rejects.toMatchObject({ fields: { "doc.PASSPORT_FRONT": expect.stringContaining("the passport details are different"), "doc.PASSPORT_BACK": expect.any(String) } });
+    await submit(v, { reuse: ["PAN_CARD", "PHOTO", "ADDRESS_PROOF", "AIR_TICKET"], files: NEW_FILES.filter(([t]) => /PASSPORT|VISA/.test(t)) });
+    expect(second().status).toBe("SUBMITTED");
+  });
+  it("a saved PAN used at payment stays with its owner: a KYC for another name brings its own", async () => {
+    second().pan = "ABCDE1234F";
+    db.events.push({ orderId: "2", type: "kyc.pan_added", meta: { savedFrom: "APB-1", savedName: "Asha Verma" } });
+    const own = { ...other, passport_number: "Y7654321" };
+    await expect(submit(own, { reuse: [], files: NEW_FILES })).rejects.toMatchObject({ code: "PAN_OTHER_NAME", fields: { pan: expect.stringContaining("different name") } });
+    await submit({ ...own, pan: "PQRST5678K" }, { reuse: [], files: NEW_FILES });
+    expect(second().pan).toBe("PQRST5678K");
+    expect(db.events.map((e) => e.message)).toContain("PAN changed from ABXXXXXX4F to PQXXXXXX8K");
+  });
+  it("... and is still locked for its owner", async () => {
+    second().pan = "ABCDE1234F";
+    db.events.push({ orderId: "2", type: "kyc.pan_added", meta: { savedFrom: "APB-1", savedName: "Asha Verma" } });
+    await expect(submit({ pan: "PQRST5678K" })).rejects.toMatchObject({ code: "PAN_ON_FILE" });
+    await submit();
+    expect(second().pan).toBe("ABCDE1234F");
   });
   it("validated like any other KYC: a document that is neither uploaded nor reused is still required", async () => {
     await expect(submit({}, { reuse: REUSE.slice(1) })).rejects.toMatchObject({ fields: { "doc.PASSPORT_FRONT": "This document is required" } });
@@ -314,6 +371,20 @@ describe("payment page of an order without KYC", () => {
     expect((await pay({ saved_pan: saved.version })).status).toBe(200);
     expect(db.kycs[1].pan).toBe("ABCDE1234F");
     expect(db.events.map((e) => e.message)).toContain("PAN used at payment from the customer's saved details (order APB-1)");
+  });
+  it("another payer name never gets the saved PAN, and nothing is paid", async () => {
+    const saved = (await S.savedForPayment({ id: "2", mobile: M, kyc: null }))!;
+    const r = await pay({ saved_pan: saved.version, payer_name: "Bina Roy" });
+    expect([r.status, r.body.error.code, r.body.error.fields.pan]).toEqual([422, "PAN_OTHER_NAME", expect.stringContaining("different name")]);
+    expect(JSON.stringify(r.body)).not.toMatch(/Asha|ABCDE1234F/);
+    expect([db.orders[1].paymentStatus, db.kycs[1].pan]).toEqual(["NOT_DUE", null]);
+    expect((await pay({ saved_pan: saved.version, payer_name: "asha  VERMA" })).status).toBe(200);
+  });
+  it("the PAN's owner is noted for the later KYC", async () => {
+    const saved = (await S.savedForPayment({ id: "2", mobile: M, kyc: null }))!;
+    await pay({ saved_pan: saved.version });
+    expect(await S.savedPanOwner("2")).toBe("Asha Verma");
+    expect(await S.savedPanOwner("1")).toBeNull();
   });
   it("a PAN typed after 'Change' wins", async () => {
     const saved = (await S.savedForPayment({ id: "2", mobile: M, kyc: null }))!;

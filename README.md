@@ -173,7 +173,8 @@ to its name. Only the `demo` provider ever returns the code to the browser.
 After an OTP, `POST /api/saved-details` returns the latest KYC on that mobile number that was not rejected
 (numbers masked) and the documents of the latest approved one (type, name and date only). The browser sends
 back `saved = {version, reuse: [document types]}`; the server looks everything up again by the verified
-number, applies `src/lib/savedRules.ts`, and validates the form like any other KYC. The proof is used up with
+number, applies `src/lib/savedRules.ts`, and validates the form like any other KYC. Several travellers can
+share a number, so a form (or payment) under another name gets no saved number, detail or document. The proof is used up with
 the order (or the late KYC). Only orders placed with a verified number are searched, so seeded and dev orders
 are not found. Every order keeps its own copy of the typed details. **Files are shared, never copied:** a
 reused document is a new `kyc_documents` row with the same `storage_key` and `reused_from_id` pointing to the

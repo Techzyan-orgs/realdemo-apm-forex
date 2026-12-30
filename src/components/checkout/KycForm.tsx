@@ -19,7 +19,7 @@ import { cn } from "@/lib/format";
 import type { MaskedOnFile } from "@/lib/kycPrefill";
 import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type KycValues } from "@/lib/kycValidation";
 import { isKycName } from "@/lib/payIdentity";
-import { addressProofIsOld, isTripDoc, tripAllows, uploadAgainReason, type Changed, type SavedDetails } from "@/lib/savedRules";
+import { addressProofIsOld, isTripDoc, passportKey, tripAllows, uploadAgainReason, type Changed, type SavedDetails } from "@/lib/savedRules";
 import { GENDERS, RESIDENTIAL_STATUSES, SOURCES_OF_FUNDS, VISA_STATUSES } from "@/lib/schemas";
 import { AmountLines } from "./AmountLines";
 import { DocumentTile } from "./DocumentTile";
@@ -59,6 +59,8 @@ const DAY = 86400000;
 const addDays = (key: string, n: number) => new Date(Date.parse(`${key}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const tenDigits = (m: string) => m.replace(/^\+91/, "");
 
+const passportOf = (v: Partial<KycValues>) => ({ issued: v.passport_issue_date, expires: v.passport_expiry_date, place: v.passport_place_of_issue, born: v.date_of_birth });
+
 const SECTION = "rounded-[20px] border border-line bg-surface p-5 sm:p-6";
 const H2 = "font-display text-lg font-semibold text-ink";
 
@@ -73,6 +75,7 @@ export function KycForm({
   skipRef,
   onFile = {},
   panLocked = false,
+  panFromSaved = false,
   addressLocked = false,
   unlockSaved,
 }: {
@@ -82,7 +85,8 @@ export function KycForm({
   /** types on file, one entry per file */
   existingDocs?: string[];
   initialValues?: Partial<KycValues>;
-  onValuesChange?: (v: KycValues) => void;
+  /** `untouched`: fields still exactly as filled in from saved details */
+  onValuesChange?: (v: KycValues, untouched: string[]) => void;
   submit: (fd: FormData, kind: "FULL" | "SKIP") => Promise<SubmitResult>;
   /** checkout: lets the page banner trigger "Skip and place order"; `from` gets focus back if no order is placed */
   skipRef?: React.RefObject<((from: HTMLElement) => void) | null>;
@@ -90,6 +94,8 @@ export function KycForm({
   onFile?: MaskedOnFile;
   /** no "Change" for the PAN */
   panLocked?: boolean;
+  /** that PAN was a saved one, used at payment: a KYC for another name needs its own */
+  panFromSaved?: boolean;
   /** the order is on its way to this address */
   addressLocked?: boolean;
   /** returning customers: verifies the mobile number, then loads the saved details; absent = not offered */
@@ -128,7 +134,14 @@ export function KycForm({
   const [saved, setSaved] = useState<SavedDetails | null>(null);
   /** saved documents the customer does not want to use */
   const [dropped, setDropped] = useState<DocumentCode[]>([]);
-  const masks: MaskedOnFile = { ...saved?.masks, ...onFile }; // what is on file for this order wins
+  /** the fields filled from saved details, to take them out again without touching typed ones */
+  const filled = useRef(new Set<keyof KycValues>());
+  const [panReleased, setPanReleased] = useState(false);
+  /** another name (or none): then nothing saved may be used, neither numbers nor documents */
+  const nameChanged = !!saved && !isKycName(values.full_name ?? "", saved.values.full_name);
+  const ownMasks: MaskedOnFile = { ...onFile };
+  if (panReleased || (panFromSaved && nameChanged)) delete ownMasks.pan;
+  const masks: MaskedOnFile = { ...(nameChanged ? {} : saved?.masks), ...ownMasks }; // what is on file for this order wins
   const kycOptions = { staff, onFile: Object.keys(masks), bookedPickupDate: order.pickupDate };
   const [changing, setChanging] = useState<Partial<Record<keyof MaskedOnFile, boolean>>>({});
   const buy = order.side === "BUY";
@@ -138,8 +151,8 @@ export function KycForm({
   for (const k of Object.keys(masks)) required.delete(k); // empty keeps the one on file
   const reqDocs = requiredDocsFor(values, ctx);
   const changed: Changed | null = saved && {
-    name: !!values.full_name && !isKycName(values.full_name, saved.values.full_name),
-    passport: saved.passportExpired || !!values.passport_number,
+    name: nameChanged,
+    passport: saved.passportExpired || !!values.passport_number || passportKey(passportOf(values)) !== passportKey(passportOf(saved.values)),
     pan: !!values.pan,
     address: !sameAddress(addressColumns(values), addressColumns(saved.values)),
   };
@@ -158,8 +171,9 @@ export function KycForm({
 
   const valuesKey = JSON.stringify(values);
   useEffect(() => {
-    onValuesChange?.(JSON.parse(valuesKey));
-  }, [valuesKey, onValuesChange]);
+    const v = JSON.parse(valuesKey) as KycValues;
+    onValuesChange?.(v, saved ? [...filled.current].filter((k) => v[k] === saved.values[k]) : []);
+  }, [valuesKey, onValuesChange, saved]);
 
   const residency = residencyFromLabel(values.residential_status);
   const cashOk = cashPayoutAllowed(order.usdEquivalent, residency);
@@ -203,7 +217,7 @@ export function KycForm({
     const fd = new FormData();
     if (kind === "FULL") {
       fd.set("kyc", JSON.stringify(clean(v)));
-      if (saved) fd.set("saved", JSON.stringify({ version: saved.version, reuse: reusedNow }));
+      if (saved && !nameChanged) fd.set("saved", JSON.stringify({ version: saved.version, reuse: reusedNow }));
       for (const [code, list] of Object.entries(files)) for (const f of list) fd.append(`doc_${code}`, f, f.name);
     } else {
       fd.set(
@@ -217,6 +231,7 @@ export function KycForm({
       if (!r.ok) {
         setServerErr({ message: r.message, fields: r.fields ?? {} });
         if (r.code === "SAVED_CHANGED") clearSaved();
+        if (r.code === "PAN_OTHER_NAME") setPanReleased(true);
         // after the re-render: the button is enabled again and the OTP dialog is gone
         setTimeout(() => (r.fields ? focusFirstError(Object.keys(r.fields)) : from?.focus()), 0);
       }
@@ -230,29 +245,50 @@ export function KycForm({
   });
 
   /** Fill what is still empty; anything the customer has typed stays. An address is filled only as a whole. */
-  const applySaved = (d: SavedDetails) => {
+  const fillFrom = (d: SavedDetails) => {
     const now = getValues();
     const typedAddress = ADDRESS_KEYS.some((k) => now[k]);
     for (const [k, v] of Object.entries(d.values) as [keyof KycValues, never][]) {
       const preset = (k === "nationality" && now.nationality === "Indian") || (k === "residential_status" && now.residential_status === "Resident Indian");
       const inAddress = (ADDRESS_KEYS as readonly string[]).includes(k) || k === "address_differs_from_passport";
-      if (inAddress ? !typedAddress : preset || !now[k]) setValue(k, v);
+      if (!(inAddress ? !typedAddress : preset || !now[k])) continue;
+      setValue(k, v);
+      filled.current.add(k);
     }
+  };
+  /** Empty the filled fields again; what the customer typed or changed stays. */
+  const takeOut = (d: SavedDetails) => {
+    const now = getValues();
+    const blankValue: Partial<KycValues> = { nationality: "Indian", residential_status: "Resident Indian", address_differs_from_passport: false };
+    for (const k of filled.current) if (now[k] === d.values[k]) setValue(k, (blankValue[k] ?? "") as never);
+    filled.current.clear();
+  };
+  const wasNameChanged = useRef(false);
+  const applySaved = (d: SavedDetails) => {
+    const now = getValues();
+    // another name is already typed: this form is for somebody else, so fill in nothing
+    const other = !!now.full_name && !isKycName(now.full_name, d.values.full_name);
+    if (!other) fillFrom(d);
+    wasNameChanged.current = other;
     setChanging(Object.fromEntries((["pan", "passport_number", "payout_account_number"] as const).filter((k) => now[k]).map((k) => [k, true])));
     setDropped([]);
     setServerErr(null);
     setSaved(d);
   };
-  /** Take the saved details out again. What the customer typed or changed stays. */
   const clearSaved = () => {
-    const now = getValues();
-    const blankValue: Partial<KycValues> = { nationality: "Indian", residential_status: "Resident Indian", address_differs_from_passport: false };
-    for (const k of Object.keys(saved?.values ?? {}) as (keyof KycValues)[])
-      if (now[k] === saved?.values[k] && !(addressLocked && (ADDRESS_KEYS as readonly string[]).includes(k))) setValue(k, (blankValue[k] ?? "") as never);
+    if (saved) takeOut(saved);
     setChanging({});
     setDropped([]);
     setSaved(null);
   };
+
+  // the name was changed, or typed back: take the other person's details out, or put them in again
+  useEffect(() => {
+    if (!saved || nameChanged === wasNameChanged.current) return;
+    wasNameChanged.current = nameChanged;
+    if (nameChanged) takeOut(saved);
+    else fillFrom(saved);
+  });
 
   /* ---------- small render helpers ---------- */
   const text = (name: keyof KycValues & string, label: string, opts: { type?: string; hint?: React.ReactNode; placeholder?: string; upper?: boolean; inputMode?: "numeric" | "text" | "email"; min?: string; max?: string; autoComplete?: string; readOnly?: boolean; className?: string } = {}) => (
@@ -298,7 +334,7 @@ export function KycForm({
       );
     return (
       // keyed: the masked box and the one for typing are different inputs
-      <Field key={`${id}-on-file`} label={label} error={fieldErr[name]} hint={lockedHint ?? (onFile[name] ? "On file. It stays as it is unless you change it." : "From your saved details. It stays as it is unless you change it.")}>
+      <Field key={`${id}-on-file`} label={label} error={fieldErr[name]} hint={lockedHint ?? (ownMasks[name] ? "On file. It stays as it is unless you change it." : "From your saved details. It stays as it is unless you change it.")}>
         {({ id: inputId, describedBy, invalid }) => (
           <div className="flex gap-2" data-field={name}>
             {/* named so that a server error can bring the customer here; the value is only the mask and is never submitted */}

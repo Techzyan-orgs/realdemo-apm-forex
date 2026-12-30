@@ -20,7 +20,7 @@ import { nextOrderRef } from "@/lib/orderRef";
 import { assertOtpVerified, consumeOtp } from "@/lib/otp";
 import { otpProvider } from "@/lib/otpProvider";
 import { buildQuote } from "@/lib/quoteService";
-import { keepSavedNumbers, reuseDocuments, savedForSubmit, savedUseEvent } from "@/lib/savedDetails";
+import { keepSavedNumbers, reuseDocuments, sameTraveller, savedForSubmit, savedUseEvent } from "@/lib/savedDetails";
 import { orderDraftSchema } from "@/lib/schemas";
 import { orderToken } from "@/lib/tokens";
 import { zodFields } from "@/lib/api";
@@ -99,6 +99,8 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
     hasRecentRelatedOrder: repeat,
   });
 
+  // another name: nothing of the saved details is in this KYC, so it is not linked to the earlier order
+  const returning = saved && sameTraveller(saved, v.full_name) ? saved : null;
   const stored = await storeDocuments(files, draft.mobile);
   const kycData = full ? kycRecordData(v, { ip: meta.ip, userAgent: meta.userAgent, now, enteredBy: "CUSTOMER", withDeclarations: true }) : null;
 
@@ -139,7 +141,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         },
         kyc: {
           create: full
-            ? { ...kycData!, status: "SUBMITTED", savedFromOrderId: saved?.source.details.order.id ?? null, documents: { create: [...stored, ...(reuse ?? [])] } }
+            ? { ...kycData!, status: "SUBMITTED", savedFromOrderId: returning?.source.details.order.id ?? null, documents: { create: [...stored, ...(reuse ?? [])] } }
             : { status: "NOT_SUBMITTED", mobile: draft.mobile, destinationCountry: v.destination_country ?? null },
         },
         events: {
@@ -147,7 +149,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
             { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - documents online or at the door" : "Order placed - documents online or at the store", actor: "CUSTOMER", meta: { mode } },
             { type: "mobile.verified", message: mobileVerified, actor: "CUSTOMER", meta: {} },
             ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length + (reuse?.length ?? 0) } }] : []),
-            ...(saved && reuse ? [savedUseEvent(saved, reuse)] : []),
+            ...(returning && reuse ? [savedUseEvent(returning, reuse)] : []),
           ],
         },
       },

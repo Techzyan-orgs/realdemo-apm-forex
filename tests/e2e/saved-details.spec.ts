@@ -50,12 +50,21 @@ test("returning customer: everything reused with one OTP, then a change asks onl
   await f(page, "address_line1").fill("12 Example Road");
   await page.getByTestId("kyc-passport-number-change").click();
   await f(page, "passport_number").fill("Y7654321");
-  await expect(page.getByTestId("doc-again-PASSPORT_FRONT")).toContainText("the passport number is different");
+  await expect(page.getByTestId("doc-again-PASSPORT_FRONT")).toContainText("the passport details are different");
   await page.getByTestId("kyc-passport-number-keep").click();
+  await f(page, "passport_expiry_date").fill("2033-01-01");
+  await expect(page.getByTestId("doc-again-PASSPORT_BACK")).toContainText("the passport details are different");
+  await f(page, "passport_expiry_date").fill("2032-01-01");
   await f(page, "full_name").fill("Ravi Kumar");
   await expect(page.getByTestId("saved-name-changed")).toBeVisible();
   await expect(page.getByTestId("doc-again-PHOTO")).toBeVisible();
-  await f(page, "full_name").fill("Asha Verma");
+  // the other traveller's numbers and details are gone, and asked for afresh
+  await expect(page.getByTestId("kyc-pan-on-file")).toHaveCount(0);
+  await expect(page.getByTestId("kyc-passport-number-on-file")).toHaveCount(0);
+  for (const k of ["pan", "passport_number", "email", "date_of_birth", "passport_expiry_date", "address_line1"]) await expect(f(page, k)).toHaveValue("");
+  await f(page, "full_name").fill("asha verma"); // the same name again: everything is back
+  await expect(page.getByTestId("kyc-pan-on-file")).toHaveValue("ABXXXXXX4F");
+  await expect(f(page, "email")).toHaveValue("asha@example.com");
 
   // same trip: the ticket is reused too, and the code entered above places the order
   await f(page, "travel_date").fill(day(20));

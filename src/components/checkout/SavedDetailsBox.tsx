@@ -32,15 +32,16 @@ export function SavedDetailsBox({ unlock, saved, nameChanged, onFill, onClear, c
         <History className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <h2 id="sec-saved" className="font-display text-lg font-semibold text-ink">
-            {saved ? "Your saved details are filled in" : "Ordered with us before?"}
+            {!saved ? "Ordered with us before?" : nameChanged ? "Saved details not used" : "Your saved details are filled in"}
           </h2>
           {saved ? (
             <div role="status" className="mt-1 space-y-2 text-sm text-ink-muted" data-testid="saved-filled">
-              <p>Please check everything and change only what is different. Trip details, source of funds and declarations are needed afresh for every order.</p>
-              {saved.passportExpired && <p className="rounded-xl bg-warn-soft p-3 text-ink">Your saved passport has expired. Please enter your new passport and upload its pages.</p>}
+              {!nameChanged && <p>Please check everything and change only what is different. Trip details, source of funds and declarations are needed afresh for every order.</p>}
+              {saved.passportExpired && !nameChanged && <p className="rounded-xl bg-warn-soft p-3 text-ink">Your saved passport has expired. Please enter your new passport and upload its pages.</p>}
               {nameChanged && (
                 <p className="rounded-xl bg-warn-soft p-3 text-ink" data-testid="saved-name-changed">
-                  The name is different now, so the documents must be uploaded again. If this order is for someone else, clear the saved details and fill in theirs.
+                  This is not the name in your saved details, so we do not use them. Please enter this traveller&apos;s own details and numbers, and upload their documents. If you
+                  type the saved name again, the details come back.
                 </p>
               )}
               <Button

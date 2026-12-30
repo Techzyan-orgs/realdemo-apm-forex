@@ -27,7 +27,7 @@ vi.mock("@/lib/db", () => {
       },
     },
     kycDocument: { findFirst: async () => null, updateMany: async ({ where }: { where: Row }) => db.superseded.push(where) },
-    orderEvent: { create: async ({ data }: { data: Row }) => db.events.push(data) },
+    orderEvent: { findFirst: async () => null, create: async ({ data }: { data: Row }) => db.events.push(data) },
     auditLog: { create: async () => ({}) },
     store: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => [{ id: "s1", name: "Dum Dum" }, { id: "s2", name: "Park Street" }].filter((s) => where.id.in.includes(s.id)) },
   };

@@ -63,8 +63,9 @@ export function CheckoutKyc({ stores, savedDetails }: { stores: StoreOpt[]; /** 
     };
   const { result, loading } = useQuote(isClient && !placed ? params : null);
 
-  const onValuesChange = useCallback((v: KycValues) => {
-    typedRef.current = v;
+  const onValuesChange = useCallback((v: KycValues, untouched: string[]) => {
+    // saved details are not kept in the tab: they can be opened again, and might be another traveller's
+    typedRef.current = Object.fromEntries(Object.entries(v).filter(([k]) => !untouched.includes(k)));
     setWatched((w) => {
       const n: Watched = {
         destination_country: v.destination_country,

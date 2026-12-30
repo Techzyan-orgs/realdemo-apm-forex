@@ -86,6 +86,8 @@ export function PayForm({
   const addressReady = !askAddress || Object.keys(addressErrors(address)).length === 0;
 
   const [ownPan, setOwnPan] = useState(false);
+  /** the server said the saved PAN is another person's: do not offer it again */
+  const [panRefused, setPanRefused] = useState(false);
   const useSavedPan = !!savedPan && !ownPan;
   const panReady = panStep.kind !== "ASK" || useSavedPan || isValidPan(pan);
   const nameReady = isFullName(payer);
@@ -110,6 +112,10 @@ export function PayForm({
       const j = await res.json().catch(() => null);
       if (!res.ok) {
         const f = j?.error?.fields;
+        if (j?.error?.code === "PAN_OTHER_NAME") {
+          setOwnPan(true);
+          setPanRefused(true);
+        }
         setErr(
           f?.travel_date || f?.return_date || f?.ticket_number ? { message: j.error.message, field: "travel", travel: f }
           : ADDRESS_KEYS.some((k) => f?.[k]) ? { message: j.error.message, field: "address", address: f }
@@ -266,7 +272,7 @@ export function PayForm({
           )}
         </Field>
       )}
-      {savedPan && ownPan && (
+      {savedPan && ownPan && !panRefused && (
         <button
           type="button"
           className="text-xs font-medium text-accent underline underline-offset-2"

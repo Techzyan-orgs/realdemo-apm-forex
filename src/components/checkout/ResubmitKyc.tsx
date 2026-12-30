@@ -22,6 +22,8 @@ type Props = {
   onFile: MaskedOnFile;
   /** the first KYC may not replace the PAN given at payment; after a rejection it can be corrected */
   panLocked: boolean;
+  /** the PAN on file is a saved one that was used at payment */
+  panFromSaved: boolean;
   /** already dispatched to the address on file: shown, not editable */
   addressLocked: boolean;
   /** offer returning customers their saved details (first KYC of the order only) */
@@ -40,7 +42,7 @@ export function ResubmitKyc(props: Props) {
   return <ResubmitForm {...props} />;
 }
 
-function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialValues, restoreTyped, onFile, panLocked, addressLocked, savedDetails }: Props) {
+function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialValues, restoreTyped, onFile, panLocked, panFromSaved, addressLocked, savedDetails }: Props) {
   const router = useRouter();
   const otp = useOtpStep();
   const unlockSaved = async (): Promise<UnlockResult> => {
@@ -88,7 +90,7 @@ function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialVal
           We filled in the details you typed at checkout. Please check them, then add your documents and declarations.
         </p>
       )}
-      <KycForm mode="resubmit" order={order} stores={stores} existingDocs={existingDocs} initialValues={{ ...initialValues, ...typed }} submit={submit} onFile={onFile} panLocked={panLocked} addressLocked={addressLocked} unlockSaved={savedDetails ? unlockSaved : undefined} />
+      <KycForm mode="resubmit" order={order} stores={stores} existingDocs={existingDocs} initialValues={{ ...initialValues, ...typed }} submit={submit} onFile={onFile} panLocked={panLocked} panFromSaved={panFromSaved} addressLocked={addressLocked} unlockSaved={savedDetails ? unlockSaved : undefined} />
       {otp.dialog}
     </>
   );
