@@ -232,6 +232,14 @@ export const handOverSchema = z.object({
 export const payStartSchema = z.object({
   token: z.string().min(10),
   payer_name: z.string().trim().min(2),
+  /** only when the KYC has no PAN; whether it is needed is decided by lib/payIdentity.ts */
+  pan: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .optional()
+    .transform((v) => v || undefined)
+    .refine((v) => !v || PAN_RE.test(v), { message: "PAN must look like ABCDE1234F" }),
   payer_confirmed: z.literal(true, { message: "Confirm the payment is from your own account" }),
 });
 

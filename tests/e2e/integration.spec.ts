@@ -92,7 +92,7 @@ test("courier order: appears in admin within 2s; approve -> Pay now in Track Ord
   await expect(payNow).toBeVisible();
   const href = await payNow.getAttribute("href");
   await page.goto(href!);
-  await page.getByLabel("Name of the account / card holder").fill("Integration Tester");
+  await page.getByLabel("Full name as per PAN").fill("Integration Tester");
   await page.getByTestId("pay-confirm").check();
   await page.getByTestId("pay-submit").click();
   await page.waitForURL(new RegExp(`/order/${ref}\\?t=`));
