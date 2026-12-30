@@ -64,8 +64,8 @@ export function KycForm({
   initialValues?: Partial<KycValues>;
   onValuesChange?: (v: KycValues) => void;
   submit: (fd: FormData, kind: "FULL" | "SKIP") => Promise<SubmitResult>;
-  /** checkout: lets the page banner trigger "Skip and place order" */
-  skipRef?: React.RefObject<(() => void) | null>;
+  /** checkout: lets the page banner trigger "Skip and place order"; `from` gets focus back if no order is placed */
+  skipRef?: React.RefObject<((from: HTMLElement) => void) | null>;
   /** masked PAN given at payment: shown read-only, never replaced here */
   panOnFile?: string | null;
 }) {
@@ -90,6 +90,7 @@ export function KycForm({
   const [serverErr, setServerErr] = useState<{ message: string; fields: Record<string, string> } | null>(null);
   const [busy, setBusy] = useState<"FULL" | "SKIP" | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const submitBtn = useRef<HTMLButtonElement>(null);
 
   const ctx = useMemo(
     () => ({ side: order.side, fulfilment: order.fulfilment, purpose: order.purpose, grossInr: order.grossInr, usdEquivalent: order.usdEquivalent }),
@@ -130,7 +131,7 @@ export function KycForm({
   const clean = (v: KycValues) =>
     Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== "" && x !== null)) as KycValues;
 
-  const run = async (kind: "FULL" | "SKIP") => {
+  const run = async (kind: "FULL" | "SKIP", from: HTMLElement | null) => {
     setServerErr(null);
     const v = { ...values, mobile: values.mobile ? `+91${tenDigits(values.mobile)}` : undefined };
     if (kind === "FULL") {
@@ -166,7 +167,8 @@ export function KycForm({
       const r = await submit(fd, kind);
       if (!r.ok) {
         setServerErr({ message: r.message, fields: r.fields ?? {} });
-        if (r.fields) setTimeout(() => focusFirstError(Object.keys(r.fields!)), 0);
+        // after the re-render: the button is enabled again and the OTP dialog is gone
+        setTimeout(() => (r.fields ? focusFirstError(Object.keys(r.fields)) : from?.focus()), 0);
       }
     } finally {
       setBusy(null);
@@ -174,7 +176,7 @@ export function KycForm({
   };
 
   useEffect(() => {
-    if (skipRef) skipRef.current = () => void run("SKIP");
+    if (skipRef) skipRef.current = (from) => void run("SKIP", from);
   });
 
   /* ---------- small render helpers ---------- */
@@ -238,7 +240,7 @@ export function KycForm({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void run("FULL");
+        void run("FULL", submitBtn.current);
       }}
       className="space-y-5"
       data-testid="kyc-form"
@@ -482,7 +484,7 @@ export function KycForm({
         </div>
       </section>
 
-      {serverErr && (
+      {serverErr?.message && (
         <div role="alert" className="flex gap-2.5 rounded-xl border border-danger/20 bg-danger/5 p-4 text-sm text-danger">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>{serverErr.message}</p>
@@ -496,12 +498,12 @@ export function KycForm({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
         {mode === "checkout" && (
-          <Button variant="secondary" size="lg" onClick={() => void run("SKIP")} disabled={!!busy} data-testid="skip-place-order">
+          <Button variant="secondary" size="lg" onClick={(e) => void run("SKIP", e.currentTarget)} disabled={!!busy} data-testid="skip-place-order">
             {busy === "SKIP" && <Loader2 className="h-4 w-4 animate-spin" />}
             Skip and place order
           </Button>
         )}
-        <Button type="submit" size="lg" disabled={!!busy} data-testid="kyc-submit">
+        <Button ref={submitBtn} type="submit" size="lg" disabled={!!busy} data-testid="kyc-submit">
           {busy === "FULL" && <Loader2 className="h-4 w-4 animate-spin" />}
           {submitLabel}
         </Button>
