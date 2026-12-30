@@ -30,6 +30,24 @@ test("paid with KYC pending: dispatch is offered only after approval", async ({ 
   await expect(row.getByText("Paid, KYC pending")).toHaveCount(0);
 });
 
+test("dispatch after the departure date: allowed once staff confirm the trip", async ({ page }) => {
+  const o = await paidOrder(page, "Late Traveller");
+  await approve(page, o.id);
+  await prisma.order.update({ where: { id: o.id }, data: { travelDate: new Date(Date.now() - 3 * 86400000) } });
+  await gotoAdmin(page);
+  const row = page.locator(`tr[data-order-ref="${o.ref}"]`);
+  await expect(row.getByText("Departure date passed")).toBeVisible();
+  await row.getByRole("button", { name: "Mark Dispatched" }).click();
+  const dlg = page.getByRole("dialog");
+  await dlg.getByLabel("Courier name").fill("BlueDart");
+  await dlg.getByLabel("AWB / tracking number").fill("AWB123");
+  await expect(dlg.getByRole("button", { name: "Mark dispatched" })).toBeDisabled();
+  await dlg.getByRole("checkbox").check();
+  await dlg.getByRole("button", { name: "Mark dispatched" }).click();
+  await expect(row.getByText("Dispatched", { exact: true })).toBeVisible();
+  await prisma.auditLog.findFirstOrThrow({ where: { entityId: o.id, action: "order.trip_confirmed" } });
+});
+
 test("name mismatch: both names are shown and staff confirm the payer once", async ({ page }) => {
   const o = await paidOrder(page, "Asha Verma", "Ravi Kumar");
   await approve(page, o.id);

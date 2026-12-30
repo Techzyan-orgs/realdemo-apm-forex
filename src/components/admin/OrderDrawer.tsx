@@ -4,7 +4,7 @@ import { AlertTriangle, ExternalLink, Phone, RotateCw } from "lucide-react";
 import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { formatMoney, KycPill, MoneyBadges, PaymentPill } from "@/components/admin/pills";
+import { DepartureBadge, formatMoney, KycPill, MoneyBadges, PaymentPill } from "@/components/admin/pills";
 import { Button } from "@/components/ui/Button";
 import type { OrderDrawerDTO } from "@/lib/adminOrderDetail";
 import {
@@ -132,7 +132,14 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
               ...(buy
                 ? ([
                     ["Destination", o.destinationName],
-                    ["Travel date", o.travelDate && formatDate(o.travelDate)],
+                    [
+                      "Travel date",
+                      o.travelDate && (
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          {formatDate(o.travelDate)} <DepartureBadge passed={actions.departurePassed} />
+                        </span>
+                      ),
+                    ],
                     ["Return date", o.returnDate && formatDate(o.returnDate)],
                     ["Ticket / PNR", o.ticketNumber],
                   ] as Row[])

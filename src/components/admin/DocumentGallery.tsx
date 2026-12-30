@@ -46,8 +46,9 @@ export function DocumentGallery({ orderId, docs: given, compact = false }: { ord
                 <Maximize2 className="h-4 w-4" />
               </span>
             </button>
-            <div className={cn("flex items-start gap-2 border-t border-line", compact ? "p-2" : "p-3")}>
-              <div className="min-w-0 flex-1">
+            <div className={cn("flex items-start gap-2 border-t border-line", compact ? "p-2" : "flex-wrap p-3")}>
+              {/* on a phone the button moves below the name */}
+              <div className={cn("flex-1", compact ? "min-w-0" : "min-w-28")}>
                 <p className={cn("font-medium leading-snug", compact ? "line-clamp-2 text-xs" : "text-sm")} title={compact ? d.label : undefined}>{d.label}</p>
                 <p className="truncate text-xs text-ink-muted" title={d.filename}>{d.filename} · {kb(d.sizeBytes)}</p>
                 {!compact && <p className="truncate font-mono text-[10px] text-ink-muted" title={`SHA-256 ${d.sha256}`}>sha256 {d.sha256.slice(0, 16)}…</p>}

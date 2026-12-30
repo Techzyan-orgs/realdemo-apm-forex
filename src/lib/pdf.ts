@@ -67,7 +67,16 @@ class Writer {
     const words = clean(text).split(/\s+/);
     const lines: string[] = [];
     let cur = "";
-    for (const w of words) {
+    // a word wider than the column (SHA-256, long file name) goes on over as many lines as it needs
+    const fitted = words.flatMap((w) => {
+      const parts = [""];
+      for (const ch of w) {
+        if (parts.at(-1) && font.widthOfTextAtSize(parts.at(-1) + ch, size) > width) parts.push("");
+        parts[parts.length - 1] += ch;
+      }
+      return parts;
+    });
+    for (const w of fitted) {
       const next = cur ? `${cur} ${w}` : w;
       if (font.widthOfTextAtSize(next, size) > width && cur) {
         lines.push(cur);

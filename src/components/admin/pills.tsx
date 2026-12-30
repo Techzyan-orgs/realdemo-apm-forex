@@ -57,6 +57,9 @@ export function MoneyBadges({ money: m }: { money: PaymentFacts & { documentsAtD
   );
 }
 
+/** `passed`: OrderActions.departurePassed */
+export const DepartureBadge = ({ passed }: { passed: string | null }) => passed && <Badge tone="danger">Departure date passed</Badge>;
+
 export function FlagBadges({ flags }: { flags: string[] }) {
   const shown = flags.filter((f) => f !== "HIGH_VALUE");
   if (!shown.length) return <span className="text-ink-muted">-</span>;

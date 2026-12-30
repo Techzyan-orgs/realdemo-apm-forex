@@ -20,7 +20,17 @@ vi.mock("@/lib/db", () => {
     auditLog: { create: async ({ data }: { data: Rec }) => void h.audits.push(data) },
     store: { findMany: async () => [] },
   };
-  return { prisma: { ...tx, $transaction: (f: (t: typeof tx) => unknown) => f(tx) }, num: (v: unknown) => Number(v ?? 0) };
+  /** a refusal inside a transaction undoes everything, as in the real database */
+  const $transaction = async (f: (t: typeof tx) => unknown) => {
+    const before = structuredClone({ ...h });
+    try {
+      return await f(tx);
+    } catch (e) {
+      Object.assign(h, before);
+      throw e;
+    }
+  };
+  return { prisma: { ...tx, $transaction }, num: (v: unknown) => Number(v ?? 0) };
 });
 vi.mock("@/lib/storage", async (original) => ({
   ...(await original<typeof import("@/lib/storage")>()),
@@ -37,7 +47,7 @@ import { GET as staffForm, POST as staffKyc } from "@/app/api/admin/orders/[id]/
 import { DEFAULT_SETTINGS } from "@/config/compliance";
 import { numberedLabels } from "@/components/admin/DocumentGallery";
 import { doorDocuments } from "@/components/admin/doorDocuments";
-import { doorCheckStep, orderActions, type ActionRow } from "@/lib/adminOrderActions";
+import { doorCheckStep, orderActions, passedDeparture, type ActionRow } from "@/lib/adminOrderActions";
 
 const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const utc = (key: string) => new Date(`${key}T00:00:00.000Z`);
@@ -91,6 +101,54 @@ describe("dispatch without KYC", () => {
     h.kyc!.addressLine1 = null;
     expect(await read(await dispatch(req(courier), ctx()))).toMatchObject({ status: 409, body: { error: { code: "ADDRESS_MISSING" } } });
     expect(h.order!.status).toBe("PLACED");
+  });
+});
+
+describe("dispatch after the departure date", () => {
+  const late = day(-3);
+  const send = (extra: Rec = {}) => dispatch(req({ ...courier, ...extra }), ctx());
+  const trip = (list: Rec[]) => list.filter((e) => e.type === "order.trip_confirmed" || e.action === "order.trip_confirmed");
+
+  it("counts the day in India: late only once the departure day is over there", () => {
+    const departure = utc("2026-12-30");
+    expect(passedDeparture(departure, new Date("2026-12-30T18:29:00Z"))).toBeNull(); // 23:59 IST on the day
+    expect(passedDeparture(departure, new Date("2026-12-30T18:31:00Z"))).toBe("2026-12-30"); // 00:01 IST the next day
+    expect(passedDeparture(null)).toBeNull();
+  });
+
+  it("is flagged on open Buy orders only, and stays allowed", () => {
+    expect(actions().departurePassed).toBeNull();
+    h.order!.travelDate = utc(late);
+    expect(actions()).toMatchObject({ departurePassed: late, release: { action: "DISPATCH", ready: true } });
+    h.order!.status = "CANCELLED";
+    expect(actions().departurePassed).toBeNull();
+  });
+
+  it("is refused until staff confirm the trip for that date", async () => {
+    h.order!.travelDate = utc(late);
+    for (const bad of [{}, { confirmed_departure: day(-4) }])
+      expect(await read(await send(bad))).toMatchObject({ status: 409, body: { error: { code: "TRIP_NOT_CONFIRMED", message: expect.stringContaining("has passed") } } });
+    expect(h.order).toMatchObject({ status: "PLACED", dispatchedAt: null });
+    expect([h.events, h.audits]).toEqual([[], []]); // nothing half saved
+  });
+
+  it("is recorded in the timeline and the audit log once confirmed", async () => {
+    h.order!.travelDate = utc(late);
+    expect((await send({ confirmed_departure: late })).status).toBe(200);
+    expect(h.order!.status).toBe("DISPATCHED");
+    expect(trip(h.events)).toEqual([expect.objectContaining({ actor: "ADMIN", message: expect.stringMatching(/^Dispatched after the departure date \(.+\): staff confirmed the trip/) })]);
+    expect(trip(h.audits)).toEqual([expect.objectContaining({ entityId: "o1", actor: "Admin (auth disabled)", after: { departurePassed: true, tripConfirmed: true } })]);
+  });
+
+  it("asks nothing and records nothing before the departure date", async () => {
+    expect((await send({ confirmed_departure: day(20) })).status).toBe(200);
+    expect([trip(h.events), trip(h.audits)]).toEqual([[], []]);
+  });
+
+  it("still names what really blocks the order first", async () => {
+    Object.assign(h.order!, { travelDate: utc(late) });
+    h.kyc!.addressLine1 = null;
+    expect((await read(await send())).body.error.code).toBe("ADDRESS_MISSING");
   });
 });
 

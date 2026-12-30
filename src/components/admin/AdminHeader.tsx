@@ -14,15 +14,15 @@ const TABS: { key: Tab; label: string; href: string; newTab: boolean }[] = [
 export function AdminHeader({ active, title, right, children }: { active?: Tab; title: string; right?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="border-b border-line bg-surface">
-      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-2 px-6 pt-4">
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-2 px-3 pt-4 sm:px-6">
         <div className="mr-auto flex items-baseline gap-3">
-          <span className="font-display text-lg font-bold text-accent">APB Forex</span>
+          <span className="font-display text-lg font-bold whitespace-nowrap text-accent">APB Forex</span>
           <h1 className="font-display text-lg font-semibold text-ink">{title}</h1>
         </div>
         {right}
       </div>
       {children}
-      <nav aria-label="Admin sections" className="mx-auto flex max-w-[1600px] gap-1 px-6">
+      <nav aria-label="Admin sections" className="mx-auto flex max-w-[1600px] overflow-x-auto px-3 sm:gap-1 sm:px-6">
         {TABS.map((t) => (
           <Link
             key={t.key}
@@ -30,12 +30,18 @@ export function AdminHeader({ active, title, right, children }: { active?: Tab; 
             {...(t.newTab && active !== t.key ? { target: "_blank", rel: "noopener" } : {})}
             aria-current={active === t.key ? "page" : undefined}
             className={cn(
-              "inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
+              "inline-flex items-center shrink-0 gap-1 border-b-2 px-1.5 py-2.5 text-xs whitespace-nowrap sm:gap-1.5 sm:px-3 sm:text-sm font-medium transition-colors",
               active === t.key ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink",
             )}
           >
             {t.label}
-            {t.newTab && active !== t.key && <ExternalLink className="h-3 w-3" aria-label="(opens in a new tab)" />}
+            {t.newTab && active !== t.key && (
+              <>
+                {/* no room for the icon on a phone */}
+                <ExternalLink className="hidden h-3 w-3 sm:block" aria-hidden="true" />
+                <span className="sr-only">(opens in a new tab)</span>
+              </>
+            )}
           </Link>
         ))}
       </nav>

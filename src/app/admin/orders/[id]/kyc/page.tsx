@@ -8,7 +8,7 @@ import { doorDocuments } from "@/components/admin/doorDocuments";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { KycActions } from "@/components/admin/KycActions";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { FlagBadges, KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
+import { DepartureBadge, FlagBadges, KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { Badge } from "@/components/ui/Badge";
 import { getOrderDetail } from "@/lib/adminOrderDetail";
 import { staffCanEnterKyc } from "@/lib/staffKyc";
@@ -76,6 +76,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               <KycPill status={kycStatus} />
               {o.side === "BUY" && <PaymentPill status={o.payment.status} mode={o.payment.mode} />}
               <MoneyBadges money={o.money} />
+              <DepartureBadge passed={o.actions.departurePassed} />
               {o.isHighValue && <Badge tone="warn">High value</Badge>}
               {o.flags.some((f) => f !== "HIGH_VALUE") && <FlagBadges flags={o.flags} />}
             </div>

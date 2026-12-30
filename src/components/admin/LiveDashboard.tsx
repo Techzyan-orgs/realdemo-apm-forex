@@ -7,7 +7,7 @@ import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DispatchDialog, HandOverDialog } from "@/components/admin/OrderActionDialogs";
 import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
 import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
+import { DepartureBadge, KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { SettingsStrip } from "@/components/admin/SettingsStrip";
 import { SoundToggle } from "@/components/admin/SoundToggle";
 import { POLL_INTERVAL_MS, useAdminPolling, type PollStatus } from "@/components/admin/useAdminPolling";
@@ -185,6 +185,7 @@ export function LiveDashboard({
                               <span className="num">{formatTime(o.createdAt)}</span>
                               <StatusPill status={o.status} />
                               {high && <Badge tone="warn">High value</Badge>}
+                              <DepartureBadge passed={o.actions.departurePassed} />
                             </div>
                           </div>
                         </div>

@@ -6,7 +6,8 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, NativeSelect } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
-import { cn, formatInr } from "@/lib/format";
+import { cn, formatDate, formatInr } from "@/lib/format";
+import type { AdminLiveOrder } from "@/lib/adminOrders";
 import type { LiveOrderDTO } from "@/lib/orderDto";
 import { COMPLIANCE } from "@/config/compliance";
 
@@ -24,16 +25,18 @@ export async function postJson(url: string, body: unknown, method = "POST"): Pro
   }
 }
 
-export function DispatchDialog({ order, onClose, onDone }: { order: LiveOrderDTO; onClose: () => void; onDone: () => void }) {
+export function DispatchDialog({ order, onClose, onDone }: { order: AdminLiveOrder; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [courier, setCourier] = useState("");
   const [awb, setAwb] = useState("");
+  const { departurePassed } = order.actions;
+  const [tripConfirmed, setTripConfirmed] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/dispatch`, { courier_name: courier, awb });
+    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/dispatch`, { courier_name: courier, awb, ...(departurePassed && tripConfirmed ? { confirmed_departure: departurePassed } : {}) });
     setBusy(false);
     if (!ok) {
       setErrors(json.error?.fields ?? {});
@@ -46,6 +49,18 @@ export function DispatchDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Mark dispatched - ${order.ref}`} description="Courier details are shown to the customer in Track Order." size="sm" mobileSheet={false}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
+        {departurePassed && (
+          <div role="alert" className="rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
+            <p className="flex items-start gap-2 text-danger">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>The departure date, <strong>{formatDate(departurePassed)}</strong>, has passed.</span>
+            </p>
+            <label className="mt-2 flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5" checked={tripConfirmed} onChange={(e) => setTripConfirmed(e.target.checked)} />
+              I confirmed with the customer that the trip is still going ahead
+            </label>
+          </div>
+        )}
         {order.deliveryAddress && (
           <div className="rounded-xl border border-line bg-bg p-3 text-sm">
             <p className="flex items-center gap-1 text-xs text-ink-muted"><MapPin className="h-3.5 w-3.5" aria-hidden="true" /> Deliver to</p>
@@ -66,14 +81,14 @@ export function DispatchDialog({ order, onClose, onDone }: { order: LiveOrderDTO
           </div>
         )}
         <Field label="Courier name" required error={errors.courier_name}>
-          {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} value={courier} onChange={(e) => setCourier(e.target.value)} autoFocus required />}
+          {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} value={courier} onChange={(e) => setCourier(e.target.value)} autoFocus={!departurePassed} required />}
         </Field>
         <Field label="AWB / tracking number" required error={errors.awb}>
           {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} value={awb} onChange={(e) => setAwb(e.target.value)} required />}
         </Field>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={busy || courier.trim().length < 2 || awb.trim().length < 3}>{busy ? "Saving…" : "Mark dispatched"}</Button>
+          <Button type="submit" disabled={busy || (!!departurePassed && !tripConfirmed) || courier.trim().length < 2 || awb.trim().length < 3}>{busy ? "Saving…" : "Mark dispatched"}</Button>
         </div>
       </form>
     </Modal>

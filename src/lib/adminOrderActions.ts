@@ -4,6 +4,7 @@
  * in the state machine; client components import just the types).
  */
 import type { Prisma } from "@prisma/client";
+import { istDateKey } from "@/lib/compliance";
 import type { StoredAddress } from "@/lib/deliveryAddress";
 import { lockOrder, toMachineOrder, transition, TransitionError, type Action } from "@/lib/orderMachine";
 import { paymentFacts, type PaymentRow } from "@/lib/paymentFacts";
@@ -18,6 +19,8 @@ export type DoorCheckStep = "RECORD" | "DETAILS" | "APPROVE";
 export type OrderActions = {
   /** next step towards releasing the forex; null once the order is closed. note: "Ready to dispatch" / "Dispatch after KYC approval" */
   release: { action: "DISPATCH" | "HAND_OVER"; ready: boolean; note: string } | null;
+  /** the departure date (YYYY-MM-DD) of an open Buy order, once it has passed: dispatch then needs the trip confirmed */
+  departurePassed: string | null;
   /** null unless the order was dispatched before its KYC was approved */
   doorCheck: DoorCheckStep | null;
   /** PAY-2: paid under another name, not confirmed yet */
@@ -60,6 +63,12 @@ export function doorCheckStep(o: { fulfilment: string; status: string; kyc: { st
   return kycStatus === "SUBMITTED" ? "APPROVE" : null;
 }
 
+/** Departure dates are stored as UTC midnight of the calendar day; "today" is the day in India. The day itself is not late. */
+export function passedDeparture(travelDate: Date | null | undefined, now = new Date()): string | null {
+  const day = travelDate?.toISOString().slice(0, 10);
+  return day && day < istDateKey(now) ? day : null;
+}
+
 export function orderActions(o: ActionRow): OrderActions {
   const m = toMachineOrder(o);
   const f = paymentFacts(o);
@@ -92,6 +101,7 @@ export function orderActions(o: ActionRow): OrderActions {
 
   return {
     release,
+    departurePassed: !closed && m.side === "BUY" ? passedDeparture(o.travelDate) : null,
     doorCheck,
     confirmPayer: !closed && f.payerCheck === "MISMATCH" ? names : null,
     withdrawPayer: !closed && f.payerCheck === "MISMATCH_CONFIRMED" ? names : null,

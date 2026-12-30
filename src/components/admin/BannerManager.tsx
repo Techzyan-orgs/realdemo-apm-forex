@@ -224,7 +224,7 @@ function BannerRow({
       data-banner-id={b.id}
       data-alt={b.alt}
       className={cn(
-        "flex items-center gap-4 rounded-xl border border-line bg-surface p-3",
+        "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface p-3 md:flex-nowrap",
         isDragging && "z-10 shadow-lg ring-2 ring-accent/30",
         !b.active && "opacity-60",
       )}
@@ -245,9 +245,9 @@ function BannerRow({
       <img
         src={b.imagePath}
         alt=""
-        className="aspect-video w-48 shrink-0 rounded-lg bg-bg object-cover"
+        className="aspect-video w-40 shrink-0 md:w-48 rounded-lg bg-bg object-cover"
       />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 basis-full md:flex-1">
         {b.headline ? (
           <p className="truncate font-display text-sm font-semibold" data-testid="banner-headline">
             {b.headline}
