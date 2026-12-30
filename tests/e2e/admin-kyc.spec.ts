@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createDevOrder, pdfText } from "./admin-helpers";
+import { day, fillBuyKyc, upload } from "./checkout-helpers";
 
 test.describe("Admin KYC review", () => {
   test("approve on the KYC page moves an unpaid order to payment pending", async ({ page, request }) => {
@@ -14,6 +15,22 @@ test.describe("Admin KYC review", () => {
     const detail = await (await request.get(`/api/admin/orders/${o.id}`)).json();
     expect(detail.order.status).toBe("PAYMENT_PENDING");
     expect(detail.order.kyc.status).toBe("APPROVED");
+  });
+
+  test("KYC entered at the counter can be approved without reloading the page", async ({ page, request }) => {
+    const o = await createDevOrder(request, { fulfilment: "STORE_PICKUP", kyc: "NOT_SUBMITTED", amount: 400 });
+    await page.goto(`/admin/orders/${o.id}/kyc`);
+    await expect(page.getByTestId("staff-kyc-entry")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve KYC" })).toBeDisabled();
+    await page.locator('[name="pickup_date"]').fill(day(2));
+    await fillBuyKyc(page, "Counter Person");
+    await upload(page, ["PASSPORT_FRONT", "PASSPORT_BACK", "AIR_TICKET"]);
+    await page.getByRole("button", { name: "Save KYC (recorded at counter)" }).click();
+    await expect(page.getByTestId("customer-name")).toHaveText("Counter Person");
+    await expect(page.getByTestId("staff-kyc-entry")).toHaveCount(0);
+    await page.getByRole("button", { name: "Approve KYC" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirm approval" }).click();
+    await expect(page.getByText("Payment pending").first()).toBeVisible();
   });
 
   test("reject requires a reason", async ({ page, request }) => {

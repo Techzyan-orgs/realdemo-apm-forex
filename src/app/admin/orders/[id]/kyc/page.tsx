@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AlertTriangle, CheckCircle2, CircleHelp, Download, FileArchive, Info, XCircle } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { CounterKycEntry } from "@/components/admin/CounterKycEntry";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { KycActions } from "@/components/admin/KycActions";
 import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
 import { FlagBadges, KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
-import { StaffKycEntry } from "@/components/checkout/StaffKycEntry";
 import { Badge } from "@/components/ui/Badge";
 import { getOrderDetail } from "@/lib/adminOrderDetail";
 import { cn, formatDateTime, formatInr, formatNumber, formatRate, formatUsd } from "@/lib/format";
@@ -155,7 +155,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
 
           {staffEntry && (
             <Card title="Record KYC at the counter (staff entry)">
-              <StaffKycEntry orderId={o.id} />
+              <CounterKycEntry orderId={o.id} orderRef={o.ref} />
             </Card>
           )}
 
