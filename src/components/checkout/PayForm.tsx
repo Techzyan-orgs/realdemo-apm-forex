@@ -7,19 +7,21 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { COMPLIANCE } from "@/config/compliance";
 import { istDateKey, type Fulfilment } from "@/lib/compliance";
+import { ADDRESS_KEYS, addressErrors, type AddressErrors, type AddressInput } from "@/lib/deliveryAddress";
 import { documentsHowTo } from "@/lib/documentsCopy";
 import { cn, formatInr } from "@/lib/format";
 import { parseKycDraft, readKycDraftRaw } from "@/lib/kycDraft";
 import { isFullName, isKycName, isValidPan, normalizePan, type PanStep } from "@/lib/payIdentity";
 import { travelErrors, type TravelErrors, type TravelInput } from "@/lib/travelDetails";
+import { AddressFields } from "./AddressFields";
 
-type Err = { message: string; field?: "pan" | "payer" | "confirm" | "travel"; travel?: TravelErrors };
+type Err = { message: string; field?: "pan" | "payer" | "confirm" | "travel" | "address"; travel?: TravelErrors; address?: AddressErrors };
 const noop = () => () => {};
 
 /**
- * Last step before payment: travel details (only if the order has none) -> PAN (only if none is on
- * file) -> full name -> "Proceed to pay". Can come before KYC. PAY-2: a name that differs from the KYC
- * is accepted here, and staff check it before the order is handed over.
+ * Last step before payment: travel details and, for Courier, the delivery address (only if the order
+ * has none) -> PAN (only if none is on file) -> full name -> "Proceed to pay". Can come before KYC.
+ * PAY-2: a name that differs from the KYC is accepted here, and staff check it before hand-over.
  */
 export function PayForm({
   orderRef,
@@ -31,6 +33,7 @@ export function PayForm({
   kycHref,
   fulfilment,
   travel,
+  askAddress,
 }: {
   orderRef: string;
   token: string;
@@ -44,6 +47,8 @@ export function PayForm({
   fulfilment: Fulfilment;
   /** set when the travel details must be given first; destination is only shown */
   travel: { destination: string; pickupDate: string | null } | null;
+  /** courier order without a delivery address */
+  askAddress: boolean;
 }) {
   const router = useRouter();
   const [pan, setPan] = useState("");
@@ -55,7 +60,7 @@ export function PayForm({
   const [err, setErr] = useState<Err | null>(null);
 
   // typed at checkout before "Skip", if this is the same tab
-  const draftRaw = useSyncExternalStore(noop, () => (travel ? readKycDraftRaw(orderRef) : null), () => null);
+  const draftRaw = useSyncExternalStore(noop, () => (travel || askAddress ? readKycDraftRaw(orderRef) : null), () => null);
   const draft = parseKycDraft(draftRaw);
   const [trip, setTrip] = useState<TravelInput>({});
   const [tripTouched, setTripTouched] = useState<Partial<Record<keyof TravelInput, boolean>>>({});
@@ -68,6 +73,10 @@ export function PayForm({
   const travelReady = Object.keys(tripErrors).length === 0;
   const tripErr = (k: keyof TravelInput) => err?.travel?.[k] ?? (tripTouched[k] || trip[k] !== undefined || tripNow[k] ? tripErrors[k] : undefined);
 
+  const [addressEdit, setAddressEdit] = useState<AddressInput | null>(null);
+  const address: AddressInput = addressEdit ?? Object.fromEntries(ADDRESS_KEYS.map((k) => [k, draft?.[k] ?? ""]));
+  const addressReady = !askAddress || Object.keys(addressErrors(address)).length === 0;
+
   const panReady = panStep.kind !== "ASK" || isValidPan(pan);
   const nameReady = isFullName(payer);
   const nameDiffers = nameReady && !!kycName && !isKycName(payer, kycName);
@@ -78,7 +87,7 @@ export function PayForm({
 
   const pay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!travelReady || !panReady || !nameReady) return;
+    if (!travelReady || !addressReady || !panReady || !nameReady) return;
     if (!confirmed) return setErr({ message: "Confirm that the payment is from your own account.", field: "confirm" });
     setBusy(true);
     setErr(null);
@@ -86,13 +95,14 @@ export function PayForm({
       const res = await fetch(`/api/orders/${orderRef}/pay`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, payer_name: payer, amount_inr: amountInr, payer_confirmed: true, ...(panStep.kind === "ASK" ? { pan } : {}), ...(travel ? tripNow : {}) }),
+        body: JSON.stringify({ token, payer_name: payer, amount_inr: amountInr, payer_confirmed: true, ...(panStep.kind === "ASK" ? { pan } : {}), ...(travel ? tripNow : {}), ...(askAddress ? address : {}) }),
       });
       const j = await res.json().catch(() => null);
       if (!res.ok) {
         const f = j?.error?.fields;
         setErr(
           f?.travel_date || f?.return_date || f?.ticket_number ? { message: j.error.message, field: "travel", travel: f }
+          : ADDRESS_KEYS.some((k) => f?.[k]) ? { message: j.error.message, field: "address", address: f }
           : f?.pan ? { message: f.pan, field: "pan" }
           : f?.payer_name ? { message: f.payer_name, field: "payer" }
           : { message: j?.error?.message ?? "Payment could not be started." },
@@ -169,6 +179,16 @@ export function PayForm({
             {tripField("ticket_number", "Ticket PNR / number", { text: true, className: "sm:col-span-2" })}
           </div>
         </fieldset>
+      )}
+      {askAddress && (
+        <AddressFields
+          value={address}
+          onChange={(v) => {
+            setAddressEdit(v);
+            setErr(null);
+          }}
+          serverErrors={err?.address}
+        />
       )}
       <div>
         <label className="flex items-start gap-3 text-sm">
@@ -261,7 +281,7 @@ export function PayForm({
           {err.message}
         </p>
       )}
-      <Button type="submit" size="lg" className="w-full" disabled={busy || !travelReady || !panReady || !nameReady} data-testid="pay-submit">
+      <Button type="submit" size="lg" className="w-full" disabled={busy || !travelReady || !addressReady || !panReady || !nameReady} data-testid="pay-submit">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
         Proceed to pay
       </Button>

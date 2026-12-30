@@ -3,7 +3,7 @@ import { canPayOnline, canSubmitKyc, documentsAtDoor, toMachineOrder, transition
 
 const base: MachineOrder = {
   side: "BUY", status: "KYC_SUBMITTED", fulfilment: "COURIER", paymentStatus: "NOT_DUE", kycStatus: "SUBMITTED",
-  originalsSighted: false, dispatched: false, travelMissing: false, payerMismatch: false, balanceInr: 0, refundDueInr: 0, refundSent: false,
+  originalsSighted: false, dispatched: false, travelMissing: false, addressMissing: false, payerMismatch: false, balanceInr: 0, refundDueInr: 0, refundSent: false,
 };
 const handOver = { type: "HAND_OVER" as const, originalsSighted: true, inPerson: true, cashAtStoreAllowed: true };
 const dispatch = { type: "DISPATCH" as const, courierName: "BlueDart", awb: "AWB123" };
@@ -78,6 +78,10 @@ describe("courier documents checked at the door", () => {
   it("dispatch still needs everything else", () => {
     expect(code({ ...atDoor, travelMissing: true }, dispatch)).toBe("TRAVEL_DETAILS_MISSING");
     expect(code({ ...base, ...STATES.approvedPaid, travelMissing: true }, dispatch)).toBe("TRAVEL_DETAILS_MISSING");
+    for (const s of ["placedPaid", "approvedPaid"] as const) {
+      const r = transition({ ...base, ...STATES[s], addressMissing: true }, dispatch);
+      expect(r).toMatchObject({ ok: false, code: "ADDRESS_MISSING", message: expect.stringContaining("no delivery address") });
+    }
     expect(code({ ...atDoor, balanceInr: 1 }, dispatch)).toBe("BALANCE_DUE");
     expect(code({ ...atDoor, payerMismatch: true }, dispatch)).toBe("PAYER_MISMATCH");
     expect(code({ ...atDoor, paymentStatus: "PENDING" }, dispatch)).toBe("NOT_PAID");
@@ -121,6 +125,13 @@ describe("courier documents checked at the door", () => {
     expect(toMachineOrder({ ...row, travelDate: new Date() }).travelMissing).toBe(false);
     expect(toMachineOrder(row).travelMissing).toBe(false);
     expect(toMachineOrder({ ...row, side: "SELL", travelDate: null }).travelMissing).toBe(false);
+
+    // the address likewise, and only for Courier
+    const kyc = { status: "NOT_SUBMITTED", fullName: null, originalsSighted: false };
+    const full = { addressLine1: "12 Road", addressLine2: null, city: "Kolkata", state: "WB", pincode: "700028" };
+    const missing = (a: object, o: object = {}) => toMachineOrder({ ...row, ...o, kyc: { ...kyc, ...a } }).addressMissing;
+    expect([missing(full), missing({}), missing({ ...full, addressLine1: null }), missing({ ...full, pincode: " " })]).toEqual([false, false, true, true]);
+    expect(missing({ ...full, addressLine1: null }, { fulfilment: "STORE_PICKUP" })).toBe(false);
   });
 });
 

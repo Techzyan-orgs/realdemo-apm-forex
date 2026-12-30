@@ -88,7 +88,7 @@ describe("what the customer sees", () => {
   const order = (o: Partial<PaymentRow> & Record<string, unknown>) =>
     toPublicStatus({
       ref: "APB-261230-0001", fulfilment: "COURIER", createdAt: at, paidAt: at, kycSubmittedAt: at, kycApprovedAt: at, dispatchedAt: null, handedOverAt: null, cancelledAt: null,
-      lines: [], courierName: null, courierAwb: null, ...row(o), kyc: { rejectionReason: null, originalsSighted: false, ...(o.kyc ?? row().kyc) },
+      lines: [], courierName: null, courierAwb: null, ...row(o), kyc: { rejectionReason: null, originalsSighted: false, addressLine1: "12 Road", addressLine2: null, city: "Kolkata", state: "WB", pincode: "700028", ...(o.kyc ?? row().kyc) },
     } as unknown as OrderWithLive);
   const step = (s: ReturnType<typeof order>, key: string) => s.timeline.find((t) => t.key === key)?.state;
 

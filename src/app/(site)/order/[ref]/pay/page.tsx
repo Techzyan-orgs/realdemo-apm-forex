@@ -4,6 +4,7 @@ import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
 import { PayForm } from "@/components/checkout/PayForm";
 import { countryName } from "@/data/countries";
 import { num, prisma } from "@/lib/db";
+import { needsAddress } from "@/lib/deliveryAddress";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
 import { panStep } from "@/lib/payIdentity";
@@ -46,6 +47,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
               kycHref={s.needsKyc ? `/order/${order.ref}/kyc?t=${encodeURIComponent(token)}` : null}
               fulfilment={s.fulfilment}
               travel={travel.kind === "ASK" ? { destination: countryName(order.destinationCountry), pickupDate: day(order.pickupDate) } : null}
+              askAddress={needsAddress(order)}
               panStep={panStep({ residentialStatus: kyc?.residentialStatus, panOnFile: kyc?.pan || order.pan })}
             />
           </div>

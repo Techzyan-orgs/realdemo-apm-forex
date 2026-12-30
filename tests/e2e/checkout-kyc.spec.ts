@@ -70,6 +70,7 @@ test("Store pickup: Optional notice, fulfilment switch toggles notices/markers, 
 
   // departure before the booked pickup is refused
   await page.goto((await page.getByTestId("pay-now").getAttribute("href"))!);
+  await expect(page.getByTestId("delivery-address")).toHaveCount(0); // Courier only
   await page.getByTestId("pay-travel-date").fill(day(1));
   await expect(page.getByTestId("pay-travel")).toContainText("Your pickup is booked for");
 });
@@ -92,6 +93,11 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
   await expect(page.getByTestId("pay-travel")).toContainText("United States");
   await expect(page.getByTestId("pay-travel-date")).toHaveValue(day(12));
   await page.getByTestId("pay-return-date").fill(day(20));
+  await expect(page.getByTestId("delivery-address")).toContainText("We need this address to deliver your forex");
+  await page.getByTestId("address-address-line1").fill("5 Lake View");
+  await page.getByTestId("address-city").fill("Kolkata");
+  await page.getByTestId("address-state").fill("West Bengal");
+  await page.getByTestId("address-pincode").fill("700064");
   await expect(page.getByTestId("pay-no-pan")).toContainText("Complete your KYC first");
   await page.getByTestId("pay-pan").fill("ABCDE1234F");
   await page.getByTestId("pay-name").fill("Asha Verma");
@@ -101,11 +107,13 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
   await expect(page.getByTestId("timeline")).toContainText("Payment received");
   await expect(page.getByTestId("next-step")).toContainText("Payment received. Upload your documents");
   await expect(page.getByTestId("pay-now")).toHaveCount(0);
+  await expect(page.getByTestId("deliver-to")).toHaveText("5 Lake View, Kolkata, West Bengal 700064");
 
   await page.goto((await page.getByTestId("reupload-kyc").getAttribute("href"))!);
   await expect(page.getByTestId("kyc-restored")).toBeVisible();
   await expect(page.locator('[name="full_name"]')).toHaveValue("Asha Verma");
   await expect(page.locator('[name="return_date"]')).toHaveValue(day(20)); // given at payment
+  await expect(page.locator('[name="address_line1"]')).toHaveValue("5 Lake View");
   await expect(page.getByTestId("kyc-pan-on-file")).toHaveValue("ABXXXXXX4F");
 });
 

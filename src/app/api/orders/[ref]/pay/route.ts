@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { apiError, clientIp, json, validationError } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { saveAddress } from "@/lib/addressSave";
+import { addressErrors, needsAddress } from "@/lib/deliveryAddress";
 import { prisma } from "@/lib/db";
 import { IntakeError } from "@/lib/kycIntake";
 import { applyTransition, canPayOnline, lockOrder } from "@/lib/orderMachine";
@@ -44,9 +46,10 @@ async function saveTravel(tx: Prisma.TransactionClient, orderId: string, t: { tr
 }
 
 /**
- * POST /api/orders/[ref]/pay {token, payer_name, payer_confirmed, pan?, travel_date?, return_date?, ticket_number?} - starts payment.
+ * POST /api/orders/[ref]/pay {token, payer_name, payer_confirmed, pan?, travel_date?, return_date?, ticket_number?, address_line1?, ...} - starts payment.
  * Works before or after KYC (not while a rejected KYC waits for re-submission). An order placed with
- * "Skip" gives its travel details here first (lib/travelDetails.ts). PAN rules:
+ * "Skip" gives its travel details here first (lib/travelDetails.ts), and for Courier the delivery
+ * address (lib/deliveryAddress.ts). PAN rules:
  * lib/payIdentity.ts. A payer name that differs from the KYC is accepted and flagged for staff (PAY-2).
  */
 export async function POST(req: Request, { params }: { params: Promise<{ ref: string }> }) {
@@ -83,6 +86,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
   }
   const travel = step.kind === "ASK" ? { travel_date: travel_date!, return_date, ticket_number } : null;
 
+  const { address_line1, address_line2, city, state, pincode } = parsed.data;
+  const address = needsAddress(order) ? { address_line1, address_line2, city, state, pincode } : null;
+  if (address) {
+    const errors = addressErrors(address);
+    if (Object.keys(errors).length)
+      return apiError(400, "VALIDATION", "Enter the address where we should deliver your forex.", { fields: errors as Record<string, string> });
+  }
+
   const pan = resolvePan({ residentialStatus: order.kyc?.residentialStatus, panOnFile: order.kyc?.pan || order.pan, entered: parsed.data.pan });
   if (!pan.ok) return apiError(422, "COMPLIANCE", pan.message, { rule_id: "KYC-1", fields: { pan: pan.message } });
 
@@ -98,6 +109,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
     if (session.immediatelyPaid) {
       await prisma.$transaction(async (tx) => {
         if (travel) await saveTravel(tx, order.id, travel, order.travelDate, ip);
+        if (address) await saveAddress(tx, order.id, address, "at payment", ip);
         if (pan.newPan) await savePan(tx, order.id, pan.newPan, ip);
         await applyTransition(
           order.id,
@@ -117,6 +129,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
     }
     await prisma.$transaction(async (tx) => {
       if (travel) await saveTravel(tx, order.id, travel, order.travelDate, ip);
+      if (address) await saveAddress(tx, order.id, address, "at payment", ip);
       if (pan.newPan) await savePan(tx, order.id, pan.newPan, ip);
       await tx.order.update({ where: { id: order.id }, data: { payerName: parsed.data.payer_name, paymentReference: session.sessionId } });
     });

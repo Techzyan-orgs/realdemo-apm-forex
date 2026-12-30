@@ -1,6 +1,7 @@
 import { CheckCircle2, CreditCard, Upload, XCircle } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AddAddressForm } from "@/components/checkout/AddAddressForm";
 import { CopyRef } from "@/components/checkout/CopyRef";
 import { OrderDocumentsLater } from "@/components/checkout/DocumentsLater";
 import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
@@ -9,6 +10,7 @@ import { buttonClass } from "@/components/ui/Button";
 import { countryName } from "@/data/countries";
 import { purposeLabel } from "@/data/purposes";
 import { num } from "@/lib/db";
+import { formatAddress } from "@/lib/deliveryAddress";
 import { formatForex, formatInr } from "@/lib/format";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
@@ -24,6 +26,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const { order, token } = access;
   const s = toPublicStatus(order);
   const refund = paymentFacts(order); // the reference is shown here only, never in Track Order
+  const deliverTo = s.fulfilment === "COURIER" ? formatAddress(order.kyc) : null; // like the refund reference: not in Track Order
   const q = `?t=${encodeURIComponent(token)}`;
 
   return (
@@ -74,6 +77,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           </ul>
         )}
 
+        {s.needsAddress && <AddAddressForm orderRef={s.ref} token={token} />}
+
         {s.documentsOpen && (
           <OrderDocumentsLater
             orderRef={s.ref}
@@ -113,6 +118,14 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                 <dt className="text-ink-muted">Fulfilment</dt>
                 <dd>{s.fulfilment === "COURIER" ? "Courier" : "Store Pickup"}</dd>
               </div>
+              {deliverTo && (
+                <div className="flex justify-between gap-6">
+                  <dt className="shrink-0 text-ink-muted">Deliver to</dt>
+                  <dd className="min-w-0 text-right [overflow-wrap:anywhere]" data-testid="deliver-to">
+                    {deliverTo}
+                  </dd>
+                </div>
+              )}
               <div className="flex justify-between border-t border-line pt-2 text-base font-semibold">
                 <dt>{s.side === "BUY" ? (s.paid ? "Order total" : "Amount payable") : "Amount receivable"}</dt>
                 <dd className="num">{formatInr(s.totalInr, 0)}</dd>

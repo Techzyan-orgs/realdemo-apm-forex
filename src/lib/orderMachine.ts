@@ -4,6 +4,7 @@
  * writes an OrderEvent and an AuditLog row. (The admin dashboard picks changes up by polling.)
  */
 import type { Prisma } from "@prisma/client";
+import { hasAddress, type StoredAddress } from "@/lib/deliveryAddress";
 import { isKycName } from "@/lib/payIdentity";
 import { paymentFacts, type PaymentRow } from "@/lib/paymentFacts";
 import type { OrderStatus, KycStatus, PaymentMode } from "@/lib/schemas";
@@ -26,6 +27,8 @@ export type MachineOrder = {
   dispatched: boolean;
   /** BUY without a departure date: placed with "Skip" and not given at payment */
   travelMissing: boolean;
+  /** courier order without a delivery address: placed with "Skip" and not given at payment */
+  addressMissing: boolean;
   /** paid online under a name that differs from the KYC, not yet confirmed by staff (PAY-2) */
   payerMismatch: boolean;
   /** total minus amount paid, once paid: > 0 customer owes, < 0 paid too much */
@@ -35,8 +38,8 @@ export type MachineOrder = {
   refundSent: boolean;
 };
 
-/** travelDate undefined = not loaded, so not judged (applyTransition always loads the whole row) */
-export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedAt: Date | null; travelDate?: Date | null; kyc: { status: string; fullName: string | null; originalsSighted: boolean } | null }): MachineOrder {
+/** travelDate / address undefined = not loaded, so not judged (applyTransition always loads the whole row) */
+export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedAt: Date | null; travelDate?: Date | null; kyc: ({ status: string; fullName: string | null; originalsSighted: boolean } & StoredAddress) | null }): MachineOrder {
   const f = paymentFacts(o);
   return {
     side: o.side as MachineOrder["side"],
@@ -46,6 +49,7 @@ export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedA
     kycStatus: (o.kyc?.status ?? "NOT_SUBMITTED") as KycStatus,
     originalsSighted: o.kyc?.originalsSighted ?? false,
     dispatched: !!o.dispatchedAt,
+    addressMissing: o.side === "BUY" && o.fulfilment === "COURIER" && !!o.kyc && o.kyc.addressLine1 !== undefined && !hasAddress(o.kyc),
     travelMissing: o.side === "BUY" && o.travelDate === null,
     payerMismatch: f.payerCheck === "MISMATCH",
     balanceInr: f.balanceDueInr - f.excessPaidInr,
@@ -187,6 +191,7 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
       if (!atDoor && o.kycStatus !== "APPROVED") return fail("KYC_NOT_APPROVED", "Courier orders are dispatched only after KYC approval.", "KYC-1");
       if (!atDoor && o.status !== "PAID") return fail("ILLEGAL_TRANSITION", "Order is not awaiting dispatch.");
       if (o.travelMissing) return fail("TRAVEL_DETAILS_MISSING", "The departure date is missing. Get the travel details before dispatch.", "ELIG-3");
+      if (o.addressMissing) return fail("ADDRESS_MISSING", "There is no delivery address on this order. Ask the customer to add it on their order page (Track Order), then dispatch.");
       const blocked = moneyBlocker(o);
       if (blocked) return blocked;
       if (!a.courierName?.trim() || !a.awb?.trim()) return fail("COURIER_DETAILS_REQUIRED", "Courier name and AWB are required.");

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
 import { ResubmitKyc } from "@/components/checkout/ResubmitKyc";
 import { prisma, num } from "@/lib/db";
+import { hasAddress } from "@/lib/deliveryAddress";
 import { kycPrefill, maskedOnFile } from "@/lib/kycPrefill";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
@@ -71,6 +72,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
           restoreTyped={firstKyc}
           onFile={maskedOnFile(kyc)}
           panLocked={firstKyc}
+          addressLocked={s.status === "DISPATCHED" && order.fulfilment === "COURIER" && hasAddress(kyc)}
         />
       </div>
     </main>

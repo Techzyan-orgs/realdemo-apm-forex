@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRight, CreditCard, Loader2, Upload } from "lucide-react";
+import { ArrowRight, CreditCard, Loader2, MapPin, Upload } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Timeline } from "@/components/checkout/Timeline";
@@ -93,6 +93,11 @@ export function TrackOrderModal() {
               {res.order.canPay && (
                 <Link href={`/order/${res.order.ref}/pay${q}`} onClick={close} className={buttonClass("primary", "md")} data-testid="track-pay-now">
                   <CreditCard className="h-4 w-4" /> Pay now
+                </Link>
+              )}
+              {res.order.needsAddress && (
+                <Link href={`/order/${res.order.ref}${q}`} onClick={close} className={buttonClass("primary", "md")} data-testid="track-add-address">
+                  <MapPin className="h-4 w-4" /> Add delivery address
                 </Link>
               )}
               {res.order.needsKyc && (

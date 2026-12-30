@@ -9,6 +9,7 @@ import { prisma, num } from "@/lib/db";
 import { IntakeError, assertKycValid, kycRecordData, parseKycValues, readDocuments, storeDocuments } from "@/lib/kycIntake";
 import { staffCanEnterKyc } from "@/lib/staffKyc";
 import { applyTransition, lockOrder, toMachineOrder, transition } from "@/lib/orderMachine";
+import { ADDRESS_KEYS, addressColumns, addressFields, formatAddress, hasAddress, sameAddress, type StoredAddress } from "@/lib/deliveryAddress";
 import { maskPan, normalizePan } from "@/lib/payIdentity";
 import { formatDate } from "@/lib/format";
 import type { KycValues } from "@/lib/kycValidation";
@@ -53,6 +54,24 @@ export function keepStoredNumbers(v: KycValues, stored: { passportNumber: string
   // the field is hidden for other payout modes: something half-typed there must not replace the stored number
   const typed = v.payout_mode === "BANK_TRANSFER_PAYOUT" || !stored.payoutAccountNumber ? v.payout_account_number : undefined;
   v.payout_account_number = typed ?? stored.payoutAccountNumber ?? undefined;
+}
+
+/**
+ * Courier: the delivery address changed in a later KYC. Before dispatch it is saved with a note for the
+ * history. After dispatch the parcel is already on its way there, so the customer cannot change it;
+ * staff can, again with a note.
+ */
+function addressChange(order: { fulfilment: string; status: string; kyc: StoredAddress }, v: KycValues, staff: boolean): string | null {
+  const before = formatAddress(order.kyc);
+  if (order.fulfilment !== "COURIER" || !before) return null;
+  const next = addressColumns(v);
+  if (sameAddress(order.kyc, next)) return null;
+  const sent = order.status === "DISPATCHED";
+  if (sent && !staff) {
+    const message = `Your order is already on its way to ${before}. Please contact us if this address is wrong.`;
+    throw new IntakeError(409, "ADDRESS_LOCKED", message, { address_line1: message });
+  }
+  return `Delivery address changed${sent ? " after dispatch" : ""} from ${before} to ${formatAddress(next)}`;
 }
 
 const dayKey = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
@@ -106,6 +125,7 @@ export async function submitKycForOrder(
     v.return_date = v.return_date ?? dayKey(order.kyc.returnDate) ?? undefined;
     v.ticket_pnr_or_number = v.ticket_pnr_or_number ?? order.kyc.ticketPnrOrNumber ?? undefined;
   }
+  if (who.staff && atDoor && hasAddress(order.kyc) && ADDRESS_KEYS.every((k) => !v[k])) Object.assign(v, addressFields(order.kyc));
   if (order.fulfilment === "STORE_PICKUP") {
     v.store_id = v.store_id ?? order.storeId ?? undefined;
     v.pickup_date = v.pickup_date ?? dayKey(order.pickupDate) ?? undefined;
@@ -130,6 +150,7 @@ export async function submitKycForOrder(
   // staff entering KYC for an existing pickup slot may leave the past pickup date as is
   assertKycValid(v, ctx, present, { staff: who.staff, bookedPickupDate: dayKey(order.pickupDate) });
   const pickup = await pickupChange(order, v);
+  const addressNote = addressChange({ fulfilment: order.fulfilment, status: order.status, kyc: order.kyc }, v, who.staff);
 
   // TCS depends on the declared prior LRS (TAX-2); recompute with the order's own settings snapshot.
   const orderUpdate: Prisma.OrderUpdateInput = {
@@ -169,8 +190,8 @@ export async function submitKycForOrder(
   // one transaction: the payment-side facts checked above must still be true when the KYC is saved
   await prisma.$transaction(async (tx) => {
     await lockOrder(tx, order.id);
-    const fresh = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { kyc: { select: { pan: true } } } });
-    if (fresh.status !== order.status || fresh.paymentStatus !== order.paymentStatus || fresh.kyc?.pan !== panOnFile)
+    const fresh = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { kyc: { select: { pan: true, addressLine1: true, addressLine2: true, city: true, state: true, pincode: true } } } });
+    if (fresh.status !== order.status || fresh.paymentStatus !== order.paymentStatus || fresh.kyc?.pan !== panOnFile || !sameAddress(fresh.kyc, order.kyc!))
       throw new IntakeError(409, "ORDER_CHANGED", "Your order was updated a moment ago. Please reload the page and submit again.");
     // the files of a type are replaced as a set: the form says so, and nothing is deleted (AML-1)
     const replaced = stored.map((s) => s.type);
@@ -180,6 +201,7 @@ export async function submitKycForOrder(
     await tx.order.update({ where: { id: order.id }, data: orderUpdate });
     if (panNote) await tx.orderEvent.create({ data: { orderId: order.id, type: "kyc.pan_changed", message: panNote, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
     if (pickup) await tx.orderEvent.create({ data: { orderId: order.id, type: "order.pickup_changed", message: pickup.note, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
+    if (addressNote) await tx.orderEvent.create({ data: { orderId: order.id, type: "order.address_changed", message: addressNote, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
     // compares the payer name and flags a balance if the order is already paid
     await applyTransition(
       order.id,

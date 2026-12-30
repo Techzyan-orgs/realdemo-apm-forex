@@ -261,6 +261,40 @@ describe("courier documents checked at the door", () => {
     expect(db.order.amountPaidInr).toBe(47000);
     expect(db.events.map((e) => e.type)).toEqual(expect.arrayContaining(["payment.payer_mismatch", "payment.balance_due"]));
   });
+  const given = { addressLine1: "5 Lake View", addressLine2: null, city: "Kolkata", state: "West Bengal", pincode: "700064" };
+  const sameTyped = { address_line1: " 5  lake view", city: "Kolkata", state: "West Bengal", pincode: "700064" };
+  const addressNotes = () => db.events.filter((e) => e.type === "order.address_changed").map((e) => `${e.actor}: ${e.message}`);
+  it("address changed in a later KYC before dispatch: saved, with a note", async () => {
+    Object.assign(db.kyc, given);
+    await submit();
+    expect(db.kyc.addressLine1).toBe("12 Road");
+    expect(addressNotes()).toEqual(["CUSTOMER: Delivery address changed from 5 Lake View, Kolkata, West Bengal 700064 to 12 Road, Kolkata, WB 700028"]);
+  });
+  it("no note when it is the same, when there was none, or for Store Pickup", async () => {
+    Object.assign(db.kyc, given);
+    await submit(sameTyped);
+    db.order.status = "PLACED";
+    Object.assign(db.kyc, { status: "NOT_SUBMITTED", addressLine1: null, city: null, state: null, pincode: null });
+    await submit();
+    Object.assign(db.order, { fulfilment: "STORE_PICKUP", status: "PLACED", storeId: "s1", pickupDate: utc(day(3)) });
+    Object.assign(db.kyc, { status: "NOT_SUBMITTED" }, given);
+    await submit();
+    expect(addressNotes()).toEqual([]);
+  });
+  it("after dispatch the customer cannot change it, staff can with a note, and a blank staff form keeps it", async () => {
+    dispatched();
+    Object.assign(db.kyc, given);
+    await expect(submit()).rejects.toMatchObject({ status: 409, code: "ADDRESS_LOCKED", fields: { address_line1: expect.stringContaining("on its way to 5 Lake View") } });
+    expect([db.kyc.addressLine1, db.kyc.status]).toEqual(["5 Lake View", "NOT_SUBMITTED"]);
+    await submit(sameTyped);
+    expect(db.kyc.status).toBe("SUBMITTED");
+    dispatched("REJECTED");
+    await submit({ address_line1: "", city: "", state: "", pincode: "" }, staff);
+    expect(addressNotes()).toEqual([]);
+    dispatched("REJECTED");
+    await submit({}, staff);
+    expect(addressNotes()).toEqual([expect.stringMatching(/^ADMIN: Delivery address changed after dispatch from 5 lake view.* to 12 Road/i)]);
+  });
   it("travel details given at payment are not erased by a blank staff form, but the customer can clear them", async () => {
     dispatched();
     await submit({ travel_date: "", ticket_pnr_or_number: "" }, staff);

@@ -107,7 +107,9 @@ npm run dev
   submitted may also be dispatched (`documentsAtDoor`): the courier checks the documents at the door,
   staff record them with the staff KYC entry and approve it. From dispatch on, `status` stays
   `DISPATCHED` and only `kyc.status` moves. An order placed with "Skip" gives its travel details on the
-  payment page (`src/lib/travelDetails.ts`). `src/lib/paymentFacts.ts` derives the
+  payment page (`src/lib/travelDetails.ts`), and for Courier the delivery address
+  (`src/lib/deliveryAddress.ts`), without which an order cannot be dispatched. An order already paid
+  without one takes it on the order page. `src/lib/paymentFacts.ts` derives the
   mismatch, balance (TCS changed by KYC after payment) "refund due" (cancelled after payment)
   and "refund sent" (staff returned the money themselves and recorded it with `REFUND_SENT`).
 - **Realtime**: in-process EventEmitter (`src/lib/realtime.ts`) streamed to the admin via SSE at

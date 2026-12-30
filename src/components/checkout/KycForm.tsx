@@ -13,6 +13,7 @@ import { Field, Input, NativeSelect } from "@/components/ui/Field";
 import { COMPLIANCE } from "@/config/compliance";
 import { COUNTRIES } from "@/data/countries";
 import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, maxFilesFor, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
+import { addressFields, type StoredAddress } from "@/lib/deliveryAddress";
 import { cn, formatInr } from "@/lib/format";
 import type { MaskedOnFile } from "@/lib/kycPrefill";
 import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type KycValues } from "@/lib/kycValidation";
@@ -36,6 +37,8 @@ export type KycFormOrder = {
   /** given at payment; staff entry shows them once its route returns them */
   returnDate?: string | null;
   ticketNumber?: string | null;
+  /** delivery address on file; staff entry shows it once its route returns it */
+  address?: StoredAddress | null;
   storeId?: string | null;
   pickupDate?: string | null;
 };
@@ -61,6 +64,7 @@ export function KycForm({
   skipRef,
   onFile = {},
   panLocked = false,
+  addressLocked = false,
 }: {
   mode: KycFormMode;
   order: KycFormOrder;
@@ -76,6 +80,8 @@ export function KycForm({
   onFile?: MaskedOnFile;
   /** no "Change" for the PAN */
   panLocked?: boolean;
+  /** the order is on its way to this address */
+  addressLocked?: boolean;
 }) {
   const staff = mode === "staff";
   const today = istDateKey(new Date());
@@ -91,6 +97,7 @@ export function KycForm({
       store_id: order.storeId ?? (stores.length === 1 ? stores[0].id : ""),
       pickup_date: order.pickupDate ?? "",
       prior_lrs_inr: "0",
+      ...(order.address ? addressFields(order.address) : {}),
       ...initialValues,
     },
   });
@@ -414,13 +421,17 @@ export function KycForm({
         <h2 id="sec-address" className={H2}>
           {courier ? "Residential & delivery address" : "Residential address"}
         </h2>
-        {courier && <p className="mt-1 text-sm text-ink-muted">Your forex is delivered only to this address, which must match your address proof.</p>}
+        {courier && (
+          <p className="mt-1 text-sm text-ink-muted">
+            {addressLocked ? "Your order is on its way to this address. Please contact us if it is wrong." : "Your forex is delivered only to this address, which must match your address proof."}
+          </p>
+        )}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {text("address_line1", "Address line 1", { autoComplete: staff ? "off" : "address-line1", className: "sm:col-span-2" })}
-          {text("address_line2", "Address line 2", { autoComplete: staff ? "off" : "address-line2", className: "sm:col-span-2" })}
-          {text("city", "City", { autoComplete: staff ? "off" : "address-level2" })}
-          {text("state", "State", { autoComplete: staff ? "off" : "address-level1" })}
-          {text("pincode", "PIN code", { inputMode: "numeric", autoComplete: staff ? "off" : "postal-code" })}
+          {text("address_line1", "Address line 1", { readOnly: addressLocked, autoComplete: staff ? "off" : "address-line1", className: "sm:col-span-2" })}
+          {text("address_line2", "Address line 2", { readOnly: addressLocked, autoComplete: staff ? "off" : "address-line2", className: "sm:col-span-2" })}
+          {text("city", "City", { readOnly: addressLocked, autoComplete: staff ? "off" : "address-level2" })}
+          {text("state", "State", { readOnly: addressLocked, autoComplete: staff ? "off" : "address-level1" })}
+          {text("pincode", "PIN code", { readOnly: addressLocked, inputMode: "numeric", autoComplete: staff ? "off" : "postal-code" })}
           <div className="sm:col-span-2">{check("address_differs_from_passport", "My current address is different from the address in my passport", false)}</div>
         </div>
       </section>

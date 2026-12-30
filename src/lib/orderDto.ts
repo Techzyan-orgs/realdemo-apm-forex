@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
 import { prisma, num } from "@/lib/db";
 import { formatDate, formatInr, maskId } from "@/lib/format";
+import { formatAddress, needsAddress } from "@/lib/deliveryAddress";
 import { documentsHowTo } from "@/lib/documentsCopy";
 import { canPayOnline, canSubmitKyc, documentsAtDoor } from "@/lib/orderMachine";
 import { paymentFacts, type PaymentFacts } from "@/lib/paymentFacts";
@@ -10,7 +11,7 @@ import type { KycStatus, OrderStatus } from "@/lib/schemas";
 
 export const liveOrderInclude = {
   lines: { orderBy: { position: "asc" } },
-  kyc: { select: { status: true, fullName: true, rejectionReason: true, originalsSighted: true } },
+  kyc: { select: { status: true, fullName: true, rejectionReason: true, originalsSighted: true, addressLine1: true, addressLine2: true, city: true, state: true, pincode: true } },
 } satisfies Prisma.OrderInclude;
 
 export type OrderWithLive = Prisma.OrderGetPayload<{ include: typeof liveOrderInclude }>;
@@ -50,6 +51,8 @@ export type LiveOrderDTO = {
    * True before and after dispatch, until a KYC is recorded (by staff) or uploaded (by the customer).
    */
   documentsAtDoor: boolean;
+  /** courier orders: where to deliver, on one line; null = no address on file (dispatch is refused) or Store Pickup */
+  deliveryAddress: string | null;
 } & PaymentFacts; // payerCheck, payerName, paidKycPending, amountPaidInr, balanceDueInr, excessPaidInr, refundDue, refundDueInr, refundSentAt, refundSentInr, refundReference, refundSentBy
 
 /** The row's own strings, typed for the state machine's helpers. */
@@ -93,6 +96,7 @@ export function toLiveOrderDto(o: OrderWithLive): LiveOrderDTO {
     handedOverAt: o.handedOverAt?.toISOString() ?? null,
     paidAt: o.paidAt?.toISOString() ?? null,
     documentsAtDoor: documentsAtDoor(machineFields(o)),
+    deliveryAddress: o.fulfilment === "COURIER" ? formatAddress(o.kyc) : null,
     ...paymentFacts(o),
   };
 }
@@ -120,6 +124,8 @@ export type PublicOrderStatus = {
   kycRejected: boolean;
   /** no KYC was ever sent: show the list of documents to upload or keep ready */
   documentsOpen: boolean;
+  /** paid courier order without a delivery address: asked on the order page, no second payment */
+  needsAddress: boolean;
   rejectionReason: string | null;
   nextStep: string;
   paid: boolean;
@@ -134,6 +140,7 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
   const money = paymentFacts(o);
   const canPay = canPayOnline(m);
   const atDoor = documentsAtDoor(m);
+  const addressOpen = paid && needsAddress(o);
   const blocked = money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0;
   const steps: TimelineStep[] = [{ key: "placed", label: "Order placed", state: "done", at: o.createdAt.toISOString() }];
 
@@ -158,7 +165,7 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     steps.push({
       key: "dispatch",
       label: o.dispatchedAt ? "Courier dispatched" : "Courier dispatch",
-      state: o.dispatchedAt ? "done" : (status === "PAID" || atDoor) && !blocked ? "current" : "pending",
+      state: o.dispatchedAt ? "done" : (status === "PAID" || atDoor) && !blocked && !addressOpen ? "current" : "pending",
       at: o.dispatchedAt?.toISOString(),
       detail: o.dispatchedAt ? `${o.courierName ?? ""} · AWB ${o.courierAwb ?? ""}` : null,
     });
@@ -184,6 +191,7 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     : status === "KYC_REJECTED" ? `Please correct your documents and upload them again${fulfilment === "STORE_PICKUP" ? ", or bring the originals and photocopies to the store" : ""}. ${paid ? "Your order stays paid." : side === "BUY" ? "You can pay online as soon as they are sent." : ""}`.trim()
     : status === "PAYMENT_PENDING" && canPay ? "Your documents are approved. Complete your payment."
     : status === "KYC_SUBMITTED" ? `${paid ? "Payment received. " : ""}We are checking your documents.${canPay ? " You can pay online now." : ""}`
+    : addressOpen ? `Payment received. Add your delivery address so that we can send your order.${kyc === "NOT_SUBMITTED" ? ` ${howTo}` : ""}`
     : status === "PLACED" && fulfilment === "COURIER" ? `${paid ? "Payment received." : "Pay online to confirm your order."} ${howTo}`
     : status === "PLACED" && side === "BUY" ? `${paid ? "Payment received." : "Pay online now or at the store."} ${howTo}`
     : status === "PLACED" ? `Visit the store with your foreign currency. ${howTo}`
@@ -224,6 +232,7 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     canPay,
     needsKyc,
     kycRejected: needsKyc && kyc === "REJECTED",
+    needsAddress: addressOpen,
     documentsOpen: needsKyc && kyc === "NOT_SUBMITTED",
     rejectionReason: kyc === "REJECTED" ? o.kyc?.rejectionReason ?? null : null,
     nextStep,

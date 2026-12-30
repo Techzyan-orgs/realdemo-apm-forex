@@ -7,6 +7,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { num } from "@/lib/db";
 import { complianceChecklist, kycFieldGroups, type FullOrder } from "@/lib/adminOrderDetail";
 import { documentLabel } from "@/lib/compliance";
+import { formatAddress } from "@/lib/deliveryAddress";
 import { paymentFacts } from "@/lib/paymentFacts";
 import { purposeLabel } from "@/data/purposes";
 import { countryName } from "@/data/countries";
@@ -132,6 +133,7 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
   if (o.destinationCountry) w.kv("Destination", countryName(o.destinationCountry));
   if (o.travelDate) w.kv("Travel date", o.travelDate.toISOString().slice(0, 10));
   w.kv("Mobile", o.mobile);
+  if (o.fulfilment === "COURIER") w.kv("Delivery address", formatAddress(o.kyc) ?? "Not given");
   if (o.store) w.kv("Store", `${o.store.name}${o.pickupDate ? `, pickup ${o.pickupDate.toISOString().slice(0, 10)}` : ""}`);
   const money = paymentFacts(o);
   w.kv("Payment", `${o.paymentStatus}${o.paymentMode ? ` (${o.paymentMode})` : ""}${o.paidAt ? ` at ${ist(o.paidAt)}` : ""}`);

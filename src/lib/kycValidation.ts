@@ -18,7 +18,7 @@ import {
 } from "@/lib/compliance";
 import type { Side } from "@/lib/pricing";
 import { looksMasked } from "@/lib/payIdentity";
-import { INDIAN_PASSPORT_RE } from "@/lib/schemas";
+import { INDIAN_PASSPORT_RE, PINCODE_RE } from "@/lib/schemas";
 
 export type KycValues = {
   full_name?: string;
@@ -101,6 +101,8 @@ export const FIELD_LABELS: Record<string, string> = {
   payout_account_number: "Account number",
   payout_ifsc: "IFSC",
 };
+
+export const pincodeError = (v: string) => (PINCODE_RE.test(v) ? null : "Enter a valid 6-digit PIN code");
 
 const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
 const norm = (s: string | undefined) => (s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -213,7 +215,8 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
     if (v.passport_expiry_date <= today) fields.passport_expiry_date = "Passport has expired";
     else if (c.side === "BUY" && v.travel_date && v.passport_expiry_date <= v.travel_date) fields.passport_expiry_date = "Passport must be valid beyond your travel date";
   }
-  if (v.pincode && !/^[1-9][0-9]{5}$/.test(v.pincode)) fields.pincode = "Enter a valid 6-digit PIN code";
+  const badPin = v.pincode ? pincodeError(v.pincode) : null;
+  if (badPin) fields.pincode = badPin;
   if (c.side === "BUY" && v.return_date && v.travel_date && v.return_date < v.travel_date) fields.return_date = "Return date must be after travel date";
   if (v.prior_lrs_inr !== undefined && v.prior_lrs_inr !== "" && !(Number(v.prior_lrs_inr) >= 0)) fields.prior_lrs_inr = "Enter an amount in INR (0 if none)";
   if (v.payout_ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(v.payout_ifsc.toUpperCase())) fields.payout_ifsc = "Enter a valid IFSC";

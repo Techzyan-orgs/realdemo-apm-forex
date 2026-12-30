@@ -243,8 +243,14 @@ export const handOverSchema = z.object({
   payer_matches_applicant: z.boolean().optional(),
 });
 
+/** delivery address of a courier order without KYC; required fields are checked by lib/deliveryAddress.ts */
+const addressPart = z.string().trim().max(200, "Use up to 200 characters").optional();
+const addressShape = { address_line1: addressPart, address_line2: addressPart, city: addressPart, state: addressPart, pincode: addressPart };
+export const addressSchema = z.object({ token: z.string().min(10), ...addressShape });
+
 export const payStartSchema = z.object({
   token: z.string().min(10),
+  ...addressShape,
   payer_name: z.string().trim().max(120).regex(/\p{L}.*\p{L}/u, "Enter your full name"),
   /** the amount the customer saw; refused if the order total has changed since */
   amount_inr: z.number().optional(),
