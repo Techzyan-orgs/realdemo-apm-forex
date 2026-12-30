@@ -1,11 +1,13 @@
 /**
- * Late / re-submitted KYC (customer, token-gated) and staff-entered KYC at the counter.
+ * Late / re-submitted KYC (customer, token-gated) and staff-entered KYC: at the counter for Store
+ * Pickup, or from the courier's door check for a dispatched courier order.
  * Both end with the SUBMIT_KYC transition; the admin then Approves through orderMachine.
  */
 import type { Prisma } from "@prisma/client";
 import { cashAcceptanceAllowed, checkCashAcceptance, checkLrs, type QuoteCompliance } from "@/lib/compliance";
 import { prisma, num } from "@/lib/db";
 import { IntakeError, assertKycValid, kycRecordData, parseKycValues, readDocuments, storeDocuments } from "@/lib/kycIntake";
+import { staffCanEnterKyc } from "@/lib/staffKyc";
 import { applyTransition, lockOrder, toMachineOrder, transition } from "@/lib/orderMachine";
 import { maskPan, normalizePan } from "@/lib/payIdentity";
 import { formatDate } from "@/lib/format";
@@ -88,8 +90,9 @@ export async function submitKycForOrder(
     include: { kyc: { include: { documents: { where: { superseded: false } } } } },
   });
   if (!order || !order.kyc) throw new IntakeError(404, "NOT_FOUND", "Order not found");
-  if (who.staff && order.fulfilment !== "STORE_PICKUP")
-    throw new IntakeError(409, "ILLEGAL_TRANSITION", "Counter KYC entry is only for Store Pickup orders.");
+  const atDoor = order.fulfilment === "COURIER";
+  if (who.staff && !staffCanEnterKyc({ fulfilment: order.fulfilment, status: order.status, kycStatus: order.kyc.status }) && atDoor)
+    throw new IntakeError(409, "ILLEGAL_TRANSITION", "Staff can enter the KYC of a courier order only after dispatch, from the documents checked at the door.");
 
   const pre = transition(toMachineOrder(order), { type: "SUBMIT_KYC" });
   if (!pre.ok) throw new IntakeError(409, pre.code, pre.message);
@@ -97,6 +100,12 @@ export async function submitKycForOrder(
   const v = parseKycValues(JSON.parse(String(form.get("kyc") ?? "{}")));
   v.mobile = v.mobile && who.staff ? v.mobile : order.mobile;
   if (order.side === "BUY") v.destination_country = v.destination_country ?? order.destinationCountry ?? undefined;
+  if (who.staff && order.side === "BUY") {
+    // given by the customer at payment; the staff form may not show them, so blank never erases them
+    v.travel_date = v.travel_date ?? dayKey(order.travelDate) ?? undefined;
+    v.return_date = v.return_date ?? dayKey(order.kyc.returnDate) ?? undefined;
+    v.ticket_pnr_or_number = v.ticket_pnr_or_number ?? order.kyc.ticketPnrOrNumber ?? undefined;
+  }
   if (order.fulfilment === "STORE_PICKUP") {
     v.store_id = v.store_id ?? order.storeId ?? undefined;
     v.pickup_date = v.pickup_date ?? dayKey(order.pickupDate) ?? undefined;
@@ -156,13 +165,14 @@ export async function submitKycForOrder(
   }
 
   const stored = await storeDocuments(files);
-  const data = kycRecordData(v, { ip: who.ip, userAgent: who.userAgent, now, enteredBy: who.staff ? "STAFF" : "CUSTOMER", withDeclarations: true });
+  const data = kycRecordData(v, { ip: who.ip, userAgent: who.userAgent, now, enteredBy: who.staff ? "STAFF" : "CUSTOMER", recordedAt: atDoor ? "door" : "counter", withDeclarations: true });
   // one transaction: the payment-side facts checked above must still be true when the KYC is saved
   await prisma.$transaction(async (tx) => {
     await lockOrder(tx, order.id);
     const fresh = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { kyc: { select: { pan: true } } } });
     if (fresh.status !== order.status || fresh.paymentStatus !== order.paymentStatus || fresh.kyc?.pan !== panOnFile)
       throw new IntakeError(409, "ORDER_CHANGED", "Your order was updated a moment ago. Please reload the page and submit again.");
+    // the files of a type are replaced as a set: the form says so, and nothing is deleted (AML-1)
     const replaced = stored.map((s) => s.type);
     if (replaced.length)
       await tx.kycDocument.updateMany({ where: { kycId: order.kyc!.id, type: { in: replaced }, superseded: false }, data: { superseded: true } });
@@ -175,7 +185,7 @@ export async function submitKycForOrder(
       order.id,
       { type: "SUBMIT_KYC" },
       { kind: who.staff ? "ADMIN" : "CUSTOMER", name: who.actorName, ip: who.ip },
-      { meta: { documents: stored.length, enteredBy: who.staff ? "STAFF" : "CUSTOMER", resubmission: order.status === "KYC_REJECTED" }, tx },
+      { meta: { documents: stored.length, enteredBy: who.staff ? "STAFF" : "CUSTOMER", resubmission: order.kyc!.status === "REJECTED" }, tx },
     );
   });
   return { ref: order.ref };

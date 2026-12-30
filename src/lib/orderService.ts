@@ -55,6 +55,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   if (draft.side === "BUY") v.destination_country = v.destination_country ?? draft.destination_country ?? undefined;
   else v.destination_country = undefined;
   v.mobile = draft.mobile;
+  if (mode === "SKIP") v.travel_date = undefined; // asked on the payment page, with the return date and ticket
 
   const { quote, compliance, settings } = await buildQuote({
     side: draft.side,
@@ -132,11 +133,11 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         kyc: {
           create: full
             ? { ...kycData!, status: "SUBMITTED", documents: { create: stored } }
-            : { status: "NOT_SUBMITTED", mobile: draft.mobile, destinationCountry: v.destination_country ?? null, travelDate: v.travel_date ? new Date(`${v.travel_date}T00:00:00.000Z`) : null },
+            : { status: "NOT_SUBMITTED", mobile: draft.mobile, destinationCountry: v.destination_country ?? null },
         },
         events: {
           create: [
-            { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - KYC to be completed online" : "Order placed - KYC at the store", actor: "CUSTOMER", meta: { mode } },
+            { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - documents online or at the door" : "Order placed - documents online or at the store", actor: "CUSTOMER", meta: { mode } },
             { type: "mobile.verified", message: mobileVerified, actor: "CUSTOMER", meta: {} },
             ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length } }] : []),
           ],

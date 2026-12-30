@@ -39,6 +39,8 @@ function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialVal
     const kept = restoreTyped ? loadKycDraft(orderRef) : null;
     // the PAN given at payment wins over one typed at checkout
     if (kept && onFile.pan) delete kept.pan;
+    // so do the travel details given there, all three together
+    if (kept && initialValues.travel_date) for (const k of ["travel_date", "return_date", "ticket_pnr_or_number"] as const) delete kept[k];
     return kept;
   });
   const submit = async (fd: FormData): Promise<SubmitResult> => {

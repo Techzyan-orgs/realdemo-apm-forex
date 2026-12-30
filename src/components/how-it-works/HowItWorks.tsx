@@ -18,9 +18,9 @@ const LANES: Lane[] = [
     color: "#0F766E",
     soft: "#E6F4F1",
     steps: [
-      { label: ["Online KYC", "(needed before delivery)"], icon: FileCheck2 },
-      { label: ["Online payment", "(before or after KYC)"], icon: CreditCard },
-      { label: ["Doorstep delivery", "(show original passport)"], icon: Truck },
+      { label: ["Documents online", "(or ready at your door)"], icon: FileCheck2 },
+      { label: ["Online payment"], icon: CreditCard },
+      { label: ["Doorstep delivery", "(show your originals)"], icon: Truck },
     ],
   },
   {
@@ -28,9 +28,9 @@ const LANES: Lane[] = [
     color: "#4338CA",
     soft: "#EEF2FF",
     steps: [
-      { label: ["Online KYC", "(optional, saves time)"], icon: FileCheck2 },
-      { label: ["Online payment", "(before or after KYC)"], icon: CreditCard },
-      { label: ["Pick up from store", "after KYC approval"], icon: PackageCheck },
+      { label: ["Documents online", "(saves time)"], icon: FileCheck2 },
+      { label: ["Online payment"], icon: CreditCard },
+      { label: ["Pick up from store", "(show your originals)"], icon: PackageCheck },
     ],
   },
   {
@@ -38,7 +38,7 @@ const LANES: Lane[] = [
     color: "#B45309",
     soft: "#FEF3C7",
     steps: [
-      { label: ["KYC at the store"], icon: BadgeCheck },
+      { label: ["Documents at the store", "(originals, photocopies)"], icon: BadgeCheck },
       { label: ["Pay at the store"], icon: Wallet },
       { label: ["Pick up from store"], icon: Store },
     ],
@@ -112,8 +112,8 @@ export function HowItWorks() {
         <svg viewBox="0 0 1160 540" className="hidden h-auto w-full md:block" role="img" aria-labelledby="how-svg-title how-svg-desc">
           <title id="how-svg-title">How it works</title>
           <desc id="how-svg-desc">
-            Step 1 place your order, step 2 choose Courier or Store Pickup. Then three lanes: doorstep delivery with online KYC and online payment;
-            store pickup express with optional online KYC and online payment; store pickup walk in with KYC and payment at the store.
+            Step 1 place your order, step 2 choose Courier or Store Pickup. Then three lanes: doorstep delivery with online payment, and documents uploaded
+            online or checked at your door; store pickup express with documents and payment online; store pickup walk in with documents and payment at the store.
           </desc>
           <g fontFamily="var(--font-inter), system-ui, sans-serif">
             {/* trunk connector */}

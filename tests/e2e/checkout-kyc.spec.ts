@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { confirmOtp, day, fillBuyKyc, goToCheckout, gotoHarness, upload } from "./checkout-helpers";
+import { confirmOtp, day, fillBuyKyc, goToCheckout, gotoHarness, jpegFixture, upload } from "./checkout-helpers";
 
 test("Courier order: optional-KYC banner, cannot submit without documents, then submits", async ({ page }) => {
   await goToCheckout(page, "COURIER", { currency: "USD", amount: "400", mobile: "9811112222" });
-  await expect(page.getByTestId("notice-courier")).toContainText("dispatched only after KYC approval");
+  await expect(page.getByTestId("notice-courier")).toContainText("the courier checks them at your door");
   await expect(page.getByTestId("kyc-submit")).toHaveText(/Submit KYC & Place Order/);
 
   await fillBuyKyc(page);
@@ -15,6 +15,16 @@ test("Courier order: optional-KYC banner, cannot submit without documents, then 
 
   await upload(page, ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "AIR_TICKET", "ADDRESS_PROOF", "PHOTO", "OTHER"]);
   await expect(page.getByTestId("doc-OTHER")).toHaveAttribute("data-required", "false");
+
+  // tickets: up to 5 files, each removable; a long name does not widen the page
+  const jpg = await jpegFixture();
+  const file = (name: string) => ({ name, mimeType: "image/jpeg", buffer: jpg });
+  await page.getByTestId("doc-input-AIR_TICKET").setInputFiles([file(`${"WhatsApp Image 2026-12-30 at 10.45.12 PM ".repeat(3)}.jpeg`), file("transit.jpg")]);
+  await expect(page.getByTestId("doc-AIR_TICKET")).toContainText("3 of 5 files");
+  await page.getByRole("button", { name: /^Remove transit\.jpg/ }).click();
+  await expect(page.getByTestId("doc-AIR_TICKET")).toContainText("2 of 5 files");
+  await page.getByTestId("doc-input-OTHER").setInputFiles([1, 2, 3, 4, 5].map((n) => file(`${n}.jpg`)));
+  await expect(page.getByTestId("doc-OTHER")).toContainText("Only 5 files can be added here; 1 left out.");
   await expect(page.getByTestId("kyc-incomplete")).toHaveCount(0);
   await page.getByTestId("kyc-submit").click();
   await confirmOtp(page);
@@ -47,17 +57,21 @@ test("Store pickup: Optional notice, fulfilment switch toggles notices/markers, 
   await expect(page.locator('[name="full_name"]')).toHaveValue("Ravi Kumar");
   await expect(page.getByTestId("notice-store")).toBeVisible();
 
-  // skip needs the pickup slot + travel date
+  // skip needs the pickup slot, but no travel details
   await page.getByTestId("skip-banner").click();
   await expect(page).toHaveURL(/\/checkout\/kyc/);
-  await page.locator('[name="travel_date"]').fill(day(15));
   await page.locator('[name="pickup_date"]').fill(day(3));
   await page.getByTestId("skip-banner").click();
   await confirmOtp(page);
   await page.waitForURL(/\/order\/APB-/);
-  await expect(page.getByTestId("timeline")).toContainText("KYC at the store");
-  await expect(page.getByTestId("next-step")).toContainText("store");
+  await expect(page.getByTestId("timeline")).toContainText("Documents: online or at the store");
+  await expect(page.getByTestId("next-step")).toContainText("bring the originals and photocopies to the store");
   await expect(page.getByTestId("reupload-kyc")).toBeVisible();
+
+  // departure before the booked pickup is refused
+  await page.goto((await page.getByTestId("pay-now").getAttribute("href"))!);
+  await page.getByTestId("pay-travel-date").fill(day(1));
+  await expect(page.getByTestId("pay-travel")).toContainText("Your pickup is booked for");
 });
 
 test("Courier order: Skip lists the documents still needed and keeps typed details for late KYC", async ({ page }) => {
@@ -68,14 +82,16 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
   await page.getByTestId("skip-banner").click();
   await confirmOtp(page);
   await page.waitForURL(/\/order\/APB-/);
-  await expect(page.getByTestId("timeline")).toContainText("KYC pending");
-  await expect(page.getByTestId("next-step")).toContainText("Complete your KYC online");
-  await expect(page.getByTestId("documents-later")).toContainText("dispatched only after KYC approval and payment");
+  await expect(page.getByTestId("timeline")).toContainText("Documents: online or at your door");
+  await expect(page.getByTestId("next-step")).toContainText("the courier checks them at your door");
   await expect(page.getByTestId("documents-later-list")).toContainText("Recent photograph");
 
-  // pay before KYC: a PAN is mandatory, with a way out for those who have none
+  // pay before KYC: travel details first (kept from checkout), then a mandatory PAN, with a way out for those who have none
   const orderUrl = page.url();
   await page.goto((await page.getByTestId("pay-now").getAttribute("href"))!);
+  await expect(page.getByTestId("pay-travel")).toContainText("United States");
+  await expect(page.getByTestId("pay-travel-date")).toHaveValue(day(12));
+  await page.getByTestId("pay-return-date").fill(day(20));
   await expect(page.getByTestId("pay-no-pan")).toContainText("Complete your KYC first");
   await page.getByTestId("pay-pan").fill("ABCDE1234F");
   await page.getByTestId("pay-name").fill("Asha Verma");
@@ -83,18 +99,18 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
   await page.getByTestId("pay-submit").click();
   await page.waitForURL(orderUrl);
   await expect(page.getByTestId("timeline")).toContainText("Payment received");
-  await expect(page.getByTestId("next-step")).toContainText("only after your KYC is approved");
+  await expect(page.getByTestId("next-step")).toContainText("Payment received. Upload your documents");
   await expect(page.getByTestId("pay-now")).toHaveCount(0);
 
   await page.goto((await page.getByTestId("reupload-kyc").getAttribute("href"))!);
   await expect(page.getByTestId("kyc-restored")).toBeVisible();
   await expect(page.locator('[name="full_name"]')).toHaveValue("Asha Verma");
+  await expect(page.locator('[name="return_date"]')).toHaveValue(day(20)); // given at payment
   await expect(page.getByTestId("kyc-pan-on-file")).toHaveValue("ABXXXXXX4F");
 });
 
 test("OTP: a wrong code or a closed dialog places nothing and keeps the form; the server refuses an unverified order", async ({ page }) => {
   await goToCheckout(page, "COURIER", { currency: "USD", amount: "250", mobile: "9855556666" });
-  await page.locator('[name="travel_date"]').fill(day(12));
   await page.locator('[name="full_name"]').fill("Asha Verma");
   await upload(page, ["PASSPORT_FRONT"]);
 
@@ -114,7 +130,7 @@ test("OTP: a wrong code or a closed dialog places nothing and keeps the form; th
   const direct = await page.request.post("/api/orders", {
     multipart: {
       draft: JSON.stringify({ side: "BUY", purpose: "LEISURE", destination_country: "US", mobile: "9855556666", fulfilment: "COURIER", lines: [{ currency: "USD", forex_amount: 250 }] }),
-      kyc: JSON.stringify({ travel_date: day(12) }),
+      kyc: JSON.stringify({}),
       mode: "SKIP",
     },
   });
@@ -129,7 +145,6 @@ test("OTP: a wrong code or a closed dialog places nothing and keeps the form; th
 
 test("Track Order: wrong mobile -> generic not-found; correct mobile -> timeline", async ({ page }) => {
   await goToCheckout(page, "STORE_PICKUP", { currency: "GBP", amount: "100", mobile: "9833334444", country: "GB" });
-  await page.locator('[name="travel_date"]').fill(day(10));
   await page.locator('[name="pickup_date"]').fill(day(2));
   await page.getByTestId("skip-place-order").click();
   await confirmOtp(page);

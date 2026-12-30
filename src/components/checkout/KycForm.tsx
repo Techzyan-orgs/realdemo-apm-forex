@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input, NativeSelect } from "@/components/ui/Field";
 import { COMPLIANCE } from "@/config/compliance";
 import { COUNTRIES } from "@/data/countries";
-import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
+import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, maxFilesFor, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
 import { cn, formatInr } from "@/lib/format";
 import type { MaskedOnFile } from "@/lib/kycPrefill";
 import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type KycValues } from "@/lib/kycValidation";
@@ -33,6 +33,9 @@ export type KycFormOrder = {
   usdEquivalent: number;
   totalInr?: number;
   travelDate?: string | null;
+  /** given at payment; staff entry shows them once its route returns them */
+  returnDate?: string | null;
+  ticketNumber?: string | null;
   storeId?: string | null;
   pickupDate?: string | null;
 };
@@ -62,6 +65,7 @@ export function KycForm({
   mode: KycFormMode;
   order: KycFormOrder;
   stores: StoreOpt[];
+  /** types on file, one entry per file */
   existingDocs?: string[];
   initialValues?: Partial<KycValues>;
   onValuesChange?: (v: KycValues) => void;
@@ -82,6 +86,8 @@ export function KycForm({
       mobile: tenDigits(order.mobile),
       destination_country: order.destinationCountry ?? "",
       travel_date: order.travelDate ?? "",
+      return_date: order.returnDate ?? "",
+      ticket_pnr_or_number: order.ticketNumber ?? "",
       store_id: order.storeId ?? (stores.length === 1 ? stores[0].id : ""),
       pickup_date: order.pickupDate ?? "",
       prior_lrs_inr: "0",
@@ -89,7 +95,7 @@ export function KycForm({
     },
   });
   const values = useWatch({ control }) as KycValues;
-  const [files, setFiles] = useState<Partial<Record<DocumentCode, File>>>({});
+  const [files, setFiles] = useState<Partial<Record<DocumentCode, File[]>>>({});
   const [attempt, setAttempt] = useState<"none" | "full" | "skip">("none");
   const [serverErr, setServerErr] = useState<{ message: string; fields: Record<string, string> } | null>(null);
   const [busy, setBusy] = useState<"FULL" | "SKIP" | null>(null);
@@ -108,7 +114,7 @@ export function KycForm({
   const required = requiredFieldsFor(values, ctx);
   for (const k of Object.keys(onFile)) required.delete(k); // empty keeps the one on file
   const reqDocs = requiredDocsFor(values, ctx);
-  const present = new Set<string>([...existingDocs, ...Object.keys(files).filter((k) => files[k as DocumentCode])]);
+  const present = new Set<string>([...existingDocs, ...Object.keys(files).filter((k) => files[k as DocumentCode]?.length)]);
 
   const live = attempt === "full" ? validateKyc(values, ctx, present, kycOptions) : null;
   const skipErr = attempt === "skip" ? validateSkip(values, ctx) : null;
@@ -152,7 +158,7 @@ export function KycForm({
       if (Object.keys(e).length) return setTimeout(() => focusFirstError(Object.keys(e)), 0);
     }
     if (kind === "FULL") {
-      const total = Object.values(files).reduce((n, f) => n + (f?.size ?? 0), 0);
+      const total = Object.values(files).flat().reduce((n, f) => n + f.size, 0);
       if (total > MAX_TOTAL_UPLOAD_BYTES)
         return setServerErr({
           message: `Your documents add up to ${(total / 1048576).toFixed(1)} MB; the limit is 4 MB in total. Upload photos (they are shrunk automatically) instead of large PDFs.`,
@@ -162,11 +168,11 @@ export function KycForm({
     const fd = new FormData();
     if (kind === "FULL") {
       fd.set("kyc", JSON.stringify(clean(v)));
-      for (const [code, f] of Object.entries(files)) if (f) fd.set(`doc_${code}`, f, f.name);
+      for (const [code, list] of Object.entries(files)) for (const f of list) fd.append(`doc_${code}`, f, f.name);
     } else {
       fd.set(
         "kyc",
-        JSON.stringify(clean({ store_id: v.store_id, pickup_date: v.pickup_date, travel_date: v.travel_date, destination_country: v.destination_country })),
+        JSON.stringify(clean({ store_id: v.store_id, pickup_date: v.pickup_date, destination_country: v.destination_country })),
       );
     }
     setBusy(kind);
@@ -282,7 +288,7 @@ export function KycForm({
   const optionalDocs: DocumentCode[] = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "ADDRESS_PROOF", "OTHER"];
   const docsToShow = DOCUMENTS.filter((d) => reqDocs.includes(d.code) || optionalDocs.includes(d.code));
 
-  const submitLabel = staff ? "Save KYC (recorded at counter)" : mode === "resubmit" ? "Submit KYC" : "Submit KYC & Place Order";
+  const submitLabel = staff ? courier ? "Save KYC (door check)" : "Save KYC (recorded at counter)" : mode === "resubmit" ? "Submit KYC" : "Submit KYC & Place Order";
 
   return (
     <form
@@ -473,9 +479,9 @@ export function KycForm({
           Documents
         </h2>
         <p className="mt-1 text-sm text-ink-muted">
-          Upload clear copies. {staff ? "Scan the originals presented at the counter." : "Originals are verified at hand-over."}
+          Upload clear copies, 4 MB in total. {staff ? courier ? "Scan the photocopies the courier collected at the door." : "Scan the originals presented at the counter." : "Originals are checked at hand-over."}
         </p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           {docsToShow.map((d) => (
             <DocumentTile
               key={d.code}
@@ -483,14 +489,14 @@ export function KycForm({
               label={d.label}
               hint={d.hint ?? (d.code === "ADDRESS_PROOF" && courier ? "Must match your delivery address." : undefined)}
               required={reqDocs.includes(d.code)}
-              file={files[d.code] ?? null}
-              onFileExists={existingDocs.includes(d.code)}
+              files={files[d.code] ?? []}
+              maxFiles={maxFilesFor(d.code)}
+              onFileCount={existingDocs.filter((t) => t === d.code).length}
               error={docErr(d.code)}
-              onFile={(f) => {
-                setFiles((s) => ({ ...s, [d.code]: f }));
+              onFiles={(list) => {
+                setFiles((s) => ({ ...s, [d.code]: list }));
                 setServerErr((e) => (e ? { ...e, fields: Object.fromEntries(Object.entries(e.fields).filter(([k]) => k !== `doc.${d.code}`)) } : e));
               }}
-              onRemove={() => setFiles((s) => ({ ...s, [d.code]: undefined }))}
             />
           ))}
         </div>
@@ -500,7 +506,7 @@ export function KycForm({
         <h2 id="sec-decl" className={H2}>
           Declarations
         </h2>
-        {staff && <p className="mt-1 text-sm text-ink-muted">Record the declarations the applicant signed at the counter.</p>}
+        {staff && <p className="mt-1 text-sm text-ink-muted">Record the declarations the applicant signed {courier ? "at the door" : "at the counter"}.</p>}
         <div className="mt-4 space-y-4">
           {buy && (
             <>

@@ -37,7 +37,7 @@ export type PaymentFacts = {
   /** null unless paid online */
   payerCheck: PayerCheck | null;
   payerName: string | null;
-  /** BUY order paid, KYC not approved yet: must not be released */
+  /** BUY order paid, KYC not approved yet: must not be handed over (LiveOrderDTO.documentsAtDoor: may be dispatched) */
   paidKycPending: boolean;
   amountPaidInr: number | null;
   /** customer still owes this (KYC raised the total after payment); 0 if none */

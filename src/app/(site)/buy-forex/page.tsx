@@ -32,7 +32,7 @@ export default async function BuyForexPage() {
   const faq = [
     {
       q: "When are rates locked?",
-      a: "Rates shown are indicative. Your rate is locked when you pay online (before or after KYC) or when you pay at the counter.",
+      a: "Rates shown are indicative. Your rate is locked when you pay online or when you pay at the counter.",
     },
     {
       q: "How is GST calculated?",
@@ -40,7 +40,7 @@ export default async function BuyForexPage() {
     },
     {
       q: "Do I need to show my original passport?",
-      a: "Yes. Uploads are copies; the delivery executive or our counter staff verifies your original passport (and visa/ticket where applicable) at hand-over. Forex is handed only to the traveller in person.",
+      a: "Yes. Keep your original passport (and visa and ticket where applicable) ready: the courier or our counter staff checks it at hand-over. If you did not upload your documents online, keep photocopies ready too; we collect them. Forex is handed only to the traveller in person.",
     },
     {
       q: "Can someone else buy forex for me?",
@@ -61,7 +61,7 @@ export default async function BuyForexPage() {
       <PageHero
         eyebrow="Buy forex"
         title="Foreign currency for your trip, ready when you are"
-        intro="Choose your currency and amount, then pay and complete KYC online in either order. Once your KYC is approved, get it delivered to your door or pick it up at our Dum Dum store."
+        intro="Choose your currency and amount and pay online. Upload your documents for online KYC, or show the originals and photocopies when your order reaches your door or at our Dum Dum store."
         side="BUY"
         currencies={currencies.map((c) => ({ code: c.code, name: c.name, countries: c.countries, buyRate: c.buyRate, sellRate: c.sellRate }))}
       />

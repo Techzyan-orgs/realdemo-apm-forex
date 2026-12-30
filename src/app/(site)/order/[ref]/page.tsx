@@ -55,7 +55,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             )}
             {s.needsKyc && (
               <Link href={`/order/${s.ref}/kyc${q}`} className={buttonClass(s.canPay ? "secondary" : "primary", "md")} data-testid="reupload-kyc">
-                <Upload className="h-4 w-4" /> {s.status === "KYC_REJECTED" ? "Re-upload KYC" : "Complete KYC online"}
+                <Upload className="h-4 w-4" /> {s.kycRejected ? "Upload again" : "Upload documents"}
               </Link>
             )}
           </div>
@@ -74,10 +74,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           </ul>
         )}
 
-        {s.status === "PLACED" && s.needsKyc && s.fulfilment === "COURIER" && (
+        {s.documentsOpen && (
           <OrderDocumentsLater
             orderRef={s.ref}
-            paid={s.paid}
             order={{ side: s.side, purpose: order.purpose, fulfilment: s.fulfilment, grossInr: num(order.grossInr), usdEquivalent: num(order.usdEquivalent) }}
           />
         )}

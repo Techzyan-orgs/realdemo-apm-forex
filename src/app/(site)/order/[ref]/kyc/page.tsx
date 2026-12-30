@@ -20,7 +20,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
   if (!s.needsKyc)
     return (
       <main className="mx-auto max-w-lg px-4 pb-16 pt-28 text-center">
-        <p className="text-sm text-ink-muted">KYC is not needed for this order right now.</p>
+        <p className="text-sm text-ink-muted">No documents are needed for this order right now.</p>
         <Link href={back} className="mt-4 inline-block text-sm font-medium text-accent underline">
           Back to order status
         </Link>
@@ -36,11 +36,16 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
 
   return (
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-24 sm:px-6 lg:pt-28">
-      <h1 className="font-display text-2xl font-semibold sm:text-3xl">{s.status === "KYC_REJECTED" ? "Re-upload your KYC" : "Complete your KYC"}</h1>
+      <h1 className="font-display text-2xl font-semibold sm:text-3xl">{s.kycRejected ? "Upload your documents again" : "Complete your KYC"}</h1>
       <p className="mt-1 text-sm text-ink-muted">Order {order.ref}</p>
       {s.rejectionReason && (
         <p role="alert" className="mt-4 rounded-xl border border-danger/20 bg-danger/5 p-4 text-sm text-danger">
           Our team asked for changes: {s.rejectionReason}
+        </p>
+      )}
+      {s.kycRejected && !!kyc?.documents.length && (
+        <p className="mt-4 rounded-xl bg-accent-soft p-4 text-sm text-ink" data-testid="kyc-replace-note">
+          We still have the files you sent. Add new files only for the documents that need a change: they replace all the earlier files of that document.
         </p>
       )}
       <div className="mt-6">

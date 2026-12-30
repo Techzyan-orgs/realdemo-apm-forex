@@ -70,6 +70,8 @@ export const COMPLIANCE = {
   /** Uploads (kyc.upload_rules / admin banners). */
   uploads: {
     kycMaxBytes: 5 * 1024 * 1024,
+    /** files of one type in one submission (tickets, address proof, other); every other type takes one */
+    kycMaxFilesPerType: 5,
     kycMimes: ["image/jpeg", "image/png", "image/webp", "application/pdf"] as readonly string[],
     bannerMaxBytes: 4 * 1024 * 1024,
     bannerMimes: ["image/jpeg", "image/png", "image/webp"] as readonly string[],

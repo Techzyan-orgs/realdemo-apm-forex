@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { canPayOnline, transition, type Action, type MachineOrder } from "@/lib/orderMachine";
+import { canPayOnline, canSubmitKyc, documentsAtDoor, toMachineOrder, transition, type Action, type MachineOrder } from "@/lib/orderMachine";
 
 const base: MachineOrder = {
   side: "BUY", status: "KYC_SUBMITTED", fulfilment: "COURIER", paymentStatus: "NOT_DUE", kycStatus: "SUBMITTED",
-  originalsSighted: false, dispatched: false, payerMismatch: false, balanceInr: 0, refundDueInr: 0, refundSent: false,
+  originalsSighted: false, dispatched: false, travelMissing: false, payerMismatch: false, balanceInr: 0, refundDueInr: 0, refundSent: false,
 };
 const handOver = { type: "HAND_OVER" as const, originalsSighted: true, inPerson: true, cashAtStoreAllowed: true };
 const dispatch = { type: "DISPATCH" as const, courierName: "BlueDart", awb: "AWB123" };
@@ -13,7 +13,7 @@ const code = (o: MachineOrder, a: Action) => {
   return r.ok ? `ok:${r.status}/${r.kycStatus}/${r.paymentStatus}` : r.code;
 };
 
-/** Every state a BUY order can be in, with payment before or after KYC. */
+/** Every state a BUY order can be in, with payment and dispatch before or after KYC. */
 const STATES = {
   placed: { status: "PLACED", kycStatus: "NOT_SUBMITTED", paymentStatus: "NOT_DUE" },
   placedPaid: { status: "PLACED", kycStatus: "NOT_SUBMITTED", paymentStatus: "PAID" },
@@ -24,6 +24,9 @@ const STATES = {
   approved: { status: "PAYMENT_PENDING", kycStatus: "APPROVED", paymentStatus: "PENDING" },
   approvedPaid: { status: "PAID", kycStatus: "APPROVED", paymentStatus: "PAID" },
   dispatched: { status: "DISPATCHED", kycStatus: "APPROVED", paymentStatus: "PAID" },
+  dispatchedNoKyc: { status: "DISPATCHED", kycStatus: "NOT_SUBMITTED", paymentStatus: "PAID" },
+  dispatchedSubmitted: { status: "DISPATCHED", kycStatus: "SUBMITTED", paymentStatus: "PAID" },
+  dispatchedRejected: { status: "DISPATCHED", kycStatus: "REJECTED", paymentStatus: "PAID" },
   handedOver: { status: "HANDED_OVER", kycStatus: "APPROVED", paymentStatus: "PAID" },
   cancelled: { status: "CANCELLED", kycStatus: "SUBMITTED", paymentStatus: "NOT_DUE" },
 } satisfies Record<string, Partial<MachineOrder>>;
@@ -43,8 +46,8 @@ const ILLEGAL = "ILLEGAL_TRANSITION";
 const T = "TERMINAL";
 /* state:          submit                               approve                              reject                                pay                                   dispatch             hand-over             cancel */
 const COURIER: Record<State, [string, string, string, string, string, string, string]> = {
-  placed:        ["ok:KYC_SUBMITTED/SUBMITTED/NOT_DUE", ILLEGAL,                             ILLEGAL,                              "ok:PLACED/NOT_SUBMITTED/PAID",       "KYC_NOT_APPROVED", "KYC_NOT_APPROVED", "ok:CANCELLED/NOT_SUBMITTED/NOT_DUE"],
-  placedPaid:    ["ok:KYC_SUBMITTED/SUBMITTED/PAID",    ILLEGAL,                             ILLEGAL,                              "ALREADY_PAID",                       "KYC_NOT_APPROVED", "KYC_NOT_APPROVED", "ok:CANCELLED/NOT_SUBMITTED/PAID"],
+  placed:        ["ok:KYC_SUBMITTED/SUBMITTED/NOT_DUE", ILLEGAL,                             ILLEGAL,                              "ok:PLACED/NOT_SUBMITTED/PAID",       "NOT_PAID",         "KYC_NOT_APPROVED", "ok:CANCELLED/NOT_SUBMITTED/NOT_DUE"],
+  placedPaid:    ["ok:KYC_SUBMITTED/SUBMITTED/PAID",    ILLEGAL,                             ILLEGAL,                              "ALREADY_PAID",                       "ok:DISPATCHED/NOT_SUBMITTED/PAID", "KYC_NOT_APPROVED", "ok:CANCELLED/NOT_SUBMITTED/PAID"],
   submitted:     [ILLEGAL,                              "ok:PAYMENT_PENDING/APPROVED/PENDING", "ok:KYC_REJECTED/REJECTED/NOT_DUE", "ok:KYC_SUBMITTED/SUBMITTED/PAID",    "KYC_NOT_APPROVED", "KYC_NOT_APPROVED", "ok:CANCELLED/SUBMITTED/NOT_DUE"],
   submittedPaid: [ILLEGAL,                              "ok:PAID/APPROVED/PAID",             "ok:KYC_REJECTED/REJECTED/PAID",      "ALREADY_PAID",                       "KYC_NOT_APPROVED", "KYC_NOT_APPROVED", "ok:CANCELLED/SUBMITTED/PAID"],
   rejected:      ["ok:KYC_SUBMITTED/SUBMITTED/NOT_DUE", ILLEGAL,                             ILLEGAL,                              "KYC_REJECTED",                       "KYC_NOT_APPROVED", "KYC_NOT_APPROVED", "ok:CANCELLED/REJECTED/NOT_DUE"],
@@ -52,6 +55,9 @@ const COURIER: Record<State, [string, string, string, string, string, string, st
   approved:      [ILLEGAL,                              ILLEGAL,                             ILLEGAL,                              "ok:PAID/APPROVED/PAID",              "NOT_PAID",         "NOT_DISPATCHED",   "ok:CANCELLED/APPROVED/PENDING"],
   approvedPaid:  [ILLEGAL,                              ILLEGAL,                             ILLEGAL,                              "ALREADY_PAID",                       "ok:DISPATCHED/APPROVED/PAID", "NOT_DISPATCHED", "ok:CANCELLED/APPROVED/PAID"],
   dispatched:    [ILLEGAL,                              ILLEGAL,                             ILLEGAL,                              "ALREADY_PAID",                       ILLEGAL,            "ok:HANDED_OVER/APPROVED/PAID", "ok:CANCELLED/APPROVED/PAID"],
+  dispatchedNoKyc:     ["ok:DISPATCHED/SUBMITTED/PAID", ILLEGAL,                       ILLEGAL,                        "ALREADY_PAID", ILLEGAL, "KYC_NOT_APPROVED", "ok:CANCELLED/NOT_SUBMITTED/PAID"],
+  dispatchedSubmitted: [ILLEGAL,                        "ok:DISPATCHED/APPROVED/PAID", "ok:DISPATCHED/REJECTED/PAID",  "ALREADY_PAID", ILLEGAL, "KYC_NOT_APPROVED", "ok:CANCELLED/SUBMITTED/PAID"],
+  dispatchedRejected:  ["ok:DISPATCHED/SUBMITTED/PAID", ILLEGAL,                       ILLEGAL,                        "ALREADY_PAID", ILLEGAL, "KYC_NOT_APPROVED", "ok:CANCELLED/REJECTED/PAID"],
   handedOver:    [T, T, T, T, T, T, T],
   cancelled:     [T, T, T, T, T, T, T],
 };
@@ -61,6 +67,61 @@ describe("transition table (courier BUY, payment and KYC in either order)", () =
     (Object.keys(ACTIONS) as (keyof typeof ACTIONS)[]).forEach((a, i) =>
       it(`${s} + ${a}`, () => expect(code({ ...base, ...STATES[s] }, ACTIONS[a])).toBe(COURIER[s][i])),
     );
+});
+
+describe("courier documents checked at the door", () => {
+  const atDoor: MachineOrder = { ...base, ...STATES.placedPaid };
+  it("the event says so, and only for an order that never had a KYC", () => {
+    expect(transition(atDoor, dispatch)).toMatchObject({ message: "Dispatched via BlueDart (AWB AWB123) - documents to be checked at the door" });
+    expect(transition({ ...base, ...STATES.approvedPaid }, dispatch)).toMatchObject({ message: "Dispatched via BlueDart (AWB AWB123)" });
+  });
+  it("dispatch still needs everything else", () => {
+    expect(code({ ...atDoor, travelMissing: true }, dispatch)).toBe("TRAVEL_DETAILS_MISSING");
+    expect(code({ ...base, ...STATES.approvedPaid, travelMissing: true }, dispatch)).toBe("TRAVEL_DETAILS_MISSING");
+    expect(code({ ...atDoor, balanceInr: 1 }, dispatch)).toBe("BALANCE_DUE");
+    expect(code({ ...atDoor, payerMismatch: true }, dispatch)).toBe("PAYER_MISMATCH");
+    expect(code({ ...atDoor, paymentStatus: "PENDING" }, dispatch)).toBe("NOT_PAID");
+    expect(code(atDoor, { ...dispatch, courierName: "" })).toBe("COURIER_DETAILS_REQUIRED");
+  });
+  it("whole path: dispatch, record, approve, hand over; a rejection can be corrected on the way", () => {
+    let o = atDoor;
+    const run = (a: Action) => {
+      const r = transition(o, a);
+      if (!r.ok) throw new Error(r.code);
+      o = { ...o, status: r.status, kycStatus: r.kycStatus, paymentStatus: r.paymentStatus, dispatched: o.dispatched || a.type === "DISPATCH" };
+    };
+    for (const a of [dispatch, ACTIONS.submit, ACTIONS.reject, ACTIONS.submit, ACTIONS.approve]) {
+      run(a);
+      expect(o.status).toBe("DISPATCHED");
+    }
+    run(handOver);
+    expect([o.status, o.kycStatus]).toEqual(["HANDED_OVER", "APPROVED"]);
+  });
+  it("a balance or a name mismatch found at the door blocks hand-over, and the balance can be settled there", () => {
+    const checked: MachineOrder = { ...base, ...STATES.dispatched };
+    expect(code({ ...checked, balanceInr: 500 }, handOver)).toBe("BALANCE_DUE");
+    expect(code({ ...checked, payerMismatch: true }, handOver)).toBe("PAYER_MISMATCH");
+    expect(code({ ...checked, balanceInr: 500 }, { type: "SETTLE_BALANCE" })).toBe("ok:DISPATCHED/APPROVED/PAID");
+    expect(code({ ...base, ...STATES.dispatchedSubmitted, balanceInr: 500 }, { type: "SETTLE_BALANCE" })).toBe("ok:DISPATCHED/SUBMITTED/PAID");
+  });
+  it("a failed check is cancelled with a refund due", () => {
+    for (const s of ["dispatchedNoKyc", "dispatchedSubmitted", "dispatchedRejected"] as const)
+      expect(transition({ ...base, ...STATES[s] }, { type: "CANCEL", reason: "Documents did not match" })).toMatchObject({ status: "CANCELLED", refundDue: true });
+  });
+  it("documentsAtDoor and canSubmitKyc for every state", () => {
+    const states = (f: (o: MachineOrder) => boolean, o: Partial<MachineOrder> = {}) => (Object.keys(STATES) as State[]).filter((s) => f({ ...base, ...STATES[s], ...o }));
+    expect(states(documentsAtDoor)).toEqual(["placedPaid", "dispatchedNoKyc"]);
+    expect(states(documentsAtDoor, { fulfilment: "STORE_PICKUP" })).toEqual([]);
+    expect(states(documentsAtDoor, { side: "SELL" })).toEqual([]);
+    expect(states(canSubmitKyc)).toEqual(["placed", "placedPaid", "rejected", "rejectedPaid", "dispatchedNoKyc", "dispatchedRejected"]);
+  });
+  it("travel details count as missing only when the order was loaded without a departure date", () => {
+    const row = { side: "BUY", status: "PLACED", paymentStatus: "PAID", paymentMode: "ONLINE", payerName: null, payerMatchesApplicant: false, totalInr: 1, amountPaidInr: 1, refundDueAt: null, fulfilment: "COURIER", dispatchedAt: null, kyc: null };
+    expect(toMachineOrder({ ...row, travelDate: null }).travelMissing).toBe(true);
+    expect(toMachineOrder({ ...row, travelDate: new Date() }).travelMissing).toBe(false);
+    expect(toMachineOrder(row).travelMissing).toBe(false);
+    expect(toMachineOrder({ ...row, side: "SELL", travelDate: null }).travelMissing).toBe(false);
+  });
 });
 
 describe("store pickup", () => {

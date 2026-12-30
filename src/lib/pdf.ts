@@ -162,7 +162,7 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
     w.section(`KYC - ${g.title}`);
     for (const [k, v] of g.fields) w.kv(k, v);
   }
-  if (!o.kyc || o.kyc.status === "NOT_SUBMITTED") w.para("No online KYC submitted. KYC to be recorded at the counter.", 9.5, MUTED);
+  if (!o.kyc || o.kyc.status === "NOT_SUBMITTED") w.para(`No online KYC submitted. KYC to be recorded ${o.fulfilment === "COURIER" ? "from the documents checked at the door" : "at the counter"}.`, 9.5, MUTED);
   if (o.kyc?.rejectionReason) w.kv("Rejection reason", o.kyc.rejectionReason);
 
   if (o.side === "BUY" && o.kyc?.declarationAt) {

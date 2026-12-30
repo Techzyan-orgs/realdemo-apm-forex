@@ -32,7 +32,7 @@ test.describe("Admin KYC review", () => {
     const o = await createDevOrder(request, { name: "Docs Person", withDocuments: true, amount: 600 });
     await page.goto(`/admin/orders/${o.id}/kyc`);
     await page.waitForLoadState("networkidle");
-    const buttons = page.getByRole("link", { name: /^Download Passport|^Download Confirmed air ticket/ });
+    const buttons = page.getByRole("link", { name: /^Download Passport|^Download Confirmed ticket/ });
     await expect(buttons).toHaveCount(3);
     for (let i = 0; i < 3; i++) {
       const [dl] = await Promise.all([page.waitForEvent("download"), buttons.nth(i).click()]);

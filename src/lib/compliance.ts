@@ -143,7 +143,7 @@ export type DocumentCode =
   | "PASSPORT_BACK"
   | "PAN_CARD"
   | "VISA"
-  | "AIR_TICKET"
+  | "AIR_TICKET" // any confirmed ticket; the code stays so that stored documents keep working
   | "ADDRESS_PROOF"
   | "ADMISSION_LETTER"
   | "EMPLOYMENT_LETTER"
@@ -158,10 +158,10 @@ export const DOCUMENTS: { code: DocumentCode; label: string; hint?: string }[] =
   { code: "PASSPORT_BACK", label: "Passport - address page" },
   { code: "PAN_CARD", label: "PAN card" },
   { code: "VISA", label: "Valid visa / e-visa" },
-  { code: "AIR_TICKET", label: `Confirmed air ticket (departure within ${COMPLIANCE.maxDaysBeforeTravel} days)` },
+  { code: "AIR_TICKET", label: `Confirmed ticket - flight, train or ship (departure within ${COMPLIANCE.maxDaysBeforeTravel} days)` },
   {
     code: "ADDRESS_PROOF",
-    label: "Address proof (masked Aadhaar / Voter ID / Driving licence / utility bill under 2 months)",
+    label: "Address proof (Aadhaar / Voter ID / Driving licence / utility bill under 2 months)",
     hint: "If you upload Aadhaar, mask the first 8 digits. Aadhaar is never mandatory.",
   },
   { code: "ADMISSION_LETTER", label: "University admission / I-20 / fee letter" },
@@ -174,6 +174,11 @@ export const DOCUMENTS: { code: DocumentCode; label: string; hint?: string }[] =
   { code: "OTHER", label: "Other document", hint: "Anything else that supports your application." },
 ];
 export const DOCUMENT_CODES = DOCUMENTS.map((d) => d.code) as [DocumentCode, ...DocumentCode[]];
+/** Documents that often come as several files (each leg's ticket, both sides of a card). */
+const MULTI_FILE: readonly DocumentCode[] = ["AIR_TICKET", "ADDRESS_PROOF", "OTHER"];
+export const maxFilesFor = (code: DocumentCode) => (MULTI_FILE.includes(code) ? COMPLIANCE.uploads.kycMaxFilesPerType : 1);
+/** For messages: "Address proof (Aadhaar / ...)" -> "Address proof" */
+export const shortDocumentLabel = (code: string) => documentLabel(code).replace(/\s*\(.*\)$/, "");
 export const documentLabel = (code: string) => DOCUMENTS.find((d) => d.code === code)?.label ?? code;
 
 export type KycContext = {

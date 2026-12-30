@@ -97,7 +97,7 @@ export function TrackOrderModal() {
               )}
               {res.order.needsKyc && (
                 <Link href={`/order/${res.order.ref}/kyc${q}`} onClick={close} className={buttonClass("secondary", "md")}>
-                  <Upload className="h-4 w-4" /> {res.order.status === "KYC_REJECTED" ? "Re-upload KYC" : "Complete KYC online"}
+                  <Upload className="h-4 w-4" /> {res.order.kycRejected ? "Upload again" : "Upload documents"}
                 </Link>
               )}
               <Link href={`/order/${res.order.ref}${q}`} onClick={close} className={buttonClass("ghost", "md")}>

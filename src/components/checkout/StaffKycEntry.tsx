@@ -1,11 +1,12 @@
 "use client";
 /**
- * Staff-entry mode of the KYC form, rendered on the admin KYC page for store-pickup orders
- * without online KYC. Posts multipart to POST /api/admin/orders/[id]/kyc; the order moves to
- * KYC_SUBMITTED and staff then use the normal Approve action.
+ * Staff-entry mode of the KYC form, rendered on the admin KYC page for orders without online KYC:
+ * store pickup (at the counter), and courier orders once dispatched (from the documents checked at the
+ * door). Posts multipart to POST /api/admin/orders/[id]/kyc; staff then use the normal Approve action.
  */
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { staffCanEnterKyc } from "@/lib/staffKyc";
 import { KycForm, type KycFormOrder, type StoreOpt, type SubmitResult } from "./KycForm";
 
 type Ctx = {
@@ -43,11 +44,11 @@ export function StaffKycEntry({ orderId, onSaved }: { orderId: string; onSaved?:
   if (saved)
     return (
       <p className="inline-flex items-center gap-2 rounded-xl bg-success/10 p-3 text-sm text-success" role="status" data-testid="staff-kyc-saved">
-        <CheckCircle2 className="h-4 w-4" /> KYC recorded at the counter. Review the details and Approve to continue.
+        <CheckCircle2 className="h-4 w-4" /> KYC recorded. Review the details and Approve to continue.
       </p>
     );
-  const editable = ctx.order.fulfilment === "STORE_PICKUP" && (ctx.order.status === "PLACED" || ctx.order.status === "KYC_REJECTED");
-  if (!editable) return <p className="text-sm text-ink-muted">Counter KYC entry is available only for Store Pickup orders awaiting KYC.</p>;
+  if (!staffCanEnterKyc(ctx.order))
+    return <p className="text-sm text-ink-muted">Staff KYC entry is for Store Pickup orders, and for Courier orders after dispatch, that still need a KYC.</p>;
 
   const submit = async (fd: FormData): Promise<SubmitResult> => {
     try {

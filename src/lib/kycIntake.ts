@@ -5,7 +5,7 @@
  */
 import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
-import { DOCUMENT_CODES, type DocumentCode } from "@/lib/compliance";
+import { DOCUMENT_CODES, maxFilesFor, shortDocumentLabel, type DocumentCode } from "@/lib/compliance";
 import { hasErrors, validateKyc, validateSkip, type KycErrors, type KycOptions, type KycValues, type ValidationCtx } from "@/lib/kycValidation";
 import { declarationsSchema, kycFieldsSchema } from "@/lib/schemas";
 import { compressDocumentImage, sanitizeFilename, sniffMime, storage } from "@/lib/storage";
@@ -26,7 +26,7 @@ export class IntakeError extends Error {
 export type IncomingFile = { code: DocumentCode; name: string; data: Buffer; mime: string; ext: string };
 export type StoredDoc = { type: DocumentCode; originalFilename: string; mime: string; sizeBytes: number; storageKey: string; sha256: string };
 
-/** Multipart field name for a document: `doc_<CODE>` */
+/** Multipart field name for a document: `doc_<CODE>`, repeated for each file of that type */
 export const docFieldName = (code: string) => `doc_${code}`;
 
 export function parseJsonField<T = unknown>(form: FormData, name: string): T {
@@ -59,21 +59,26 @@ export async function readDocuments(form: FormData): Promise<IncomingFile[]> {
   const out: IncomingFile[] = [];
   const errors: Record<string, string> = {};
   for (const code of DOCUMENT_CODES) {
-    const v = form.get(docFieldName(code));
-    if (!v || typeof v === "string") continue;
-    const file = v as File;
-    if (file.size === 0) continue;
-    if (file.size > COMPLIANCE.uploads.kycMaxBytes) {
-      errors[`doc.${code}`] = "File is larger than 5 MB";
+    const given = form.getAll(docFieldName(code)).filter((v): v is File => typeof v !== "string" && v.size > 0);
+    const max = maxFilesFor(code);
+    if (given.length > max) {
+      errors[`doc.${code}`] = max === 1 ? `Upload one file only for ${shortDocumentLabel(code)}` : `Upload up to ${max} files for ${shortDocumentLabel(code)}`;
       continue;
     }
-    const data = Buffer.from(await file.arrayBuffer());
-    const sniff = sniffMime(data);
-    if (!sniff || !COMPLIANCE.uploads.kycMimes.includes(sniff.mime)) {
-      errors[`doc.${code}`] = "Upload a JPG, PNG, WEBP or PDF file";
-      continue;
+    for (const file of given) {
+      const which = given.length > 1 ? `${file.name}: ` : "";
+      if (file.size > COMPLIANCE.uploads.kycMaxBytes) {
+        errors[`doc.${code}`] ??= `${which}File is larger than 5 MB`;
+        continue;
+      }
+      const data = Buffer.from(await file.arrayBuffer());
+      const sniff = sniffMime(data);
+      if (!sniff || !COMPLIANCE.uploads.kycMimes.includes(sniff.mime)) {
+        errors[`doc.${code}`] ??= `${which}Upload a JPG, PNG, WEBP or PDF file`;
+        continue;
+      }
+      out.push({ code, name: sanitizeFilename(file.name || `${code}.${sniff.ext}`), data, mime: sniff.mime, ext: sniff.ext });
     }
-    out.push({ code, name: sanitizeFilename(file.name || `${code}.${sniff.ext}`), data, mime: sniff.mime, ext: sniff.ext });
   }
   if (Object.keys(errors).length) throw new IntakeError(400, "VALIDATION", "Some documents could not be accepted.", errors);
   if (out.reduce((n, f) => n + f.data.length, 0) > MAX_TOTAL_UPLOAD_BYTES)
@@ -117,8 +122,10 @@ const d = (s?: string) => (s ? new Date(`${s}T00:00:00.000Z`) : null);
 /** Map validated values to KycRecord columns (for create or update). */
 export function kycRecordData(
   v: KycValues,
-  meta: { ip: string; userAgent: string; now: Date; enteredBy: "CUSTOMER" | "STAFF"; withDeclarations: boolean },
+  /** recordedAt: where staff took the details down */
+  meta: { ip: string; userAgent: string; now: Date; enteredBy: "CUSTOMER" | "STAFF"; recordedAt?: "counter" | "door"; withDeclarations: boolean },
 ) {
+  const recordedAt = meta.recordedAt === "door" ? "recorded at the door" : "recorded at counter";
   const data = {
     enteredBy: meta.enteredBy,
     fullName: v.full_name ?? null,
@@ -157,8 +164,8 @@ export function kycRecordData(
       ? {
           declarationName: v.declaration_name ?? null,
           declarationAt: meta.now,
-          declarationIp: meta.enteredBy === "STAFF" ? `recorded at counter (${meta.ip})` : meta.ip,
-          declarationUserAgent: meta.enteredBy === "STAFF" ? "recorded at counter" : meta.userAgent.slice(0, 300),
+          declarationIp: meta.enteredBy === "STAFF" ? `${recordedAt} (${meta.ip})` : meta.ip,
+          declarationUserAgent: meta.enteredBy === "STAFF" ? recordedAt : meta.userAgent.slice(0, 300),
           selfUseDeclaredAt: v.self_use ? meta.now : null,
           privacyConsentAt: v.privacy_consent ? meta.now : null,
         }

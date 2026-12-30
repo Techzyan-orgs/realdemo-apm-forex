@@ -6,6 +6,7 @@ import { useQuote, type QuoteParams } from "@/components/calculator/hooks";
 import { Button } from "@/components/ui/Button";
 import type { KycValues } from "@/lib/kycValidation";
 import { cn } from "@/lib/format";
+import { documentsHowTo } from "@/lib/documentsCopy";
 import { saveKycDraft } from "@/lib/kycDraft";
 import { useOrderDraft } from "@/stores/orderDraft";
 import { useUi } from "@/stores/ui";
@@ -167,7 +168,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
         <div className="space-y-4">
           <div>
             <h1 className="font-display text-2xl font-semibold sm:text-3xl">Complete your KYC</h1>
-            <p className="mt-1 text-sm text-ink-muted">RBI rules require us to identify every traveller before releasing foreign currency.</p>
+            <p className="mt-1 text-sm text-ink-muted">RBI rules ask us to check the documents of every customer. You can upload them now, or skip this step.</p>
           </div>
           <div className="inline-flex w-full rounded-2xl border border-line bg-surface p-1 sm:w-auto" role="radiogroup" aria-label="Fulfilment">
             {(
@@ -202,10 +203,9 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
             <div role="status" data-testid="notice-courier" className="rounded-2xl border border-line bg-surface p-4 text-sm">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <div className="flex flex-1 gap-3">
-                  <span className="h-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Optional now</span>
+                  <span className="h-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Optional</span>
                   <p className="text-ink">
-                    Complete KYC now, or skip and place your order. If you skip, <strong className="font-semibold">you must submit your documents later</strong> from
-                    your order page. You can pay online before or after KYC, but your forex is dispatched only after KYC approval and payment.
+                    {documentsHowTo("COURIER")} If you skip now, you can still upload them later from your order page.
                   </p>
                 </div>
                 <Button variant="secondary" onClick={skipFromBanner} data-testid="skip-banner">
@@ -227,9 +227,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
                 <div className="flex flex-1 gap-3">
                   <span className="h-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Optional</span>
                   <p className="text-ink">
-                    {sell
-                      ? "Online KYC is optional for Store Pickup. Complete it now for a faster counter experience, or bring your originals and the currency to the store."
-                      : "Online KYC is optional for Store Pickup. Complete it now for a faster counter experience, or carry your originals to the store. You can pay online or at the store; KYC is needed before your forex is released."}
+                    {documentsHowTo("STORE_PICKUP")} Uploading now saves you time at the counter. {sell ? "Bring your foreign currency with you." : "You can pay online or at the store."}
                   </p>
                 </div>
                 <Button variant="secondary" onClick={skipFromBanner} data-testid="skip-banner">
@@ -237,6 +235,13 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
                 </Button>
               </div>
               {bannerAlert}
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="font-medium text-ink">Documents you will need</p>
+                <DocumentsLaterList
+                  order={{ side: draft.side, purpose, fulfilment, grossInr: result?.quote.grossInr ?? 0, usdEquivalent: result?.quote.usdEquivalent ?? 0 }}
+                  values={watched}
+                />
+              </div>
             </div>
           )}
         </div>

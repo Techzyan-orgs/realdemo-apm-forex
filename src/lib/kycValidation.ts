@@ -2,6 +2,7 @@
  * Contextual KYC validation shared by the KYC form (client) and kycIntake (server).
  * Pure - no IO. Requiredness comes from requiredKycFields()/requiredDocuments() in compliance.ts.
  */
+import { COMPLIANCE } from "@/config/compliance";
 import {
   cashPayoutAllowed,
   checkDestination,
@@ -132,22 +133,26 @@ export function requiredDocsFor(v: KycValues, c: ValidationCtx): DocumentCode[] 
 
 export type KycErrors = { fields: Record<string, string>; docs: Partial<Record<DocumentCode, string>> };
 
-/** Pickup-slot + travel checks shared by full KYC and "Skip and place order". */
-function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<string, string>, keepPickupDate?: string | null) {
-  const now = c.now ?? new Date();
-  const today = istDateKey(now);
-  if (c.side === "BUY") {
-    if (blank(v.destination_country)) out.destination_country ??= "Destination country is required";
-    else {
-      const d = checkDestination(v.destination_country);
-      if (d.status === "fail") out.destination_country = d.message;
-    }
-    if (blank(v.travel_date)) out.travel_date ??= "Travel date is required";
-    else {
-      const t = checkTravelDate(v.travel_date!, now);
-      if (t.status === "fail") out.travel_date = t.message;
-    }
+function validateDestination(v: KycValues, c: ValidationCtx, out: Record<string, string>) {
+  if (c.side !== "BUY") return;
+  if (blank(v.destination_country)) out.destination_country ??= "Destination country is required";
+  else {
+    const d = checkDestination(v.destination_country);
+    if (d.status === "fail") out.destination_country = d.message;
   }
+}
+
+function validateTravelDate(v: KycValues, c: ValidationCtx, out: Record<string, string>) {
+  if (c.side !== "BUY") return;
+  if (blank(v.travel_date)) out.travel_date ??= "Travel date is required";
+  else {
+    const t = checkTravelDate(v.travel_date!, c.now ?? new Date());
+    if (t.status === "fail") out.travel_date = t.message;
+  }
+}
+
+function validateSlot(v: KycValues, c: ValidationCtx, out: Record<string, string>, keepPickupDate?: string | null) {
+  const today = istDateKey(c.now ?? new Date());
   if (c.fulfilment === "STORE_PICKUP") {
     if (blank(v.store_id)) out.store_id ??= "Choose a store";
     if (blank(v.pickup_date)) out.pickup_date ??= "Choose a pickup date";
@@ -157,10 +162,18 @@ function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<strin
   }
 }
 
-/** Minimal validation for "Skip and place order": KYC later online (Courier) or at the counter (Store Pickup). */
+/**
+ * "Skip and place order": only the destination, and for Store Pickup the store and pickup date. The
+ * travel details are asked on the payment page (lib/travelDetails.ts) or in the KYC, so a departure
+ * date already typed in the form plays no part here.
+ */
 export function validateSkip(v: KycValues, c: ValidationCtx): Record<string, string> {
   const out: Record<string, string> = {};
-  validateSlotAndTravel(v, c, out);
+  validateDestination(v, c, out);
+  validateSlot({ ...v, travel_date: undefined }, c, out);
+  // no departure date to compare with yet, but it can be at most this far away
+  if (c.side === "BUY" && v.pickup_date && !out.pickup_date && c.fulfilment === "STORE_PICKUP" && checkTravelDate(v.pickup_date, c.now ?? new Date()).status === "fail")
+    out.pickup_date = `Choose a pickup date within ${COMPLIANCE.maxDaysBeforeTravel} days`;
   return out;
 }
 
@@ -207,7 +220,9 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
   if (c.side === "SELL" && v.payout_mode === "CASH_PAYOUT" && !cashPayoutAllowed(c.usdEquivalent, residencyFromLabel(v.residential_status)))
     fields.payout_mode = "Cash payout is not permitted for this amount (RBI SELL-1). Choose bank transfer or cheque/DD.";
 
-  validateSlotAndTravel(v, c, fields, opts.staff ? opts.bookedPickupDate : null);
+  validateDestination(v, c, fields);
+  validateTravelDate(v, c, fields);
+  validateSlot(v, c, fields, opts.staff ? opts.bookedPickupDate : null);
 
   // declarations (staff mode records them as made at the counter, but they are still required)
   if (c.side === "BUY" && !v.lrs_declaration) fields.lrs_declaration = "Please accept the Form A2 cum LRS declaration";
