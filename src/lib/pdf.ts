@@ -147,10 +147,6 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
   const money = paymentFacts(o);
   w.kv("Payment", `${o.paymentStatus}${o.paymentMode ? ` (${o.paymentMode})` : ""}${o.paidAt ? ` at ${ist(o.paidAt)}` : ""}`);
   if (o.payerName) w.kv("Payer (PAY-2)", `${o.payerName}${o.payerAccount ? ` / ${o.payerAccount}` : ""} - name check: ${money.payerCheck?.toLowerCase().replace(/_/g, " ") ?? "-"}`);
-  if (money.balanceDueInr) w.kv("Balance due", inr(money.balanceDueInr));
-  if (money.excessPaidInr) w.kv("Excess to return", inr(money.excessPaidInr));
-  if (money.refundDue) w.kv("Refund due", inr(money.refundDueInr));
-  if (money.refundSentAt) w.kv("Refund sent", `${inr(money.refundSentInr)} at ${ist(new Date(money.refundSentAt))}, reference ${money.refundReference ?? "-"}, by ${money.refundSentBy ?? "-"}`);
   if (o.courierName) w.kv("Courier", `${o.courierName}, AWB ${o.courierAwb ?? "-"}, dispatched ${ist(o.dispatchedAt)}`);
   if (o.handedOverAt) w.kv("Handed over", ist(o.handedOverAt));
   const flags = (o.flags as unknown as string[]) ?? [];
@@ -166,7 +162,13 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
   w.kv("GST taxable value", inr(num(o.gstTaxableValueInr)));
   w.kv("GST", inr(num(o.gstInr)));
   if (num(o.tcsInr) > 0) w.kv("TCS", inr(num(o.tcsInr)));
-  w.kv(o.side === "BUY" ? "Amount payable" : "Amount receivable", inr(num(o.totalInr)));
+  // same words as the KYC page and the order drawer
+  w.kv(o.side === "SELL" ? "Amount receivable" : money.amountPaidInr === null ? "Amount payable" : "Order total", inr(num(o.totalInr)));
+  if (money.amountPaidInr !== null) w.kv("Amount paid", inr(money.amountPaidInr));
+  if (money.balanceDueInr) w.kv("Balance due", inr(money.balanceDueInr));
+  if (money.excessPaidInr) w.kv("Overpaid", inr(money.excessPaidInr));
+  if (money.refundDue) w.kv("Refund due", inr(money.refundDueInr));
+  if (money.refundSentAt) w.kv("Refund sent", `${inr(money.refundSentInr)} at ${ist(new Date(money.refundSentAt))}, reference ${money.refundReference ?? "-"}, by ${money.refundSentBy ?? "-"}`);
   w.kv("USD equivalent", `USD ${num(o.usdEquivalent).toLocaleString("en-IN")}`);
 
   for (const g of kycFieldGroups(o)) {
