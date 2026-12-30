@@ -62,11 +62,12 @@ export function HistoryFilters({ presets, purposes, currencies }: { presets: rea
             onChange={(e) => setQ(e.target.value)}
           />
         </form>
-        <div className="flex gap-1" role="group" aria-label="Quick status">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Quick status">
           {[
             { v: "ongoing", l: "Ongoing" },
             { v: "completed", l: "Completed" },
             { v: "refund", l: "Refund due" },
+            { v: "refund_sent", l: "Refund sent" },
           ].map((c) => (
             <button
               key={c.v}

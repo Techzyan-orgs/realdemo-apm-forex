@@ -18,6 +18,8 @@ export type OrderActions = {
   settle: { kind: "COLLECT" | "RETURN"; amountInr: number } | null;
   /** refundInr: what becomes "Refund due" when the order is cancelled */
   cancel: { refundInr: number; dispatched: boolean } | null;
+  /** cancelled after payment, money not recorded as returned yet. customer: KYC name, if given */
+  refund: { amountInr: number; customer: string | null; payer: string | null } | null;
 };
 
 export type ActionRow = PaymentRow & {
@@ -71,6 +73,9 @@ export function orderActions(o: ActionRow): OrderActions {
       ? { kind: f.balanceDueInr > 0 ? "COLLECT" : "RETURN", amountInr: f.balanceDueInr || f.excessPaidInr }
       : null,
     cancel: allowed({ type: "CANCEL" }) ? { refundInr: f.amountPaidInr ?? 0, dispatched: m.dispatched } : null,
+    refund: allowed({ type: "REFUND_SENT", reference: "any reference" })
+      ? { amountInr: f.refundDueInr, customer: o.kyc?.fullName || null, payer: o.payerName }
+      : null,
   };
 }
 

@@ -10,7 +10,7 @@ export const LIVE_EXCLUDED = ["HANDED_OVER", "CANCELLED"];
 export const COMPLETED_STATUSES = ["HANDED_OVER"];
 export const ONGOING_STATUSES = ORDER_STATUSES.filter((s) => !["HANDED_OVER", "CANCELLED"].includes(s));
 export const PAGE_SIZE = 50;
-const CHIPS = ["ongoing", "completed", "refund"] as const;
+const CHIPS = ["ongoing", "completed", "refund", "refund_sent"] as const;
 
 export const DATE_PRESETS = [
   { value: "today", label: "Today" },
@@ -112,7 +112,8 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
   if (f.status.length) and.push({ status: { in: f.status } });
   if (f.chip === "ongoing") and.push({ status: { in: [...ONGOING_STATUSES] } });
   if (f.chip === "completed") and.push({ status: { in: COMPLETED_STATUSES } });
-  if (f.chip === "refund") and.push({ refundDueAt: { not: null } });
+  if (f.chip === "refund") and.push({ refundDueAt: { not: null }, refundSentAt: null });
+  if (f.chip === "refund_sent") and.push({ refundSentAt: { not: null } });
   if (f.side === "BUY" || f.side === "SELL") and.push({ side: f.side });
   if (f.fulfilment === "COURIER" || f.fulfilment === "STORE_PICKUP") and.push({ fulfilment: f.fulfilment });
   if (f.purpose) and.push({ purpose: f.purpose });
@@ -136,6 +137,10 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
   return and.length ? { AND: and } : {};
 }
 
+/** an order in the admin lists, with what staff can do about it now */
+export type AdminLiveOrder = LiveOrderDTO & { actions: OrderActions };
+const withActions = (o: Parameters<typeof toLiveOrderDto>[0]): AdminLiveOrder => ({ ...toLiveOrderDto(o), actions: orderActions(o) });
+
 export async function listHistory(f: HistoryFilters) {
   const where = historyWhere(f);
   const [rows, total, agg] = await Promise.all([
@@ -144,7 +149,7 @@ export async function listHistory(f: HistoryFilters) {
     prisma.order.aggregate({ where, _sum: { totalInr: true, gstInr: true, serviceChargeInr: true } }),
   ]);
   return {
-    orders: rows.map(toLiveOrderDto),
+    orders: rows.map(withActions),
     total,
     page: f.page,
     pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
@@ -157,8 +162,6 @@ export async function listHistory(f: HistoryFilters) {
   };
 }
 
-/** a live order with what staff can do about it now */
-export type AdminLiveOrder = LiveOrderDTO & { actions: OrderActions };
 
 export async function listLive(): Promise<AdminLiveOrder[]> {
   const rows = await prisma.order.findMany({
@@ -166,7 +169,7 @@ export async function listLive(): Promise<AdminLiveOrder[]> {
     include: liveOrderInclude,
     orderBy: { createdAt: "asc" },
   });
-  return rows.map((o) => ({ ...toLiveOrderDto(o), actions: orderActions(o) }));
+  return rows.map(withActions);
 }
 
 const csvCell = (v: unknown) => {
@@ -180,6 +183,8 @@ export const CSV_HEADER = [
   "Order ID", "Placed (IST)", "Side", "Status", "Fulfilment", "Purpose", "Destination", "Customer", "Mobile",
   "PAN (masked)", "Passport (masked)", "Currency lines", "Gross INR", "Service charge INR", "GST INR", "TCS INR",
   "Total INR", "USD equivalent", "KYC", "Payment", "Payment mode", "High value", "Flags", "Handed over (IST)",
+  // appended, so the columns above keep their place
+  "Refund due INR", "Refund sent INR", "Refund sent (IST)", "Refund reference",
 ];
 
 export async function exportCsv(f: HistoryFilters) {
@@ -192,6 +197,7 @@ export async function exportCsv(f: HistoryFilters) {
       o.panMasked, o.passportMasked, o.lines.map((l) => `${l.currency} ${l.forexAmount}`).join(" + "), o.grossInr, o.serviceChargeInr,
       o.gstInr, o.tcsInr, o.totalInr, o.usdEquivalent, o.kycStatus, o.paymentStatus, o.paymentMode ?? "", o.isHighValue ? "yes" : "no",
       o.flags.join("|"), fmt(o.handedOverAt),
+      o.refundDueInr || "", o.refundSentInr || "", fmt(o.refundSentAt), o.refundReference,
     ].map(csvCell).join(","),
   );
   return { csv: [CSV_HEADER.map(csvCell).join(","), ...lines].join("\r\n") + "\r\n", count: rows.length, refs: rows.map((r) => r.ref) };

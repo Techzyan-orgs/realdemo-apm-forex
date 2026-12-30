@@ -52,6 +52,7 @@ export function MoneyBadges({ money: m }: { money: PaymentFacts }) {
       {m.balanceDueInr > 0 && <Badge tone="danger" className="num">Balance due {formatMoney(m.balanceDueInr)}</Badge>}
       {m.excessPaidInr > 0 && <Badge tone="warn" className="num">Overpaid {formatMoney(m.excessPaidInr)}</Badge>}
       {m.refundDue && <Badge tone="danger" className="num">Refund due {formatMoney(m.refundDueInr)}</Badge>}
+      {m.refundSentAt && <Badge tone="success" className="num">Refund sent {formatMoney(m.refundSentInr)}</Badge>}
     </>
   );
 }

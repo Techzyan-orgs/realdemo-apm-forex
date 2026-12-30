@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /* ---------- a one-order, in-memory stand-in for the database ---------- */
 
 type Rec = Record<string, unknown>;
-const h = vi.hoisted(() => ({ order: null as Record<string, unknown> | null, events: [] as Record<string, unknown>[], audits: [] as Record<string, unknown>[] }));
+const h = vi.hoisted(() => ({ order: null as Record<string, unknown> | null, list: [] as unknown[], events: [] as Record<string, unknown>[], audits: [] as Record<string, unknown>[] }));
 
 vi.mock("@/lib/db", () => {
   const row = ({ data }: { data: Rec }) => data;
@@ -11,7 +11,9 @@ vi.mock("@/lib/db", () => {
     $executeRaw: async () => 1,
     order: {
       findUnique: async ({ where }: { where: { id: string } }) => (h.order && h.order.id === where.id ? structuredClone(h.order) : null),
-      findMany: async () => [],
+      findMany: async () => h.list,
+      count: async () => h.list.length,
+      aggregate: async () => ({ _sum: {} }),
       update: async (a: { data: Rec }) => structuredClone(Object.assign(h.order!, row(a))),
     },
     kycRecord: { update: async (a: { data: Rec }) => Object.assign(h.order!.kyc as Rec, row(a)) },
@@ -24,9 +26,10 @@ vi.mock("@/lib/db", () => {
 import { PATCH } from "@/app/api/admin/orders/[id]/route";
 import { POST as cancel } from "@/app/api/admin/orders/[id]/cancel/route";
 import { POST as handOver } from "@/app/api/admin/orders/[id]/hand-over/route";
+import { POST as refundSent } from "@/app/api/admin/orders/[id]/refund-sent/route";
 import { POST as settle } from "@/app/api/admin/orders/[id]/settle-balance/route";
 import { orderActions, type ActionRow } from "@/lib/adminOrderActions";
-import { historyWhere, parseHistoryFilters } from "@/lib/adminOrders";
+import { CSV_HEADER, exportCsv, historyWhere, listHistory, parseHistoryFilters } from "@/lib/adminOrders";
 import { transition, toMachineOrder } from "@/lib/orderMachine";
 
 /** courier BUY order: KYC approved, paid in full by the applicant */
@@ -37,6 +40,7 @@ const row = (o: Rec = {}, kyc: Rec = {}) =>
     kyc: { id: "k1", status: "APPROVED", fullName: "Asha Verma", originalsSighted: false, residentialStatus: "Resident Indian", ...kyc },
     ...o,
   }) as unknown as ActionRow & Rec;
+const cancelled = { status: "CANCELLED", refundDueAt: new Date("2026-12-30T05:00:00Z") };
 const mismatch = { payerName: "Ravi Kumar", payerMatchesApplicant: false };
 
 describe("orderActions", () => {
@@ -76,7 +80,7 @@ describe("orderActions", () => {
       for (const kyc of ["NOT_SUBMITTED", "SUBMITTED", "APPROVED", "REJECTED"])
         for (const paymentStatus of ["NOT_DUE", "PENDING", "PAID"])
           for (const fulfilment of ["COURIER", "STORE_PICKUP"])
-            for (const extra of [{}, mismatch, { totalInr: 52000 }, { totalInr: 48000 }]) {
+            for (const extra of [{}, mismatch, { totalInr: 52000 }, { totalInr: 48000 }, { refundDueAt: new Date() }, { refundDueAt: new Date(), refundSentAt: new Date() }]) {
               const o = row({ side, status, paymentStatus, fulfilment, dispatchedAt: status === "DISPATCHED" ? new Date() : null, ...extra }, { status: kyc });
               const m = toMachineOrder(o);
               const a = orderActions(o);
@@ -89,9 +93,10 @@ describe("orderActions", () => {
               expect(a.release?.ready && a.release.action === "HAND_OVER" ? true : false).toBe(hand);
               expect(!!a.settle).toBe(transition(m, { type: "SETTLE_BALANCE" }).ok);
               expect(!!a.cancel).toBe(transition(m, { type: "CANCEL" }).ok);
+              expect(!!a.refund).toBe(transition(m, { type: "REFUND_SENT", reference: "UTR12345" }).ok);
               n++;
             }
-    expect(n).toBe(2 * 9 * 4 * 3 * 2 * 4);
+    expect(n).toBe(2 * 9 * 4 * 3 * 2 * 6);
   });
 
   it("offers payer, balance and cancel actions with what the dialogs must show", () => {
@@ -101,14 +106,47 @@ describe("orderActions", () => {
     expect(orderActions(row({ totalInr: 52500.5 })).settle).toEqual({ kind: "COLLECT", amountInr: 2500.5 });
     expect(orderActions(row({ totalInr: 48000 })).settle).toEqual({ kind: "RETURN", amountInr: 2000 });
     expect(orderActions(row({ status: "PLACED", paymentStatus: "NOT_DUE" })).cancel).toEqual({ refundInr: 0, dispatched: false });
-    expect(orderActions(row({ status: "CANCELLED", ...mismatch, refundDueAt: new Date() }))).toEqual({ release: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null });
+    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null });
+  });
+
+  it("offers the refund only on a cancelled, paid order until it is recorded as sent", () => {
+    expect(orderActions(row()).refund).toBeNull();
+    // what was paid counts, not the total; both names, because the money goes back to the payer
+    expect(orderActions(row({ ...cancelled, ...mismatch, totalInr: 52000 }))).toEqual({
+      release: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null,
+      refund: { amountInr: 50000, customer: "Asha Verma", payer: "Ravi Kumar" },
+    });
+    expect(orderActions(row(cancelled, { status: "NOT_SUBMITTED", fullName: null })).refund).toMatchObject({ customer: null, payer: "Asha Verma" });
+    expect(orderActions(row({ ...cancelled, refundSentAt: new Date(), refundSentInr: 50000 })).refund).toBeNull();
   });
 });
 
-describe("Refund due filter", () => {
-  it("is a quick filter in the URL", () => {
-    expect(historyWhere(parseHistoryFilters({ chip: "refund" }))).toEqual({ AND: [{ refundDueAt: { not: null } }] });
+describe("Refund filters", () => {
+  it("lists refunds still due, and sent ones separately", () => {
+    expect(historyWhere(parseHistoryFilters({ chip: "refund" }))).toEqual({ AND: [{ refundDueAt: { not: null }, refundSentAt: null }] });
+    expect(historyWhere(parseHistoryFilters({ chip: "refund_sent" }))).toEqual({ AND: [{ refundSentAt: { not: null } }] });
     expect(parseHistoryFilters({ chip: "nonsense" }).chip).toBeUndefined();
+  });
+});
+
+describe("Order History list and CSV", () => {
+  const f = parseHistoryFilters({});
+  const listed = (o: Rec) => row({ ref: "APB-1", createdAt: new Date("2026-12-30T04:00:00Z"), mobile: "+919876543210", purpose: "LEISURE", lines: [], flags: [], ...cancelled, ...o });
+  afterEach(() => void (h.list = []));
+
+  it("offers the refund button on the row only while the refund is due", async () => {
+    h.list = [listed({}), listed({ refundSentAt: new Date(), refundSentInr: 50000 })];
+    expect((await listHistory(f)).orders.map((o) => !!o.actions.refund)).toEqual([true, false]);
+  });
+
+  it("exports what is still due and what was sent, in columns added at the end", async () => {
+    expect(CSV_HEADER.slice(-5)).toEqual(["Handed over (IST)", "Refund due INR", "Refund sent INR", "Refund sent (IST)", "Refund reference"]);
+    const sentAt = new Date("2026-12-30T06:00:00Z");
+    h.list = [listed({}), listed({ refundSentAt: sentAt, refundSentInr: 50000, refundReference: "=UTR1", refundSentBy: "Owner" }), row({ ...listed({}), status: "PAID", refundDueAt: null })];
+    const [, due, sent, none] = (await exportCsv(f)).csv.split("\r\n");
+    expect(due.endsWith(",,50000,,,")).toBe(true);
+    expect(sent).toMatch(/,,,50000,"30\/12\/2026, 11:30:00 am",'=UTR1$/); // a reference cannot act as a formula
+    expect(none.endsWith(",,,,,")).toBe(true);
   });
 });
 
@@ -133,6 +171,11 @@ describe("admin action routes", () => {
     const before = structuredClone(h.order);
     expect((await cancel(req({ reason: "Customer asked" }), ctx())).status).toBe(401);
     expect((await settle(req(settleBody), ctx())).status).toBe(401);
+    h.order = row(cancelled);
+    const due = structuredClone(h.order);
+    expect((await refundSent(req({ reference: "UTR 778899", amount_inr: 50000 }), ctx())).status).toBe(401);
+    expect(h.order).toEqual(due);
+    h.order = structuredClone(before);
     expect((await PATCH(req({ payer_matches_applicant: true }, "PATCH"), ctx())).status).toBe(401);
     expect(h.order).toEqual(before);
     expect(h.audits).toHaveLength(0);
@@ -152,6 +195,30 @@ describe("admin action routes", () => {
     expect((await read(await cancel(req({ reason: "Duplicate" }), ctx()))).body.refundDueInr).toBe(0);
     expect((await read(await cancel(req({ reason: "Again" }), ctx()))).body.error.code).toBe("TERMINAL");
     expect((await cancel(req({ reason: "Duplicate" }), ctx("nope"))).status).toBe(404);
+    expect(h.audits).toHaveLength(1);
+  });
+
+  it("refund sent: records the amount and reference once, with who did it", async () => {
+    const body = { reference: "  UTR 778899 ", amount_inr: 50000 };
+    const code = async (b: unknown) => {
+      const r = await read(await refundSent(req(b), ctx()));
+      return [r.status, r.body.error?.code];
+    };
+    expect(await code(body)).toEqual([409, "NO_REFUND_DUE"]); // not cancelled
+    h.order = row(cancelled);
+    expect(await code({ ...body, reference: "123" })).toEqual([409, "REFERENCE_REQUIRED"]);
+    expect(await code({ ...body, reference: "x".repeat(61) })).toEqual([409, "REFERENCE_REQUIRED"]);
+    expect(await code({ amount_inr: 50000 })).toEqual([409, "REFERENCE_REQUIRED"]);
+    expect(await code({ ...body, amount_inr: 49000 })).toEqual([409, "AMOUNT_CHANGED"]);
+    expect(await code({ reference: "UTR 778899" })).toEqual([400, "VALIDATION"]);
+    expect((await refundSent(req(body), ctx("nope"))).status).toBe(404);
+    expect([h.events, h.audits]).toEqual([[], []]);
+
+    expect(await read(await refundSent(req(body), ctx()))).toEqual({ status: 200, body: { ok: true, status: "CANCELLED" } });
+    expect(h.order).toMatchObject({ refundSentAt: expect.any(Date), refundSentInr: 50000, refundReference: "UTR 778899", refundSentBy: "Admin (auth disabled)" });
+    expect(h.events).toEqual([expect.objectContaining({ type: "payment.refund_sent", actor: "ADMIN", message: "Refund of INR 50,000 sent (reference UTR 778899)" })]);
+    expect(h.audits).toEqual([expect.objectContaining({ entityId: "o1", actor: "Admin (auth disabled)", after: expect.objectContaining({ refundSentInr: 50000, reference: "UTR 778899" }) })]);
+    expect(await code(body)).toEqual([409, "REFUND_ALREADY_SENT"]);
     expect(h.audits).toHaveLength(1);
   });
 

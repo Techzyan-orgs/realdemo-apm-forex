@@ -5,6 +5,7 @@ import { Download } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { HistoryFilters } from "@/components/admin/HistoryFilters";
 import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
+import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
 import { KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { Badge } from "@/components/ui/Badge";
 import { PURPOSES, purposeLabel } from "@/data/purposes";
@@ -87,6 +88,8 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                         <a href={`/admin/orders/${o.id}/kyc`} target="_blank" rel="noopener" className="font-semibold num text-ink hover:text-accent" data-ref={o.ref}>{o.ref}</a>
                         {o.isHighValue && <Badge tone="warn" className="-ml-0.5">High</Badge>}
                       </div>
+                      {/* first column: always in view, the table can be wider than the screen */}
+                      {o.actions.refund && <div className="mt-1.5 pl-9"><OrderMoneyActions order={o} /></div>}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap text-ink-muted num">{formatDateTime(o.createdAt)}</td>
                     <td className="px-3 py-2">

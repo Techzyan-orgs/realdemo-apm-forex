@@ -69,7 +69,7 @@ for (const [what, short, button, done] of [
     await expect(page.getByRole("region", { name: `Details for order ${o.ref}` }).getByText(done)).toBeVisible();
   });
 
-test("cancelling a paid order from the drawer makes it refund due, and History finds it", async ({ page }) => {
+test("cancelling a paid order makes it refund due; staff record the refund and the customer sees it", async ({ page }) => {
   const o = await paidOrder(page, "Cancel Person");
   await gotoAdmin(page);
   const row = page.locator(`tr[data-order-ref="${o.ref}"]`);
@@ -89,6 +89,25 @@ test("cancelling a paid order from the drawer makes it refund due, and History f
   await expect(page).toHaveURL(/chip=refund/);
   const found = page.locator("tbody tr", { has: page.locator(`[data-ref="${o.ref}"]`) });
   await expect(found.getByText(/^Refund due ₹/)).toBeVisible();
+
+  await found.getByRole("button", { name: "Mark refund as sent" }).click();
+  await expect(dlg).toContainText("The app does not send the money.");
+  await expect(dlg).toContainText("Cancel Person");
+  await dlg.getByLabel("Bank reference (UTR)").fill("UTR778899");
+  await expect(dlg.getByRole("button", { name: "Mark refund as sent" })).toBeDisabled(); // needs the tick too
+  await dlg.getByRole("checkbox").check();
+  await dlg.getByRole("button", { name: "Mark refund as sent" }).click();
+  await expect(found).toHaveCount(0);
+
+  await page.getByRole("group", { name: "Quick status" }).getByRole("button", { name: "Refund sent" }).click();
+  await expect(found.getByText(/^Refund sent ₹/)).toBeVisible();
+  await expect(found.getByRole("button", { name: "Mark refund as sent" })).toHaveCount(0);
+
+  const { mobile } = await prisma.order.findUniqueOrThrow({ where: { id: o.id } });
+  const { token } = await (await page.request.post("/api/track", { data: { ref: o.ref, mobile } })).json();
+  await page.goto(`/order/${o.ref}?t=${token}`);
+  await expect(page.getByText(/^Refund sent: ₹/)).toBeVisible();
+  await expect(page.getByTestId("refund-reference")).toContainText("UTR778899");
 });
 
 test("hand-over dialog left open while the customer pays online: refused clearly, then handed over without a payment mode", async ({ page }) => {

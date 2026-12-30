@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AlertTriangle, IndianRupee, UserCheck } from "lucide-react";
+import { AlertTriangle, IndianRupee, Undo2, UserCheck } from "lucide-react";
 import { postJson } from "@/components/admin/OrderActionDialogs";
 import { useOrderChanged } from "@/components/admin/orderRowContext";
 import { formatMoney } from "@/components/admin/pills";
@@ -14,14 +14,15 @@ type Order = { id: string; ref: string; actions: OrderActions };
 type DialogProps<T> = { order: Order; data: T; onClose: () => void };
 
 /**
- * "Confirm payer" and "Settle balance" for one order, shown only while the server accepts them.
+ * "Confirm payer", "Settle balance" and "Mark refund as sent" for one order, shown only while the server accepts them.
  * An open dialog keeps the names / amount it was opened with: the server refuses if they changed.
  */
 export function OrderMoneyActions({ order, withdraw = false }: { order: Order; withdraw?: boolean }) {
-  const { confirmPayer, withdrawPayer, settle } = order.actions;
+  const { confirmPayer, withdrawPayer, settle, refund } = order.actions;
   const [dialog, setDialog] = useState<
     | { kind: "payer"; data: NonNullable<OrderActions["confirmPayer"]>; confirm: boolean }
     | { kind: "settle"; data: NonNullable<OrderActions["settle"]> }
+    | { kind: "refund"; data: NonNullable<OrderActions["refund"]> }
     | null
   >(null);
   const changed = useOrderChanged();
@@ -47,8 +48,14 @@ export function OrderMoneyActions({ order, withdraw = false }: { order: Order; w
           <IndianRupee className="h-3.5 w-3.5" /> {settle.kind === "COLLECT" ? "Settle balance" : "Settle excess"}
         </Button>
       )}
+      {refund && (
+        <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: "refund", data: refund })}>
+          <Undo2 className="h-3.5 w-3.5" /> Mark refund as sent
+        </Button>
+      )}
       {dialog?.kind === "payer" && <PayerDialog order={order} data={dialog.data} confirm={dialog.confirm} onClose={close} />}
       {dialog?.kind === "settle" && <SettleDialog order={order} data={dialog.data} onClose={close} />}
+      {dialog?.kind === "refund" && <RefundDialog order={order} data={dialog.data} onClose={close} />}
     </>
   );
 }
@@ -148,6 +155,61 @@ function SettleDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
   );
 }
 
+/** Records a refund staff already made. Set once: there is no way back, so the dialog says so. */
+function RefundDialog({ order, data, onClose }: DialogProps<NonNullable<OrderActions["refund"]>>) {
+  const toast = useToast();
+  const [reference, setReference] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const amount = formatMoney(data.amountInr);
+  const { length } = reference.trim();
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/refund-sent`, { reference, amount_inr: data.amountInr });
+    setBusy(false);
+    if (!ok) return setError(json.error?.message ?? "Not saved");
+    toast({ title: `Refund of ${amount} recorded as sent - ${order.ref}`, tone: "success" });
+    onClose();
+  }
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Mark refund as sent" description={`Order ${order.ref} · This cannot be undone.`} size="sm" mobileSheet={false}>
+      <form onSubmit={submit} className="flex flex-col gap-4 p-5">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-xl border border-line bg-bg p-3 text-sm">
+          <dt className="text-ink-muted">Refund</dt>
+          <dd className="text-xl leading-6 font-bold num">{amount}</dd>
+          <dt className="text-ink-muted">Customer</dt>
+          <dd className="font-semibold break-words">{data.customer ?? "Name not recorded (no KYC)"}</dd>
+          {data.payer && (
+            <>
+              <dt className="text-ink-muted">Paid by</dt>
+              <dd className="font-semibold break-words">{data.payer}</dd>
+            </>
+          )}
+        </dl>
+        <p className="flex items-start gap-2 rounded-xl border border-warn/20 bg-warn-soft p-3 text-sm">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
+          <span><strong>The app does not send the money.</strong> Send it from your bank first, then record it here.</span>
+        </p>
+        <Field label="Bank reference (UTR)" required hint="4 to 60 characters. The customer sees it on their order page.">
+          {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} autoComplete="off" required />}
+        </Field>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={sent} onChange={(e) => setSent(e.target.checked)} />
+          I have sent {amount} to the customer
+        </label>
+        <p aria-live="polite" className="text-sm text-danger">{error}</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+          <Button type="submit" disabled={busy || !sent || length < 4}>{busy ? "Saving…" : "Mark refund as sent"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /** Quiet text button; lives at the foot of the drawer, away from the everyday actions. */
 export function CancelOrder({ order }: { order: Order }) {
   const [data, setData] = useState<OrderActions["cancel"]>(null);
@@ -200,7 +262,7 @@ function CancelDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
           <p className="flex items-start gap-2 rounded-xl border border-warn/20 bg-warn-soft p-3 text-sm">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
             <span>
-              The customer has paid <strong className="num">{formatMoney(data.refundInr)}</strong>. The order will be marked <strong>Refund due</strong>. The app does not send the money back: you must return it yourself.
+              The customer has paid <strong className="num">{formatMoney(data.refundInr)}</strong>. The order will be marked <strong>Refund due</strong>. The app does not send the money back: you must return it yourself, then record it with <strong>Mark refund as sent</strong> in Order History.
             </span>
           </p>
         )}

@@ -97,7 +97,7 @@ export function OrderDrawer({
 function Details({ order: o }: { order: OrderDrawerDTO }) {
   const buy = o.side === "BUY";
   const { charges: c, kyc, payment, money, actions } = o;
-  const moneyBadges = money.paidKycPending || money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0 || money.refundDue;
+  const moneyBadges = money.paidKycPending || money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0 || money.refundDue || !!money.refundSentAt;
   const docs = o.documents.filter((d) => !d.superseded);
   const replaced = o.documents.length - docs.length;
   const submitted = kyc.status !== "NOT_SUBMITTED";
@@ -270,6 +270,13 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
               ["Reference", payment.reference],
               ...(payment.paidAt
                 ? ([["Paid", formatDateTime(payment.paidAt)]] as Row[])
+                : []),
+              ...(money.refundSentAt
+                ? ([
+                    ["Refund sent", `${formatMoney(money.refundSentInr)} · ${formatDateTime(money.refundSentAt)}`],
+                    ["Refund ref.", money.refundReference],
+                    ["Recorded by", money.refundSentBy],
+                  ] as Row[])
                 : []),
             ]}
           />
