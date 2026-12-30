@@ -56,6 +56,7 @@ export function KycForm({
   submit,
   skipRef,
   panOnFile,
+  panChangeable = false,
 }: {
   mode: KycFormMode;
   order: KycFormOrder;
@@ -66,12 +67,14 @@ export function KycForm({
   submit: (fd: FormData, kind: "FULL" | "SKIP") => Promise<SubmitResult>;
   /** checkout: lets the page banner trigger "Skip and place order"; `from` gets focus back if no order is placed */
   skipRef?: React.RefObject<((from: HTMLElement) => void) | null>;
-  /** masked PAN given at payment: shown read-only, never replaced here */
+  /** masked PAN on file: shown read-only, and kept when no other PAN is typed */
   panOnFile?: string | null;
+  /** offer "Change" next to it */
+  panChangeable?: boolean;
 }) {
   const staff = mode === "staff";
   const today = istDateKey(new Date());
-  const { register, control, setValue } = useForm<KycValues>({
+  const { register, control, setValue, setFocus } = useForm<KycValues>({
     defaultValues: {
       nationality: "Indian",
       residential_status: "Resident Indian",
@@ -96,14 +99,17 @@ export function KycForm({
     () => ({ side: order.side, fulfilment: order.fulfilment, purpose: order.purpose, grossInr: order.grossInr, usdEquivalent: order.usdEquivalent }),
     [order.side, order.fulfilment, order.purpose, order.grossInr, order.usdEquivalent],
   );
+  const kycOptions = { staff, panOnFile: !!panOnFile, bookedPickupDate: order.pickupDate };
+  const [changingPan, setChangingPan] = useState(false);
   const buy = order.side === "BUY";
   const courier = order.fulfilment === "COURIER";
   const store = order.fulfilment === "STORE_PICKUP";
   const required = requiredFieldsFor(values, ctx);
+  if (panOnFile) required.delete("pan"); // empty keeps the one on file
   const reqDocs = requiredDocsFor(values, ctx);
   const present = new Set<string>([...existingDocs, ...Object.keys(files).filter((k) => files[k as DocumentCode])]);
 
-  const live = attempt === "full" ? validateKyc(values, ctx, present, { staff, panOnFile: !!panOnFile }) : null;
+  const live = attempt === "full" ? validateKyc(values, ctx, present, kycOptions) : null;
   const skipErr = attempt === "skip" ? validateSkip(values, ctx) : null;
   const fieldErr: Record<string, string> = { ...(serverErr?.fields ?? {}), ...(live?.fields ?? {}), ...(skipErr ?? {}) };
   const docErr = (code: string) => (live?.docs as Record<string, string> | undefined)?.[code] ?? serverErr?.fields[`doc.${code}`];
@@ -136,7 +142,7 @@ export function KycForm({
     const v = { ...values, mobile: values.mobile ? `+91${tenDigits(values.mobile)}` : undefined };
     if (kind === "FULL") {
       setAttempt("full");
-      const e = validateKyc(values, ctx, present, { staff, panOnFile: !!panOnFile });
+      const e = validateKyc(values, ctx, present, kycOptions);
       const keys = [...Object.keys(e.fields), ...Object.keys(e.docs).map((d) => `doc.${d}`)];
       if (keys.length) return setTimeout(() => focusFirstError(keys), 0);
     } else {
@@ -346,10 +352,31 @@ export function KycForm({
           Identity
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {panOnFile ? (
-            <Field label="PAN" hint="Given at payment. Contact us if it is wrong.">
-              {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} value={panOnFile} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid="kyc-pan-on-file" />}
+          {panOnFile && !changingPan ? (
+            <Field label="PAN" hint={panChangeable ? "On file. It stays as it is unless you change it." : "Given at payment. Contact us if it is wrong."}>
+              {({ id, describedBy }) => (
+                <div className="flex gap-2">
+                  <Input id={id} aria-describedby={describedBy} value={panOnFile} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid="kyc-pan-on-file" />
+                  {panChangeable && (
+                    <Button variant="secondary" onClick={() => { setChangingPan(true); setTimeout(() => setFocus("pan"), 0); }} aria-label="Change PAN" data-testid="kyc-pan-change">
+                      Change
+                    </Button>
+                  )}
+                </div>
+              )}
             </Field>
+          ) : panOnFile ? (
+            <div>
+              {text("pan", "Corrected PAN", { upper: true, placeholder: "ABCDE1234F", hint: `Leave empty to keep ${panOnFile}.` })}
+              <button
+                type="button"
+                className="mt-1 text-xs font-medium text-accent underline underline-offset-2"
+                onClick={() => { setValue("pan", ""); setChangingPan(false); }}
+                data-testid="kyc-pan-keep"
+              >
+                Keep {panOnFile}
+              </button>
+            </div>
           ) : (
             text("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` })
           )}

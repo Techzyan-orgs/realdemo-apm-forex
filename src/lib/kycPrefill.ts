@@ -5,7 +5,8 @@ import type { KycValues } from "@/lib/kycValidation";
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : undefined);
 const s = (v: string | null) => v ?? undefined;
 
-/** KycRecord -> form values for re-submission / staff entry. Declarations are never prefilled. */
+/** KycRecord -> form values for re-submission / staff entry. Declarations are never prefilled, and neither is the
+ * PAN: the customer only ever sees it masked (KycForm panOnFile). */
 export function kycPrefill(k: KycRecord | null): Partial<KycValues> {
   if (!k) return {};
   const out: Partial<KycValues> = {
@@ -15,7 +16,6 @@ export function kycPrefill(k: KycRecord | null): Partial<KycValues> {
     nationality: s(k.nationality),
     residential_status: s(k.residentialStatus),
     email: s(k.email),
-    pan: s(k.pan),
     passport_number: s(k.passportNumber),
     passport_issue_date: day(k.passportIssueDate),
     passport_expiry_date: day(k.passportExpiryDate),

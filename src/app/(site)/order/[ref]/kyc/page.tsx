@@ -32,11 +32,8 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
     prisma.kycRecord.findUnique({ where: { orderId: order.id }, include: { documents: { where: { superseded: false }, select: { type: true } } } }),
     prisma.store.findMany({ select: { id: true, name: true, address: true, hours: true } }),
   ]);
-  const firstKyc = (kyc?.status ?? "NOT_SUBMITTED") === "NOT_SUBMITTED";
-  // before the first KYC a PAN can only have come from the payment page: masked, never sent in full
-  const panOnFile = firstKyc && kyc?.pan ? maskPan(kyc.pan) : null;
-  const prefill = kycPrefill(kyc);
-  if (panOnFile) delete prefill.pan;
+  // not by status: staff can reject a pickup order before any KYC was sent
+  const firstKyc = !kyc?.submittedAt;
 
   return (
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-24 sm:px-6 lg:pt-28">
@@ -66,9 +63,10 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
           }}
           stores={stores}
           existingDocs={kyc?.documents.map((d) => d.type) ?? []}
-          initialValues={prefill}
+          initialValues={kycPrefill(kyc)}
           restoreTyped={firstKyc}
-          panOnFile={panOnFile}
+          panOnFile={kyc?.pan ? maskPan(kyc.pan) : null}
+          panChangeable={!firstKyc}
         />
       </div>
     </main>

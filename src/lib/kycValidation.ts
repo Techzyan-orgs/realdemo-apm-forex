@@ -132,7 +132,7 @@ export function requiredDocsFor(v: KycValues, c: ValidationCtx): DocumentCode[] 
 export type KycErrors = { fields: Record<string, string>; docs: Partial<Record<DocumentCode, string>> };
 
 /** Pickup-slot + travel checks shared by full KYC and "Skip and place order". */
-function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<string, string>) {
+function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<string, string>, keepPickupDate?: string | null) {
   const now = c.now ?? new Date();
   const today = istDateKey(now);
   if (c.side === "BUY") {
@@ -150,6 +150,7 @@ function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<strin
   if (c.fulfilment === "STORE_PICKUP") {
     if (blank(v.store_id)) out.store_id ??= "Choose a store";
     if (blank(v.pickup_date)) out.pickup_date ??= "Choose a pickup date";
+    else if (v.pickup_date === keepPickupDate) return; // staff leave the booked slot as it is, even if it has passed
     else if (v.pickup_date! < today) out.pickup_date = "Pickup date cannot be in the past";
     else if (c.side === "BUY" && v.travel_date && v.pickup_date! > v.travel_date) out.pickup_date = "Pick up on or before your travel date";
   }
@@ -162,8 +163,16 @@ export function validateSkip(v: KycValues, c: ValidationCtx): Record<string, str
   return out;
 }
 
+export type KycOptions = {
+  staff?: boolean;
+  /** a PAN is on file (shown masked), so an empty field means "keep it" */
+  panOnFile?: boolean;
+  /** staff only: the order's own pickup date (YYYY-MM-DD), accepted unchanged even if it has passed */
+  bookedPickupDate?: string | null;
+};
+
 /** Full KYC validation. `docsPresent` = document codes uploaded (or already on file). */
-export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<string>, opts: { staff?: boolean; /** given at payment, shown masked */ panOnFile?: boolean } = {}): KycErrors {
+export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<string>, opts: KycOptions = {}): KycErrors {
   const now = c.now ?? new Date();
   const today = istDateKey(now);
   const fields: Record<string, string> = {};
@@ -196,7 +205,7 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
   if (c.side === "SELL" && v.payout_mode === "CASH_PAYOUT" && !cashPayoutAllowed(c.usdEquivalent, residencyFromLabel(v.residential_status)))
     fields.payout_mode = "Cash payout is not permitted for this amount (RBI SELL-1). Choose bank transfer or cheque/DD.";
 
-  validateSlotAndTravel(v, c, fields);
+  validateSlotAndTravel(v, c, fields, opts.staff ? opts.bookedPickupDate : null);
 
   // declarations (staff mode records them as made at the counter, but they are still required)
   if (c.side === "BUY" && !v.lrs_declaration) fields.lrs_declaration = "Please accept the Form A2 cum LRS declaration";

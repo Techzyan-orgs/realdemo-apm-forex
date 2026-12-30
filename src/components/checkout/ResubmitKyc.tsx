@@ -14,8 +14,10 @@ type Props = {
   initialValues: Partial<KycValues>;
   /** first KYC for an order placed with "Skip": prefill what was typed at checkout in this tab */
   restoreTyped: boolean;
-  /** masked PAN given at payment */
+  /** masked PAN from the payment page or an earlier KYC */
   panOnFile: string | null;
+  /** a rejected KYC may correct it; the first KYC may not replace the one given at payment */
+  panChangeable: boolean;
 };
 
 const noop = () => () => {};
@@ -30,7 +32,7 @@ export function ResubmitKyc(props: Props) {
   return <ResubmitForm {...props} />;
 }
 
-function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialValues, restoreTyped, panOnFile }: Props) {
+function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialValues, restoreTyped, panOnFile, panChangeable }: Props) {
   const router = useRouter();
   const [typed] = useState(() => {
     const kept = restoreTyped ? loadKycDraft(orderRef) : null;
@@ -60,7 +62,7 @@ function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialVal
           We filled in the details you typed at checkout. Please check them, then add your documents and declarations.
         </p>
       )}
-      <KycForm mode="resubmit" order={order} stores={stores} existingDocs={existingDocs} initialValues={{ ...initialValues, ...typed }} submit={submit} panOnFile={panOnFile} />
+      <KycForm mode="resubmit" order={order} stores={stores} existingDocs={existingDocs} initialValues={{ ...initialValues, ...typed }} submit={submit} panOnFile={panOnFile} panChangeable={panChangeable} />
     </>
   );
 }
