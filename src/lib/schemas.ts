@@ -201,6 +201,14 @@ export const otpVerifySchema = z.object({
   code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code"),
 });
 
+/** saved details of a returning customer: the proof from /api/otp/verify, never an order or document id */
+export const savedDetailsSchema = z.object({
+  mobile: mobileSchema,
+  otp: z.string().min(10).max(200),
+  ref: z.string().trim().toUpperCase().max(40).optional(),
+  token: z.string().max(80).optional(),
+});
+
 export const callbackSchema = z.object({
   name: z.string().trim().min(2, "Enter your name").max(80),
   /** any country code, stored as E.164; +91 numbers keep the strict mobile check */
@@ -263,6 +271,8 @@ export const payStartSchema = z.object({
     .transform((v) => v || undefined)
     .refine((v) => !v || PAN_RE.test(v), { message: "PAN must look like ABCDE1234F" }),
   /** only when the order has no valid departure date yet; checked by lib/travelDetails.ts */
+  /** use the saved PAN shown masked; the value ties it to the details the customer saw */
+  saved_pan: z.string().max(100).optional(),
   travel_date: optDate,
   return_date: optDate,
   ticket_number: z.string().trim().max(60, "Use up to 60 characters").toUpperCase().optional().transform((v) => v || undefined),

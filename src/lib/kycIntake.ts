@@ -8,7 +8,8 @@ import { COMPLIANCE } from "@/config/compliance";
 import { DOCUMENT_CODES, maxFilesFor, shortDocumentLabel, type DocumentCode } from "@/lib/compliance";
 import { hasErrors, validateKyc, validateSkip, type KycErrors, type KycOptions, type KycValues, type ValidationCtx } from "@/lib/kycValidation";
 import { declarationsSchema, kycFieldsSchema } from "@/lib/schemas";
-import { compressDocumentImage, sanitizeFilename, sniffMime, storage } from "@/lib/storage";
+import { prisma } from "@/lib/db";
+import { compressDocumentImage, sanitizeFilename, sha256, sniffMime, storage } from "@/lib/storage";
 import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/imageShrink";
 
 export class IntakeError extends Error {
@@ -86,17 +87,28 @@ export async function readDocuments(form: FormData): Promise<IncomingFile[]> {
   return out;
 }
 
-export async function storeDocuments(files: IncomingFile[]): Promise<StoredDoc[]> {
+/**
+ * Store the uploaded files. A file identical to one already on file for this mobile number, or picked
+ * twice in this form, is stored once: the new record points to the same stored file.
+ */
+export async function storeDocuments(files: IncomingFile[], mobile: string): Promise<StoredDoc[]> {
+  if (!files.length) return [];
   const s = storage();
   const out: StoredDoc[] = [];
+  const known = new Map<string, string>();
   for (const f of files) {
     const small = await compressDocumentImage(f.data, f.mime);
     const data = small?.data ?? f.data;
     const mime = small?.mime ?? f.mime;
     const ext = small?.ext ?? f.ext;
     const name = small ? f.name.replace(/\.[^.]+$/, "") + ".jpg" : f.name;
-    const put = await s.put(data, ext, "kyc");
-    out.push({ type: f.code, originalFilename: name, mime, sizeBytes: put.size, storageKey: put.key, sha256: put.sha256 });
+    const hash = sha256(data);
+    const key =
+      known.get(hash) ??
+      (await prisma.kycDocument.findFirst({ where: { sha256: hash, kyc: { order: { mobile } } }, orderBy: { createdAt: "asc" }, select: { storageKey: true } }))?.storageKey ??
+      (await s.put(data, ext, "kyc")).key;
+    known.set(hash, key);
+    out.push({ type: f.code, originalFilename: name, mime, sizeBytes: data.length, storageKey: key, sha256: hash });
   }
   return out;
 }

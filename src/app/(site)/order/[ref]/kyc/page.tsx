@@ -6,6 +6,7 @@ import { prisma, num } from "@/lib/db";
 import { hasAddress } from "@/lib/deliveryAddress";
 import { kycPrefill, maskedOnFile } from "@/lib/kycPrefill";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
+import { savedDetailsEnabled } from "@/lib/savedDetails";
 import { toPublicStatus } from "@/lib/orderDto";
 import { paymentFacts } from "@/lib/paymentFacts";
 
@@ -74,6 +75,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
           restoreTyped={firstKyc}
           onFile={maskedOnFile(kyc)}
           panLocked={firstKyc}
+          savedDetails={firstKyc && savedDetailsEnabled()}
           addressLocked={s.status === "DISPATCHED" && order.fulfilment === "COURIER" && hasAddress(kyc)}
         />
       </div>

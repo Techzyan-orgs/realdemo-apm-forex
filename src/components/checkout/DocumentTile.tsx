@@ -3,7 +3,7 @@
 import { CheckCircle2, FileText, Plus, RefreshCw, Trash2, UploadCloud } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { COMPLIANCE } from "@/config/compliance";
-import { cn } from "@/lib/format";
+import { cn, formatDate } from "@/lib/format";
 import { shrinkImage } from "@/lib/imageShrink";
 
 const ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf";
@@ -71,6 +71,8 @@ export function DocumentTile({
   onFiles,
   error,
   onFileCount = 0,
+  saved,
+  againReason,
 }: {
   code: string;
   label: string;
@@ -82,6 +84,10 @@ export function DocumentTile({
   error?: string;
   /** copies of this type already on file (re-submission / staff entry); new files replace all of them */
   onFileCount?: number;
+  /** returning customer: stored documents that will be used unless a new file is added here */
+  saved?: { names: string[]; uploadedOn: string; check?: string; onDrop: () => void } | null;
+  /** why a stored document cannot be used any more */
+  againReason?: string | null;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -195,12 +201,40 @@ export function DocumentTile({
                 </span>
               </div>
             )}
+            {saved && (
+              <p className="text-xs text-ink-muted" data-testid={`doc-replaces-${code}`}>
+                {multi ? "These are used instead of your saved ones. Add every file you want us to use." : "This is used instead of your saved one."}
+              </p>
+            )}
             {onFileCount > 0 && (
               <p className="text-xs text-ink-muted" data-testid={`doc-replaces-${code}`}>
                 {multi ? `These replace the ${onFileText}. Add every file you want us to use.` : `This replaces the ${onFileText}.`}
               </p>
             )}
           </>
+        ) : saved ? (
+          <div className="flex min-w-0 items-start gap-3" data-testid={`doc-saved-${code}`}>
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-ink">On file, uploaded on {formatDate(saved.uploadedOn)}</p>
+              {saved.names.map((n, i) => (
+                <p key={`${i}-${n}`} className="truncate text-xs text-ink-muted" title={n}>
+                  {n}
+                </p>
+              ))}
+              {saved.check && <p className="mt-1.5 rounded-lg bg-warn-soft p-2 text-xs text-ink">{saved.check}</p>}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={browse} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-medium hover:border-ink/30">
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Replace
+                </button>
+                {!required && (
+                  <button type="button" onClick={saved.onDrop} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-danger hover:bg-danger/10">
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Do not use
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         ) : (
           <button type="button" onClick={browse} className="flex w-full items-center gap-3 text-left">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-surface text-accent ring-1 ring-line">
@@ -213,6 +247,11 @@ export function DocumentTile({
           </button>
         )}
       </div>
+      {againReason && !files.length && (
+        <p className="mt-1 text-xs font-medium text-warn" data-testid={`doc-again-${code}`}>
+          {againReason}
+        </p>
+      )}
       <p id={`${id}-msg`} aria-live="polite" className={cn("mt-1 text-xs [overflow-wrap:anywhere]", shownError ? "text-danger" : "text-ink-muted", !shownError && !hint && "sr-only")}>
         {shownError ?? hint ?? ""}
       </p>

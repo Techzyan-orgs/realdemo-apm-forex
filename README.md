@@ -89,6 +89,7 @@ npm run dev
 | `RATES_FEED_URL` | Reference rate feed (default `https://open.er-api.com/v6/latest/INR`) |
 | `PAYMENT_PROVIDER` | `mock` (dev) or `razorpay` (stub) |
 | `OTP_PROVIDER` | `demo` (default): the code is shown on screen, no SMS. Real providers go in `src/lib/otpProvider.ts` |
+| `SAVED_DETAILS` | `on` (default): returning customers can fill the KYC from their last order after an OTP. **Must be `off`, or real SMS connected, before real customers use the site** |
 
 ## Architecture notes
 
@@ -166,6 +167,18 @@ An order is created only after its mobile number is verified: `POST /api/otp/sen
 Rules are in `src/lib/otpRules.ts` (limits in `COMPLIANCE.otp`), storage in the `otp_challenges` table.
 To go live: implement `OtpProvider` with an SMS gateway in `src/lib/otpProvider.ts` and set `OTP_PROVIDER`
 to its name. Only the `demo` provider ever returns the code to the browser.
+
+## Saved details of returning customers
+
+After an OTP, `POST /api/saved-details` returns the latest KYC on that mobile number that was not rejected
+(numbers masked) and the documents of the latest approved one (type, name and date only). The browser sends
+back `saved = {version, reuse: [document types]}`; the server looks everything up again by the verified
+number, applies `src/lib/savedRules.ts`, and validates the form like any other KYC. The proof is used up with
+the order (or the late KYC). Only orders placed with a verified number are searched, so seeded and dev orders
+are not found. Every order keeps its own copy of the typed details. **Files are shared, never copied:** a
+reused document is a new `kyc_documents` row with the same `storage_key` and `reused_from_id` pointing to the
+original; an upload identical to a file already on that number (same SHA-256) is stored once. For this reason
+`StorageProvider` has no delete, and must not get one without a check for other records of the same key.
 
 ## Reviews
 

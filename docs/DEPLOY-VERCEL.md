@@ -31,6 +31,7 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `SHOW_SAMPLE_REVIEWS` | `true` (otherwise the reviews section is empty) |
    | `PAYMENT_PROVIDER` | `mock` |
    | `OTP_PROVIDER` | `demo` (shows the code on screen, sends no SMS; also the default when unset) |
+   | `SAVED_DETAILS` | `on` for the demo with made-up customers. **`off` before real customers use the site, unless real SMS is connected** (see below) |
 
    `NEXT_PUBLIC_*` values are baked in at build time: redeploy after changing them.
 5. Deploy. The first build creates the tables in Neon.
@@ -63,6 +64,11 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 - **Mobile verification is a demo:** with `OTP_PROVIDER=demo` the code is shown on screen, so it does
   not prove who owns the number. Add a real SMS provider in `src/lib/otpProvider.ts` before going live.
   (Codes, attempts and send limits are kept in Postgres, so they do hold across instances.)
+- **Saved details of returning customers (`SAVED_DETAILS`):** after an OTP, the KYC form can be filled from
+  the last order on that number, and the payment page offers the saved address and masked PAN. In demo
+  OTP mode the code is on screen, so **anyone who knows a number can open that customer's name, address,
+  passport dates and more**. That is acceptable only with made-up customers. Before real customers use the
+  site, set `SAVED_DETAILS=off` or connect a real SMS provider.
 - **Polling, not push:** the dashboard checks every 12 s (`NEXT_PUBLIC_ADMIN_POLL_MS`) and keeps
   Neon awake while the admin tab is open. Add Pusher/Ably later if instant updates are needed.
 - **Uploads:** Vercel caps a request at 4.5 MB. Photos are shrunk in the browser (~1600 px JPEG)

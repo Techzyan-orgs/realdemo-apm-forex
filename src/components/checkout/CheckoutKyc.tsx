@@ -11,7 +11,8 @@ import { saveKycDraft } from "@/lib/kycDraft";
 import { useOrderDraft } from "@/stores/orderDraft";
 import { useUi } from "@/stores/ui";
 import { DocumentsLaterList } from "./DocumentsLater";
-import { KycForm, type StoreOpt, type SubmitResult } from "./KycForm";
+import { KycForm, type StoreOpt, type SubmitResult, type UnlockResult } from "./KycForm";
+import { loadSavedDetails } from "./loadSavedDetails";
 import { OrderSummary } from "./OrderSummary";
 import { useOtpStep } from "./useOtpStep";
 
@@ -29,7 +30,7 @@ type Watched = Pick<
   | "address_differs_from_passport"
 >;
 
-export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
+export function CheckoutKyc({ stores, savedDetails }: { stores: StoreOpt[]; /** offer returning customers their saved details */ savedDetails: boolean }) {
   const isClient = useIsClient();
   const router = useRouter();
   const draft = useOrderDraft();
@@ -116,6 +117,14 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
     return { ...r, message: "" };
   };
 
+  const unlockSaved = async (): Promise<UnlockResult> => {
+    const proof = await otp.verify(draft.mobile, "saved");
+    if (!proof) return null;
+    const { result: r, proofUsable } = await loadSavedDetails(draft.mobile, proof);
+    otp.finish({ usable: proofUsable });
+    return r;
+  };
+
   /** Called once KycForm's own validation has passed: OTP first, then the order. */
   const placeOrder = async (fd: FormData, kind: "FULL" | "SKIP"): Promise<SubmitResult> => {
     const blocked = loading ? undefined : result?.compliance.results.find((r) => r.status === "fail");
@@ -140,7 +149,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
       const j = await res.json().catch(() => null);
       if (!res.ok) {
         otp.finish({ usable: !String(j?.error?.code ?? "").startsWith("OTP_") });
-        return { ok: false, message: j?.error?.message ?? "Could not place the order.", fields: j?.error?.fields, ruleId: j?.error?.rule_id };
+        return { ok: false, message: j?.error?.message ?? "Could not place the order.", fields: j?.error?.fields, ruleId: j?.error?.rule_id, code: j?.error?.code };
       }
       if (kind === "SKIP") saveKycDraft(j.ref, typedRef.current);
       setPlaced(true);
@@ -263,6 +272,7 @@ export function CheckoutKyc({ stores }: { stores: StoreOpt[] }) {
           onValuesChange={onValuesChange}
           submit={submit}
           skipRef={skipRef}
+          unlockSaved={savedDetails ? unlockSaved : undefined}
         />
         {result?.compliance.results
           .filter((r) => r.status === "fail")

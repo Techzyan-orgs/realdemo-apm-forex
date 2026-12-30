@@ -13,7 +13,7 @@ const FIELDS: { k: Key; label: string; autoComplete: string; wide?: boolean; opt
 ];
 
 /** Delivery address of a courier order without KYC: payment page, or order page when already paid. */
-export function AddressFields({ value, onChange, showAll, serverErrors }: { value: AddressInput; onChange: (v: AddressInput) => void; /** after a submit */ showAll?: boolean; serverErrors?: AddressErrors }) {
+export function AddressFields({ value, onChange, showAll, serverErrors, note }: { value: AddressInput; note?: string; onChange: (v: AddressInput) => void; /** after a submit */ showAll?: boolean; serverErrors?: AddressErrors }) {
   const [touched, setTouched] = useState<Partial<Record<Key, boolean>>>({});
   const errors = addressErrors(value);
   return (
@@ -22,6 +22,11 @@ export function AddressFields({ value, onChange, showAll, serverErrors }: { valu
       <p className="text-sm text-ink-muted">
         <span className="font-medium text-ink">{ADDRESS_WHY}</span> {ADDRESS_BE_THERE}
       </p>
+      {note && (
+        <p role="status" className="mt-2 rounded-xl bg-accent-soft p-2.5 text-sm text-ink" data-testid="address-saved">
+          {note}
+        </p>
+      )}
       <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {FIELDS.map((f) => (
           <Field

@@ -23,6 +23,7 @@ export default function PrivacyPage() {
       <ul>
         <li>To verify your identity and comply with RBI, FEMA, PMLA and tax obligations.</li>
         <li>To process, deliver and support your order.</li>
+        <li>To fill in the form for your next order, if you ask for it and verify your mobile number.</li>
         <li>To respond to callback and enquiry requests you make.</li>
       </ul>
       <h2>Consent</h2>

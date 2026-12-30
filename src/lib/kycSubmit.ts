@@ -13,6 +13,8 @@ import { ADDRESS_KEYS, addressColumns, addressFields, formatAddress, hasAddress,
 import { maskPan, normalizePan } from "@/lib/payIdentity";
 import { formatDate } from "@/lib/format";
 import type { KycValues } from "@/lib/kycValidation";
+import { assertOtpVerified, consumeOtp } from "@/lib/otp";
+import { keepSavedNumbers, reuseDocuments, savedForSubmit, savedUseEvent, usesSaved } from "@/lib/savedDetails";
 import { aggregatePriorBuyInr } from "@/lib/quoteService";
 import { roundToRupee, tcsAmount, tcsRatePercent, type PricingSettings, type Quote } from "@/lib/pricing";
 
@@ -116,6 +118,13 @@ export async function submitKycForOrder(
   const pre = transition(toMachineOrder(order), { type: "SUBMIT_KYC" });
   if (!pre.ok) throw new IntakeError(409, pre.code, pre.message);
 
+  // saved details need a fresh OTP for this order's number; it is used up with the submission below
+  const otpField = form.get("otp");
+  const otpProof = typeof otpField === "string" ? otpField : null;
+  const wantsSaved = !who.staff && usesSaved(form);
+  if (wantsSaved) await assertOtpVerified(otpProof, order.mobile, now);
+  const saved = wantsSaved ? await savedForSubmit(form, order.mobile, order.id) : null;
+
   const v = parseKycValues(JSON.parse(String(form.get("kyc") ?? "{}")));
   v.mobile = v.mobile && who.staff ? v.mobile : order.mobile;
   if (order.side === "BUY") v.destination_country = v.destination_country ?? order.destinationCountry ?? undefined;
@@ -136,9 +145,11 @@ export async function submitKycForOrder(
   const panNote = checkPanChange(panOnFile, v.pan, { staff: who.staff, firstKyc: !order.kyc.submittedAt });
   v.pan = v.pan ?? panOnFile ?? undefined;
   if (!who.staff) keepStoredNumbers(v, order.kyc);
+  if (saved) keepSavedNumbers(v, saved, order.side, now);
 
   const files = await readDocuments(form);
-  const present = new Set<string>([...order.kyc.documents.map((d) => d.type), ...files.map((f) => f.code)]);
+  const reuse = saved ? reuseDocuments(saved, v, new Set(files.map((f) => f.code)), now) : null;
+  const present = new Set<string>([...order.kyc.documents.map((d) => d.type), ...files.map((f) => f.code), ...(reuse?.map((d) => d.type) ?? [])]);
   const ctx = {
     side: order.side as "BUY" | "SELL",
     fulfilment: order.fulfilment as "COURIER" | "STORE_PICKUP",
@@ -185,11 +196,12 @@ export async function submitKycForOrder(
     orderUpdate.quoteSnapshot = withCashCheck(order.quoteSnapshot, Number(orderUpdate.totalInr ?? num(order.totalInr)), priorCash);
   }
 
-  const stored = await storeDocuments(files);
+  const stored = [...(await storeDocuments(files, order.mobile)), ...(reuse ?? [])];
   const data = kycRecordData(v, { ip: who.ip, userAgent: who.userAgent, now, enteredBy: who.staff ? "STAFF" : "CUSTOMER", recordedAt: atDoor ? "door" : "counter", withDeclarations: true });
   // one transaction: the payment-side facts checked above must still be true when the KYC is saved
   await prisma.$transaction(async (tx) => {
     await lockOrder(tx, order.id);
+    if (saved) await consumeOtp(tx, otpProof, order.mobile, now);
     const fresh = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { kyc: { select: { pan: true, addressLine1: true, addressLine2: true, city: true, state: true, pincode: true } } } });
     if (fresh.status !== order.status || fresh.paymentStatus !== order.paymentStatus || fresh.kyc?.pan !== panOnFile || !sameAddress(fresh.kyc, order.kyc!))
       throw new IntakeError(409, "ORDER_CHANGED", "Your order was updated a moment ago. Please reload the page and submit again.");
@@ -197,11 +209,12 @@ export async function submitKycForOrder(
     const replaced = stored.map((s) => s.type);
     if (replaced.length)
       await tx.kycDocument.updateMany({ where: { kycId: order.kyc!.id, type: { in: replaced }, superseded: false }, data: { superseded: true } });
-    await tx.kycRecord.update({ where: { id: order.kyc!.id }, data: { ...data, documents: { create: stored } } });
+    await tx.kycRecord.update({ where: { id: order.kyc!.id }, data: { ...data, ...(saved ? { savedFromOrderId: saved.source.details.order.id } : {}), documents: { create: stored } } });
     await tx.order.update({ where: { id: order.id }, data: orderUpdate });
     if (panNote) await tx.orderEvent.create({ data: { orderId: order.id, type: "kyc.pan_changed", message: panNote, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
     if (pickup) await tx.orderEvent.create({ data: { orderId: order.id, type: "order.pickup_changed", message: pickup.note, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
     if (addressNote) await tx.orderEvent.create({ data: { orderId: order.id, type: "order.address_changed", message: addressNote, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
+    if (saved && reuse) await tx.orderEvent.create({ data: { orderId: order.id, ...savedUseEvent(saved, reuse) } });
     // compares the payer name and flags a balance if the order is already paid
     await applyTransition(
       order.id,
