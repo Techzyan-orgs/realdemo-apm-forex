@@ -20,7 +20,8 @@ import { nextOrderRef } from "@/lib/orderRef";
 import { assertOtpVerified, consumeOtp } from "@/lib/otp";
 import { otpProvider } from "@/lib/otpProvider";
 import { buildQuote } from "@/lib/quoteService";
-import { keepSavedNumbers, reuseDocuments, sameTraveller, savedForSubmit, savedUseEvent } from "@/lib/savedDetails";
+import { decideIdentity } from "@/lib/identity";
+import { reuseDocuments, savedForSubmit, savedPerson, savedUseEvent } from "@/lib/savedDetails";
 import { orderDraftSchema } from "@/lib/schemas";
 import { orderToken } from "@/lib/tokens";
 import { zodFields } from "@/lib/api";
@@ -60,7 +61,14 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
 
   // the OTP above also proves whose saved details these are
   const saved = mode === "FULL" ? await savedForSubmit(form, draft.mobile) : null;
-  if (saved) keepSavedNumbers(v, saved, draft.side, now);
+  const who = decideIdentity({
+    now: { name: v.full_name, pan: v.pan, passport: v.passport_number, payout: v.payout_account_number, payoutAsked: v.payout_mode === "BANK_TRANSFER_PAYOUT" },
+    panNeeded: true,
+    staff: false,
+    saved: saved && savedPerson(saved, now),
+  });
+  if (!who.ok) throw new IntakeError(409, who.code, who.message, who.fields);
+  Object.assign(v, { pan: who.pan, passport_number: who.passport, payout_account_number: who.payout });
 
   const { quote, compliance, settings } = await buildQuote({
     side: draft.side,
@@ -100,7 +108,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   });
 
   // another name: nothing of the saved details is in this KYC, so it is not linked to the earlier order
-  const returning = saved && sameTraveller(saved, v.full_name) ? saved : null;
+  const returning = who.useSaved ? saved : null;
   const stored = await storeDocuments(files, draft.mobile);
   const kycData = full ? kycRecordData(v, { ip: meta.ip, userAgent: meta.userAgent, now, enteredBy: "CUSTOMER", withDeclarations: true }) : null;
 

@@ -62,7 +62,12 @@ test("returning customer: everything reused with one OTP, then a change asks onl
   await expect(page.getByTestId("kyc-pan-on-file")).toHaveCount(0);
   await expect(page.getByTestId("kyc-passport-number-on-file")).toHaveCount(0);
   for (const k of ["pan", "passport_number", "email", "date_of_birth", "passport_expiry_date", "address_line1"]) await expect(f(page, k)).toHaveValue("");
-  await f(page, "full_name").fill("asha verma"); // the same name again: everything is back
+  // numbers typed for the other name stay on the page when the saved name comes back, never behind a mask
+  await f(page, "pan").pressSequentially("PQRST5678K");
+  await f(page, "full_name").fill("asha verma");
+  await expect(f(page, "pan")).toHaveValue("PQRST5678K");
+  await expect(page.getByTestId("kyc-pan-on-file")).toHaveCount(0);
+  await page.getByTestId("kyc-pan-keep").click();
   await expect(page.getByTestId("kyc-pan-on-file")).toHaveValue("ABXXXXXX4F");
   await expect(f(page, "email")).toHaveValue("asha@example.com");
 
@@ -76,6 +81,39 @@ test("returning customer: everything reused with one OTP, then a change asks onl
   await f(page, "declaration_name").fill("Asha Verma");
   await page.getByTestId("kyc-submit").click();
   await page.waitForURL((u) => /\/order\/APB-/.test(u.pathname) && !u.pathname.includes(ref));
+  await expect(page.getByTestId("timeline")).toContainText("KYC submitted");
+});
+
+test("sent again after a rejection: a corrected name keeps the documents, another traveller starts afresh", async ({ page }) => {
+  await goToCheckout(page, "COURIER", { currency: "USD", amount: "150", mobile: "9877770003" });
+  await fillBuyKyc(page);
+  await upload(page, ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "AIR_TICKET", "ADDRESS_PROOF", "PHOTO"]);
+  await page.getByTestId("kyc-submit").click();
+  await confirmOtp(page);
+  await page.waitForURL(/\/order\/APB-/);
+  const orderUrl = page.url();
+  const ref = (await page.getByTestId("order-ref").textContent())!.trim();
+  const live = await (await page.request.get(`/api/admin/orders?scope=live&q=${ref}`)).json();
+  const id = live.orders.find((o: { ref: string }) => o.ref === ref).id;
+  expect((await page.request.post(`/api/admin/orders/${id}/kyc/reject`, { data: { reason: "Name is misspelled" } })).ok()).toBeTruthy();
+
+  await page.goto(orderUrl);
+  await page.goto((await page.getByTestId("reupload-kyc").getAttribute("href"))!);
+  await f(page, "full_name").fill("Asha K Verma");
+  await expect(page.getByTestId("kyc-name-differs")).toContainText("enter the PAN and passport number again");
+  await expect(page.getByTestId("kyc-pan-on-file")).toHaveCount(0);
+  await f(page, "pan").fill("PQRST5678K"); // somebody else's
+  await expect(page.getByTestId("kyc-name-differs")).toContainText("another traveller");
+  await expect(page.getByTestId("doc-again-PASSPORT_FRONT")).toBeVisible();
+  await expect(f(page, "email")).toHaveValue("");
+  await f(page, "pan").fill("ABCDE1234F"); // the same person after all
+  await f(page, "passport_number").fill("Z1234567");
+  await expect(page.getByTestId("kyc-name-differs")).toContainText("corrected name");
+  await expect(f(page, "email")).toHaveValue("asha@example.com");
+  for (const c of ["lrs_declaration", "self_use", "privacy_consent"]) await f(page, c).check();
+  await f(page, "declaration_name").fill("Asha K Verma");
+  await page.getByTestId("kyc-submit").click();
+  await page.waitForURL((u) => u.pathname === `/order/${ref}`);
   await expect(page.getByTestId("timeline")).toContainText("KYC submitted");
 });
 

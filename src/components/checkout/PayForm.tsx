@@ -89,7 +89,9 @@ export function PayForm({
   /** the server said the saved PAN is another person's: do not offer it again */
   const [panRefused, setPanRefused] = useState(false);
   const useSavedPan = !!savedPan && !ownPan;
-  const panReady = panStep.kind !== "ASK" || useSavedPan || isValidPan(pan);
+  /** nothing usable on file for this payer: the PAN must be typed */
+  const askPan = panStep.kind === "ASK" || panRefused;
+  const panReady = !askPan || useSavedPan || isValidPan(pan);
   const nameReady = isFullName(payer);
   const nameDiffers = nameReady && !!kycName && !isKycName(payer, kycName);
   const panErr =
@@ -107,7 +109,7 @@ export function PayForm({
       const res = await fetch(`/api/orders/${orderRef}/pay`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, payer_name: payer, amount_inr: amountInr, payer_confirmed: true, ...(panStep.kind === "ASK" ? (useSavedPan ? { saved_pan: savedPan.version } : { pan }) : {}), ...(travel ? tripNow : {}), ...(askAddress ? address : {}) }),
+        body: JSON.stringify({ token, payer_name: payer, amount_inr: amountInr, payer_confirmed: true, ...(askPan ? (useSavedPan ? { saved_pan: savedPan.version } : { pan }) : {}), ...(travel ? tripNow : {}), ...(askAddress ? address : {}) }),
       });
       const j = await res.json().catch(() => null);
       if (!res.ok) {
@@ -230,8 +232,8 @@ export function PayForm({
         </p>
       </div>
 
-      {panStep.kind === "ON_FILE" && (
-        <Field label="PAN" hint="From your KYC.">
+      {panStep.kind === "ON_FILE" && !panRefused && (
+        <Field label="PAN" hint="On file for this order.">
           {({ id, describedBy }) => (
             <Input id={id} aria-describedby={describedBy} value={panStep.masked} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid="pay-pan-on-file" />
           )}
@@ -249,8 +251,8 @@ export function PayForm({
           )}
         </Field>
       )}
-      {panStep.kind === "ASK" && !useSavedPan && (
-        <Field label="PAN" required error={panErr} hint={panStep.beforeKyc ? "Needed to pay before KYC. It will be added to your KYC." : "Mandatory for resident Indians. It will be added to your KYC."}>
+      {askPan && !useSavedPan && (
+        <Field label="PAN" required error={panErr} hint={panStep.kind !== "ASK" || panStep.beforeKyc ? "Needed to pay before KYC. It will be added to your KYC." : "Mandatory for resident Indians. It will be added to your KYC."}>
           {({ id, describedBy, invalid }) => (
             <Input
               id={id}

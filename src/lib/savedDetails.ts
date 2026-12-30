@@ -11,8 +11,8 @@ import { DOCUMENT_CODES, istDateKey, shortDocumentLabel, type DocumentCode } fro
 import { prisma } from "@/lib/db";
 import { addressColumns, addressFields, type StoredAddress } from "@/lib/deliveryAddress";
 import { IntakeError, type StoredDoc } from "@/lib/kycIntake";
+import { OTHER_TRAVELLER_DOC } from "@/lib/identity";
 import { maskedOnFile } from "@/lib/kycPrefill";
-import { isKycName } from "@/lib/payIdentity";
 import type { KycValues } from "@/lib/kycValidation";
 import { canBeReused, compareFacts, isTripDoc, sameTrip, uploadAgainReason, type Facts, type SavedDetails, type SavedDoc, type Trip } from "@/lib/savedRules";
 import { keyedHash, sameHash } from "@/lib/tokens";
@@ -48,11 +48,19 @@ export async function loadSaved(mobile: string, excludeOrderId?: string): Promis
 
 const day = (d: Date | null | undefined) => d?.toISOString().slice(0, 10) ?? undefined;
 const expired = (k: SavedKyc, now: Date) => !k.passportExpiryDate || day(k.passportExpiryDate)! <= istDateKey(now);
-const facts = (k: SavedKyc): Facts => ({
+type FactsRow = Pick<SavedKyc, "fullName" | "passportNumber" | "passportIssueDate" | "passportExpiryDate" | "passportPlaceOfIssue" | "dateOfBirth" | "pan" | "addressLine1" | "addressLine2" | "city" | "state" | "pincode">;
+/** What a stored KYC, or the form as it is now, says about the person. */
+export const kycFacts = (k: FactsRow): Facts => ({
   name: k.fullName,
   passport: { number: k.passportNumber, issued: day(k.passportIssueDate), expires: day(k.passportExpiryDate), place: k.passportPlaceOfIssue, born: day(k.dateOfBirth) },
   pan: k.pan,
   address: k,
+});
+export const formFacts = (v: KycValues): Facts => ({
+  name: v.full_name,
+  passport: { number: v.passport_number, issued: v.passport_issue_date, expires: v.passport_expiry_date, place: v.passport_place_of_issue, born: v.date_of_birth },
+  pan: v.pan,
+  address: addressColumns(v),
 });
 const tripOf = (k: SavedKyc): Trip => ({ destination: k.order.destinationCountry, date: day(k.order.travelDate) ?? null });
 const firstUpload = (d: SavedKyc["documents"][number]) => d.reusedFrom?.createdAt ?? d.createdAt;
@@ -86,7 +94,7 @@ export function savedForBrowser(mobile: string, s: SavedSource, panOnFile: strin
   const masks = maskedOnFile({ pan: k.pan, passportNumber: passportExpired ? null : k.passportNumber, payoutAccountNumber: k.payoutAccountNumber });
 
   // the documents may come from another KYC than the details (or another traveller on this number)
-  const changed = s.approved ? compareFacts({ ...facts(k), pan: panOnFile ?? k.pan, ...(passportExpired ? { passport: {} } : {}) }, facts(s.approved)) : null;
+  const changed = s.approved ? compareFacts({ ...kycFacts(k), pan: panOnFile ?? k.pan, ...(passportExpired ? { passport: {} } : {}) }, kycFacts(s.approved)) : null;
   const docs = new Map<string, SavedDoc>();
   for (const d of candidates(s, now)) {
     const type = d.type as DocumentCode;
@@ -121,20 +129,13 @@ export async function savedForSubmit(form: FormData, mobile: string, excludeOrde
   return { source, wanted: [...new Set(parsed.data.reuse)] };
 }
 
-/** Is the form still for the traveller whose details were saved? Capitals and spaces do not matter. */
-export const sameTraveller = (u: SavedUse, name: string | undefined) => isKycName(name ?? "", u.source.details.fullName);
-
-/**
- * Numbers the customer saw only masked and left alone. Values typed in the form always win. Another name
- * never gets them: the form must then bring its own numbers.
- */
-export function keepSavedNumbers(v: KycValues, u: SavedUse, side: string, now = new Date()) {
+/** The saved person, as identity.ts needs it. */
+export const savedPerson = (u: SavedUse, now = new Date()) => {
   const k = u.source.details;
-  if (!sameTraveller(u, v.full_name)) return;
-  v.pan = v.pan ?? k.pan ?? undefined;
-  if (!expired(k, now)) v.passport_number = v.passport_number ?? k.passportNumber ?? undefined;
-  if (side === "SELL" && v.payout_mode === "BANK_TRANSFER_PAYOUT") v.payout_account_number = v.payout_account_number ?? k.payoutAccountNumber ?? undefined;
-}
+  return { name: k.fullName, pan: k.pan, passport: k.passportNumber, payout: k.payoutAccountNumber, passportExpired: expired(k, now) };
+};
+
+const OTHER_TRIP = "Please upload this again: it was for another trip.";
 
 export type ReusedDoc = StoredDoc & { reusedFromId: string };
 
@@ -144,19 +145,11 @@ export function reuseDocuments(u: SavedUse, v: KycValues, uploaded: ReadonlySet<
   const refused: Record<string, string> = {};
   const from = u.source.approved;
   if (!from) return out;
-  const changed = compareFacts(
-    {
-      name: v.full_name,
-      passport: { number: v.passport_number, issued: v.passport_issue_date, expires: v.passport_expiry_date, place: v.passport_place_of_issue, born: v.date_of_birth },
-      pan: v.pan,
-      address: addressColumns(v),
-    },
-    facts(from),
-  );
+  const changed = compareFacts(formFacts(v), kycFacts(from));
   const usable = candidates(u.source, now);
   for (const type of u.wanted) {
     if (uploaded.has(type)) continue; // a new file replaces the stored ones
-    const reason = uploadAgainReason(type, changed) ?? (isTripDoc(type) && !sameTrip(tripOf(from), { destination: v.destination_country ?? null, date: v.travel_date ?? null }, now) ? "Please upload this again: it was for another trip." : null);
+    const reason = uploadAgainReason(type, changed) ?? (isTripDoc(type) && !sameTrip(tripOf(from), { destination: v.destination_country ?? null, date: v.travel_date ?? null }, now) ? OTHER_TRIP : null);
     const rows = usable.filter((d) => d.type === type);
     if (reason || !rows.length) {
       refused[`doc.${type}`] = reason ?? "Please upload this again.";
@@ -166,6 +159,26 @@ export function reuseDocuments(u: SavedUse, v: KycValues, uploaded: ReadonlySet<
       out.push({ type, originalFilename: d.originalFilename, mime: d.mime, sizeBytes: d.sizeBytes, storageKey: d.storageKey, sha256: d.sha256, reusedFromId: d.reusedFromId ?? d.id });
   }
   if (Object.keys(refused).length) throw new IntakeError(400, "VALIDATION", "Some saved documents cannot be used again. Please upload them.", refused);
+  return out;
+}
+
+/**
+ * Documents already on this order, for a KYC that is sent again. All of them belong to somebody else when
+ * `keep` is false. Otherwise a file uploaded for this order stays (staff check it again), but one reused
+ * from an earlier order was approved for the details of then, so it goes when one of those has changed.
+ * Returns the kinds that do not count any more, and why.
+ */
+export function staleDocuments(own: FactsRow & { documents: { type: string; reusedFromId?: string | null }[] }, trip: Trip, v: KycValues, keep: boolean, now = new Date()): Record<string, string> {
+  const out: Record<string, string> = {};
+  const changed = { ...compareFacts(formFacts(v), kycFacts(own)), name: false }; // same person here: see identity.ts
+  for (const d of own.documents) {
+    const type = d.type as DocumentCode;
+    if (!keep) out[type] = OTHER_TRAVELLER_DOC;
+    else if (d.reusedFromId) {
+      const reason = uploadAgainReason(type, changed) ?? (isTripDoc(type) && !sameTrip(trip, { destination: v.destination_country ?? null, date: v.travel_date ?? null }, now) ? OTHER_TRIP : null);
+      if (reason) out[type] = reason;
+    }
+  }
   return out;
 }
 
@@ -196,16 +209,12 @@ export async function savedForPayment(order: { id: string; mobile: string; kyc: 
   return s ? { name: s.details.fullName ?? "", pan: s.details.pan, address: s.details, ref: s.details.order.ref, version: savedVersion(order.mobile, s) } : null;
 }
 
-export const PAN_OTHER_NAME = "The saved PAN belongs to a different name. Please enter this traveller's own PAN.";
-
-/**
- * Name of the traveller whose saved PAN was used to pay for this order, or null if the PAN was typed (or
- * there is none). A KYC under another name must bring its own PAN.
- */
-export async function savedPanOwner(orderId: string): Promise<string | null> {
-  const e = await prisma.orderEvent.findFirst({ where: { orderId, type: "kyc.pan_added" }, orderBy: { createdAt: "desc" }, select: { meta: true } });
-  const name = (e?.meta as { savedName?: unknown } | null)?.savedName;
-  return typeof name === "string" ? name : null;
+/** The PAN given at payment and the name it was given with; null once a KYC was submitted, or without a PAN. */
+export async function paidPan(order: { id: string; payerName: string | null; kyc: { pan: string | null; submittedAt: Date | null } | null }): Promise<{ name: string | null; pan: string; fromSaved: boolean } | null> {
+  if (!order.kyc?.pan || order.kyc.submittedAt) return null;
+  const e = await prisma.orderEvent.findFirst({ where: { orderId: order.id, type: "kyc.pan_added" }, orderBy: { createdAt: "desc" }, select: { meta: true } });
+  const meta = (e?.meta ?? {}) as { panName?: unknown; savedFrom?: unknown };
+  return { pan: order.kyc.pan, name: typeof meta.panName === "string" ? meta.panName : order.payerName, fromSaved: !!meta.savedFrom };
 }
 
 /* ---------------- for the admin pages ---------------- */

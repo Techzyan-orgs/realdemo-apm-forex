@@ -181,6 +181,16 @@ reused document is a new `kyc_documents` row with the same `storage_key` and `re
 original; an upload identical to a file already on that number (same SHA-256) is stored once. For this reason
 `StorageProvider` has no delete, and must not get one without a check for other records of the same key.
 
+## Whose KYC is it?
+
+`src/lib/identity.ts` is the only place that decides which stored numbers, documents and links go with the
+name on a form; checkout, late KYC, re-submission, staff entry and payment all ask it. The same name keeps
+what was left alone. Another name keeps nothing silently: after a rejection the PAN and passport number must
+be entered again; the same numbers mean a corrected name (documents stay), any other number means another
+traveller (every document again, no link to an earlier order). The form's side is `src/lib/kycFormState.ts`:
+a masked number is shown only while nothing is typed, so the page always shows exactly what is sent.
+`tests/unit/identity.test.ts` runs whole sequences through both.
+
 ## Reviews
 
 Real reviews come from the Google Places API (New) via `npm run reviews:sync` (also a daily cron

@@ -6,25 +6,29 @@ import { addressErrors, needsAddress } from "@/lib/deliveryAddress";
 import { prisma } from "@/lib/db";
 import { IntakeError } from "@/lib/kycIntake";
 import { applyTransition, canPayOnline, lockOrder } from "@/lib/orderMachine";
-import { isKycName, resolvePan } from "@/lib/payIdentity";
+import { decidePayerPan } from "@/lib/identity";
+import { resolvePan } from "@/lib/payIdentity";
 import { paymentProvider } from "@/lib/payments";
 import { handleRouteError } from "@/lib/routeErrors";
 import { payStartSchema, type OrderStatus } from "@/lib/schemas";
 import { verifyOrderToken } from "@/lib/tokens";
 import { num } from "@/lib/db";
 import { formatDate } from "@/lib/format";
-import { PAN_OTHER_NAME, savedForPayment, type SavedForPayment } from "@/lib/savedDetails";
+import { paidPan, savedForPayment, type SavedForPayment } from "@/lib/savedDetails";
 import { travelErrors, travelStep } from "@/lib/travelDetails";
 
 export const dynamic = "force-dynamic";
 
-/** Save a PAN entered at payment on the KYC record and the order. Never replaces one already on file. */
-async function savePan(tx: Prisma.TransactionClient, orderId: string, pan: string, from: SavedForPayment | null, ip: string) {
+/**
+ * Save a PAN entered at payment, with the name it belongs to. It replaces only one left by an earlier
+ * payment attempt under another name (`replaces`), never one from a KYC.
+ */
+async function savePan(tx: Prisma.TransactionClient, orderId: string, pan: string, panName: string, replaces: string | null, from: SavedForPayment | null, ip: string) {
   await lockOrder(tx, orderId);
-  const saved = await tx.kycRecord.updateMany({ where: { orderId, OR: [{ pan: null }, { pan: "" }] }, data: { pan } });
+  const saved = await tx.kycRecord.updateMany({ where: { orderId, OR: [{ pan: null }, { pan: "" }, ...(replaces ? [{ pan: replaces, submittedAt: null }] : [])] }, data: { pan } });
   if (saved.count !== 1) throw new IntakeError(409, "PAN_ON_FILE", "A PAN is already on file for this order. Please reload the page.");
   await tx.order.update({ where: { id: orderId }, data: { pan } });
-  await tx.orderEvent.create({ data: { orderId, type: "kyc.pan_added", message: from ? `PAN used at payment from the customer's saved details (order ${from.ref})` : "PAN provided at payment", actor: "CUSTOMER", meta: from ? { savedFrom: from.ref, savedName: from.name } : {} } });
+  await tx.orderEvent.create({ data: { orderId, type: "kyc.pan_added", message: from ? `PAN used at payment from the customer's saved details (order ${from.ref})` : "PAN provided at payment", actor: "CUSTOMER", meta: { panName, ...(from ? { savedFrom: from.ref } : {}) } } });
   await audit(tx, { actor: "customer", action: "order.pan_added", entity: "Order", entityId: orderId, ip });
 }
 
@@ -100,9 +104,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
   const saved = parsed.data.saved_pan && !parsed.data.pan && !panOnFile ? await savedForPayment(order) : null;
   if (parsed.data.saved_pan && !parsed.data.pan && !panOnFile && (!saved?.pan || saved.version !== parsed.data.saved_pan))
     return apiError(409, "SAVED_CHANGED", "Your saved details have changed. Please reload the page and check your PAN.");
-  // the PAN belongs to the person it was saved for: another payer name needs its own PAN
-  if (saved && !isKycName(parsed.data.payer_name, saved.name)) return apiError(422, "PAN_OTHER_NAME", PAN_OTHER_NAME, { rule_id: "PAY-2", fields: { pan: PAN_OTHER_NAME } });
-  const pan = resolvePan({ residentialStatus: order.kyc?.residentialStatus, panOnFile, entered: parsed.data.pan ?? saved?.pan });
+  // the PAN must be this payer's (lib/identity.ts)
+  const earlier = panOnFile ? await paidPan(order) : null;
+  const choice = decidePayerPan({
+    payer: parsed.data.payer_name,
+    entered: parsed.data.pan,
+    onFile: panOnFile ? { pan: panOnFile, name: earlier?.name ?? null, fromKyc: !earlier } : null,
+    saved: saved?.pan ? { pan: saved.pan, name: saved.name } : null,
+  });
+  if (!choice.ok) return apiError(422, "PAN_OTHER_NAME", choice.message, { rule_id: "PAY-2", fields: { pan: choice.message } });
+  const pan = resolvePan({ residentialStatus: order.kyc?.residentialStatus, panOnFile: choice.replace ? null : panOnFile, entered: choice.entered });
   if (!pan.ok) return apiError(422, "COMPLIANCE", pan.message, { rule_id: "KYC-1", fields: { pan: pan.message } });
 
   try {
@@ -118,7 +129,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
       await prisma.$transaction(async (tx) => {
         if (travel) await saveTravel(tx, order.id, travel, order.travelDate, ip);
         if (address) await saveAddress(tx, order.id, address, "at payment", ip);
-        if (pan.newPan) await savePan(tx, order.id, pan.newPan, saved, ip);
+        if (pan.newPan) await savePan(tx, order.id, pan.newPan, parsed.data.payer_name, choice.replace ? panOnFile : null, saved, ip);
         await applyTransition(
           order.id,
           { type: "MARK_PAID", amountInr, payerName: parsed.data.payer_name },
@@ -138,7 +149,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
     await prisma.$transaction(async (tx) => {
       if (travel) await saveTravel(tx, order.id, travel, order.travelDate, ip);
       if (address) await saveAddress(tx, order.id, address, "at payment", ip);
-      if (pan.newPan) await savePan(tx, order.id, pan.newPan, saved, ip);
+      if (pan.newPan) await savePan(tx, order.id, pan.newPan, parsed.data.payer_name, choice.replace ? panOnFile : null, saved, ip);
       await tx.order.update({ where: { id: order.id }, data: { payerName: parsed.data.payer_name, paymentReference: session.sessionId } });
     });
     return json({ status: "REDIRECT", redirectUrl: session.redirectUrl, provider: session.provider });

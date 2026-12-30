@@ -14,10 +14,12 @@ import { COMPLIANCE } from "@/config/compliance";
 import { COUNTRIES } from "@/data/countries";
 import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, maxFilesFor, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
 import { amountLines, type PaidMoney } from "@/lib/amountLines";
-import { ADDRESS_KEYS, addressColumns, addressFields, sameAddress, type StoredAddress } from "@/lib/deliveryAddress";
+import { addressColumns, addressFields, sameAddress, type StoredAddress } from "@/lib/deliveryAddress";
 import { cn } from "@/lib/format";
 import type { MaskedOnFile } from "@/lib/kycPrefill";
 import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type KycValues } from "@/lib/kycValidation";
+import { matchesMask, OTHER_TRAVELLER_DOC } from "@/lib/identity";
+import { emptyPersonal, fillPersonal, formIdentity, numberBox, PERSONAL, sentValues } from "@/lib/kycFormState";
 import { isKycName } from "@/lib/payIdentity";
 import { addressProofIsOld, isTripDoc, passportKey, tripAllows, uploadAgainReason, type Changed, type SavedDetails } from "@/lib/savedRules";
 import { GENDERS, RESIDENTIAL_STATUSES, SOURCES_OF_FUNDS, VISA_STATUSES } from "@/lib/schemas";
@@ -76,6 +78,7 @@ export function KycForm({
   onFile = {},
   panLocked = false,
   panFromSaved = false,
+  own = null,
   addressLocked = false,
   unlockSaved,
 }: {
@@ -96,6 +99,8 @@ export function KycForm({
   panLocked?: boolean;
   /** that PAN was a saved one, used at payment: a KYC for another name needs its own */
   panFromSaved?: boolean;
+  /** a KYC that was sent before and rejected: whose it is, and which of its documents came from an earlier order */
+  own?: { name: string; reusedDocs: string[] } | null;
   /** the order is on its way to this address */
   addressLocked?: boolean;
   /** returning customers: verifies the mobile number, then loads the saved details; absent = not offered */
@@ -134,14 +139,10 @@ export function KycForm({
   const [saved, setSaved] = useState<SavedDetails | null>(null);
   /** saved documents the customer does not want to use */
   const [dropped, setDropped] = useState<DocumentCode[]>([]);
-  /** the fields filled from saved details, to take them out again without touching typed ones */
-  const filled = useRef(new Set<keyof KycValues>());
   const [panReleased, setPanReleased] = useState(false);
-  /** another name (or none): then nothing saved may be used, neither numbers nor documents */
-  const nameChanged = !!saved && !isKycName(values.full_name ?? "", saved.values.full_name);
-  const ownMasks: MaskedOnFile = { ...onFile };
-  if (panReleased || (panFromSaved && nameChanged)) delete ownMasks.pan;
-  const masks: MaskedOnFile = { ...(nameChanged ? {} : saved?.masks), ...ownMasks }; // what is on file for this order wins
+  // whose KYC is this? src/lib/kycFormState.ts, with the same rules as the server (src/lib/identity.ts)
+  const { savedOther, again, ownMasks, masks, wantOut } = formIdentity({ values, saved, onFile, own, panFromSaved, panReleased });
+  const ownOther = again === "OTHER";
   const kycOptions = { staff, onFile: Object.keys(masks), bookedPickupDate: order.pickupDate };
   const [changing, setChanging] = useState<Partial<Record<keyof MaskedOnFile, boolean>>>({});
   const buy = order.side === "BUY";
@@ -150,29 +151,45 @@ export function KycForm({
   const required = requiredFieldsFor(values, ctx);
   for (const k of Object.keys(masks)) required.delete(k); // empty keeps the one on file
   const reqDocs = requiredDocsFor(values, ctx);
-  const changed: Changed | null = saved && {
-    name: nameChanged,
-    passport: saved.passportExpired || !!values.passport_number || passportKey(passportOf(values)) !== passportKey(passportOf(saved.values)),
-    pan: !!values.pan,
-    address: !sameAddress(addressColumns(values), addressColumns(saved.values)),
+  /** personal details on this form that came from a stored KYC, and not from the customer's typing */
+  const base: Partial<KycValues> | null = saved ? saved.values : own ? (initialValues ?? {}) : null;
+  const numberChanged = (k: keyof MaskedOnFile, mask: string | undefined) => !!values[k]?.trim() && !matchesMask(values[k], mask);
+  const changed: Changed | null = base && {
+    name: savedOther || ownOther,
+    passport: !!saved?.passportExpired || numberChanged("passport_number", (saved?.masks ?? onFile).passport_number) || passportKey(passportOf(values)) !== passportKey(passportOf(base)),
+    pan: numberChanged("pan", (saved?.masks ?? onFile).pan),
+    address: !sameAddress(addressColumns(values), addressColumns(base)),
   };
   const trip = { destination: values.destination_country || null, date: values.travel_date || null };
   const savedDocs = (saved?.docs ?? []).filter((d) => tripAllows(d, trip));
-  const againReason = (code: DocumentCode) => (changed && savedDocs.some((d) => d.type === code) ? uploadAgainReason(code, changed) : null);
+  /** documents of the rejected KYC that do not count any more (the server decides the same way) */
+  const staleReason = (code: DocumentCode): string | null => {
+    if (!own || !changed || !existingDocs.includes(code)) return null;
+    if (ownOther) return OTHER_TRAVELLER_DOC;
+    if (!own.reusedDocs.includes(code)) return null;
+    const newTrip = isTripDoc(code) && (values.travel_date !== base?.travel_date || values.destination_country !== base?.destination_country);
+    return uploadAgainReason(code, changed) ?? (newTrip ? "Please upload this again: it was for another trip." : null);
+  };
+  const onFileNow = existingDocs.filter((t) => !staleReason(t as DocumentCode));
+  const againReason = (code: DocumentCode) => (changed && savedDocs.some((d) => d.type === code) ? uploadAgainReason(code, changed) : staleReason(code));
   /** stored documents this form will use: still valid, wanted, and no new file for them */
   const reused = savedDocs.filter((d) => (!isTripDoc(d.type) || reqDocs.includes(d.type)) && !againReason(d.type) && !dropped.includes(d.type) && !existingDocs.includes(d.type));
   const reusedNow = reused.filter((d) => !files[d.type]?.length).map((d) => d.type);
-  const present = new Set<string>([...existingDocs, ...reusedNow, ...Object.keys(files).filter((k) => files[k as DocumentCode]?.length)]);
+  const present = new Set<string>([...onFileNow, ...reusedNow, ...Object.keys(files).filter((k) => files[k as DocumentCode]?.length)]);
 
+  const optionalDocs: DocumentCode[] = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "ADDRESS_PROOF", "OTHER"];
+  const docsToShow = DOCUMENTS.filter((d) => reqDocs.includes(d.code) || optionalDocs.includes(d.code) || reused.some((x) => x.type === d.code));
   const live = attempt === "full" ? validateKyc(values, ctx, present, kycOptions) : null;
   const skipErr = attempt === "skip" ? validateSkip(values, ctx) : null;
   const fieldErr: Record<string, string> = { ...(serverErr?.fields ?? {}), ...(live?.fields ?? {}), ...(skipErr ?? {}) };
   const docErr = (code: string) => (live?.docs as Record<string, string> | undefined)?.[code] ?? serverErr?.fields[`doc.${code}`];
 
+  /** which of those personal details were filled in for the customer; starts with what a rejected KYC brought */
+  const filled = useRef<ReadonlySet<string>>(new Set(own ? PERSONAL.filter((k) => initialValues?.[k]) : []));
   const valuesKey = JSON.stringify(values);
   useEffect(() => {
     const v = JSON.parse(valuesKey) as KycValues;
-    onValuesChange?.(v, saved ? [...filled.current].filter((k) => v[k] === saved.values[k]) : []);
+    onValuesChange?.(v, saved ? [...filled.current].filter((k) => v[k as keyof KycValues] === saved.values[k as keyof KycValues]) : []);
   }, [valuesKey, onValuesChange, saved]);
 
   const residency = residencyFromLabel(values.residential_status);
@@ -193,6 +210,9 @@ export function KycForm({
   const clean = (v: KycValues) =>
     Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== "" && x !== null)) as KycValues;
 
+  /** only what is on the page: a file picked for a tile that has gone since is not sent */
+  const shownFiles = () => docsToShow.flatMap((d): [DocumentCode, File[]][] => (files[d.code]?.length ? [[d.code, files[d.code]!]] : []));
+
   const run = async (kind: "FULL" | "SKIP", from: HTMLElement | null) => {
     setServerErr(null);
     const v = { ...values, mobile: values.mobile ? `+91${tenDigits(values.mobile)}` : undefined };
@@ -207,7 +227,7 @@ export function KycForm({
       if (Object.keys(e).length) return setTimeout(() => focusFirstError(Object.keys(e)), 0);
     }
     if (kind === "FULL") {
-      const total = Object.values(files).flat().reduce((n, f) => n + f.size, 0);
+      const total = shownFiles().flatMap(([, list]) => list).reduce((n, f) => n + f.size, 0);
       if (total > MAX_TOTAL_UPLOAD_BYTES)
         return setServerErr({
           message: `Your documents add up to ${(total / 1048576).toFixed(1)} MB; the limit is 4 MB in total. Upload photos (they are shrunk automatically) instead of large PDFs.`,
@@ -216,9 +236,9 @@ export function KycForm({
     }
     const fd = new FormData();
     if (kind === "FULL") {
-      fd.set("kyc", JSON.stringify(clean(v)));
-      if (saved && !nameChanged) fd.set("saved", JSON.stringify({ version: saved.version, reuse: reusedNow }));
-      for (const [code, list] of Object.entries(files)) for (const f of list) fd.append(`doc_${code}`, f, f.name);
+      fd.set("kyc", JSON.stringify(clean(sentValues(v as KycValues))));
+      if (saved && !savedOther) fd.set("saved", JSON.stringify({ version: saved.version, reuse: reusedNow }));
+      for (const [code, list] of shownFiles()) for (const f of list) fd.append(`doc_${code}`, f, f.name);
     } else {
       fd.set(
         "kyc",
@@ -232,6 +252,10 @@ export function KycForm({
         setServerErr({ message: r.message, fields: r.fields ?? {} });
         if (r.code === "SAVED_CHANGED") clearSaved();
         if (r.code === "PAN_OTHER_NAME") setPanReleased(true);
+        if (r.code === "PAN_ON_FILE") {
+          setPanReleased(false); // back to the locked one, so nothing else may stay in the box
+          setValue("pan", "");
+        }
         // after the re-render: the button is enabled again and the OTP dialog is gone
         setTimeout(() => (r.fields ? focusFirstError(Object.keys(r.fields)) : from?.focus()), 0);
       }
@@ -244,50 +268,44 @@ export function KycForm({
     if (skipRef) skipRef.current = (from) => void run("SKIP", from);
   });
 
-  /** Fill what is still empty; anything the customer has typed stays. An address is filled only as a whole. */
-  const fillFrom = (d: SavedDetails) => {
-    const now = getValues();
-    const typedAddress = ADDRESS_KEYS.some((k) => now[k]);
-    for (const [k, v] of Object.entries(d.values) as [keyof KycValues, never][]) {
-      const preset = (k === "nationality" && now.nationality === "Indian") || (k === "residential_status" && now.residential_status === "Resident Indian");
-      const inAddress = (ADDRESS_KEYS as readonly string[]).includes(k) || k === "address_differs_from_passport";
-      if (!(inAddress ? !typedAddress : preset || !now[k])) continue;
-      setValue(k, v);
-      filled.current.add(k);
-    }
+  const put = (set: Partial<KycValues>) => {
+    for (const [k, v] of Object.entries(set)) setValue(k as keyof KycValues, v as never);
   };
-  /** Empty the filled fields again; what the customer typed or changed stays. */
-  const takeOut = (d: SavedDetails) => {
-    const now = getValues();
-    const blankValue: Partial<KycValues> = { nationality: "Indian", residential_status: "Resident Indian", address_differs_from_passport: false };
-    for (const k of filled.current) if (now[k] === d.values[k]) setValue(k, (blankValue[k] ?? "") as never);
-    filled.current.clear();
+  const fillFrom = (d: Partial<KycValues>) => {
+    const set = fillPersonal(getValues(), d);
+    put(set);
+    filled.current = new Set(Object.keys(set));
   };
-  const wasNameChanged = useRef(false);
+  const takeOut = (d: Partial<KycValues>) => {
+    put(emptyPersonal(getValues(), d, filled.current, addressLocked));
+    filled.current = new Set();
+  };
+  /** are the stored personal details out of the form at the moment? */
+  const out = useRef(false);
   const applySaved = (d: SavedDetails) => {
-    const now = getValues();
+    const name = getValues().full_name;
     // another name is already typed: this form is for somebody else, so fill in nothing
-    const other = !!now.full_name && !isKycName(now.full_name, d.values.full_name);
-    if (!other) fillFrom(d);
-    wasNameChanged.current = other;
-    setChanging(Object.fromEntries((["pan", "passport_number", "payout_account_number"] as const).filter((k) => now[k]).map((k) => [k, true])));
+    out.current = !!name && !isKycName(name, d.values.full_name);
+    if (!out.current) fillFrom(d.values);
     setDropped([]);
     setServerErr(null);
     setSaved(d);
   };
   const clearSaved = () => {
-    if (saved) takeOut(saved);
+    if (saved) {
+      if (isKycName(getValues().full_name ?? "", saved.values.full_name) && filled.current.has("full_name")) setValue("full_name", "");
+      takeOut(saved.values);
+    }
     setChanging({});
     setDropped([]);
     setSaved(null);
   };
-
-  // the name was changed, or typed back: take the other person's details out, or put them in again
+  // another person now, or the same one again: take the stored details out, or put them back
   useEffect(() => {
-    if (!saved || nameChanged === wasNameChanged.current) return;
-    wasNameChanged.current = nameChanged;
-    if (nameChanged) takeOut(saved);
-    else fillFrom(saved);
+    if (!base || wantOut === null || wantOut === out.current) return;
+    out.current = wantOut;
+    if (wantOut) takeOut(base);
+    else fillFrom(base);
   });
 
   /* ---------- small render helpers ---------- */
@@ -323,7 +341,8 @@ export function KycForm({
       setServerErr((e) => (e ? { ...e, fields: Object.fromEntries(Object.entries(e.fields).filter(([k]) => k !== name)) } : e));
       setChanging((c) => ({ ...c, [name]: open }));
     };
-    if (changing[name])
+    // a number typed earlier stays on the page (with the way back), also when a mask becomes available again
+    if (numberBox(values[name], mask, changing[name]) === "TYPE_OR_KEEP")
       return (
         <div>
           {text(name, `New ${label === "PAN" ? label : label.toLowerCase()}`, { ...opts, hint: `Leave empty to keep ${mask}.` })}
@@ -393,8 +412,6 @@ export function KycForm({
         : undefined;
     return { names: d.names, uploadedOn: d.uploadedOn, check, onDrop: () => setDropped((x) => [...x, code]) };
   };
-  const optionalDocs: DocumentCode[] = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "ADDRESS_PROOF", "OTHER"];
-  const docsToShow = DOCUMENTS.filter((d) => reqDocs.includes(d.code) || optionalDocs.includes(d.code) || reused.some((x) => x.type === d.code));
 
   const submitLabel = staff ? courier ? "Save KYC (door check)" : "Save KYC (recorded at counter)" : mode === "resubmit" ? "Submit KYC" : "Submit KYC & Place Order";
 
@@ -410,7 +427,7 @@ export function KycForm({
       data-testid="kyc-form"
     >
       {unlockSaved && (
-        <SavedDetailsBox unlock={unlockSaved} saved={saved} nameChanged={!!changed?.name} onFill={applySaved} onClear={clearSaved} className={SECTION} />
+        <SavedDetailsBox unlock={unlockSaved} saved={saved} nameChanged={savedOther} onFill={applySaved} onClear={clearSaved} className={SECTION} />
       )}
       {store && (
         <section className={SECTION} aria-labelledby="sec-pickup">
@@ -505,6 +522,15 @@ export function KycForm({
           </Field>
           {text("email", "Email", { type: "email", inputMode: "email", autoComplete: staff ? "off" : "email" })}
           {text("occupation", "Occupation", { className: "sm:col-span-2" })}
+          {own && again !== "SAME" && (
+            <p role="status" className="rounded-xl bg-warn-soft p-3 text-sm text-ink sm:col-span-2" data-testid="kyc-name-differs">
+              {again === "OTHER"
+                ? "The numbers are not those of the earlier KYC, so this is for another traveller. Please enter all details of this traveller and upload their documents."
+                : again === "CORRECTED"
+                  ? "These look like the same numbers as before, so we treat this as a corrected name and the documents you sent stay."
+                  : `The name is different from before. Please enter the ${onFile.pan ? "PAN and passport number" : "passport number"} again below. If they are the same as before, we treat this as a corrected name and your documents stay.`}
+            </p>
+          )}
         </div>
       </section>
 
@@ -606,7 +632,7 @@ export function KycForm({
               required={reqDocs.includes(d.code)}
               files={files[d.code] ?? []}
               maxFiles={maxFilesFor(d.code)}
-              onFileCount={existingDocs.filter((t) => t === d.code).length}
+              onFileCount={onFileNow.filter((t) => t === d.code).length}
               error={docErr(d.code)}
               saved={savedTile(d.code)}
               againReason={againReason(d.code)}

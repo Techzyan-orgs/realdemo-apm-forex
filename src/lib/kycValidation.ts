@@ -185,6 +185,8 @@ export type KycOptions = {
   onFile?: readonly string[];
   /** staff only: the order's own pickup date (YYYY-MM-DD), accepted unchanged even if it has passed */
   bookedPickupDate?: string | null;
+  /** why a document that was on file does not count any more, shown instead of "required" */
+  docReasons?: Partial<Record<string, string>>;
 };
 
 /** Full KYC validation. `docsPresent` = document codes uploaded (or already on file). */
@@ -235,7 +237,7 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
   else if (v.full_name && norm(v.declaration_name) !== norm(v.full_name)) fields.declaration_name = "Typed name must match your full name";
 
   const docs: KycErrors["docs"] = {};
-  for (const d of requiredDocsFor(v, c)) if (!docsPresent.has(d)) docs[d] = "This document is required";
+  for (const d of requiredDocsFor(v, c)) if (!docsPresent.has(d)) docs[d] = opts.docReasons?.[d] ?? "This document is required";
 
   return { fields, docs };
 }

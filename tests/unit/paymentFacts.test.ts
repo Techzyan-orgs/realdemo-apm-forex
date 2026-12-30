@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { IntakeError } from "@/lib/kycIntake";
-import { checkPanChange } from "@/lib/kycSubmit";
 import { validateKyc } from "@/lib/kycValidation";
 import { toPublicStatus, type OrderWithLive } from "@/lib/orderDto";
 import { toMachineOrder } from "@/lib/orderMachine";
@@ -65,17 +63,6 @@ describe("refund sent", () => {
 });
 
 describe("PAN given at payment, then typed again in the KYC", () => {
-  const first = { staff: false, firstKyc: true };
-  it("is kept, and a different one is refused, not swapped in", () => {
-    expect(checkPanChange("ABCDE1234F", undefined, first)).toBeNull();
-    expect(checkPanChange("ABCDE1234F", "abcde1234f", first)).toBeNull();
-    expect(checkPanChange(null, "ABCDE1234F", first)).toBeNull();
-    expect(() => checkPanChange("ABCDE1234F", "PQRST5678K", first)).toThrow(IntakeError);
-  });
-  it("can be corrected by staff or after a rejection, with a masked note for the history", () => {
-    for (const who of [{ staff: true, firstKyc: true }, { staff: false, firstKyc: false }])
-      expect(checkPanChange("ABCDE1234F", "PQRST5678K", who)).toBe("PAN changed from ABXXXXXX4F to PQXXXXXX8K");
-  });
   it("the form does not ask for it again", () => {
     const ctx = { side: "BUY", fulfilment: "COURIER", purpose: "LEISURE", grossInr: 1, usdEquivalent: 1 } as const;
     expect(validateKyc({}, ctx, new Set()).fields.pan).toBeTruthy();

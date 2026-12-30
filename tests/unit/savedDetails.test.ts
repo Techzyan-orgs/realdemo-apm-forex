@@ -292,15 +292,6 @@ describe("submitting a late KYC from saved details", () => {
     expect(second().savedFromOrderId ?? null).toBeNull();
     expect(db.events.some((e) => e.type === "kyc.saved_details_used")).toBe(false);
   });
-  it("a payout account is not carried over to another name either", async () => {
-    db.kycs[0].payoutAccountNumber = "000111222333";
-    const sell = (name: string) => {
-      const v: Row = { full_name: name, payout_mode: "BANK_TRANSFER_PAYOUT" };
-      return source().then((s) => (S.keepSavedNumbers(v, { source: s, wanted: [] }, "SELL"), [v.payout_account_number, v.pan, v.passport_number]));
-    };
-    expect(await sell("Bina Roy")).toEqual([undefined, undefined, undefined]);
-    expect(await sell(" asha  VERMA ")).toEqual(["000111222333", "ABCDE1234F", "Z1234567"]);
-  });
   it("capitals and spaces in the name are not a change", async () => {
     await submit({ full_name: "ASHA  verma", declaration_name: "asha verma" });
     expect(second()).toMatchObject({ pan: "ABCDE1234F", savedFromOrderId: "1" });
@@ -313,7 +304,7 @@ describe("submitting a late KYC from saved details", () => {
   });
   it("a saved PAN used at payment stays with its owner: a KYC for another name brings its own", async () => {
     second().pan = "ABCDE1234F";
-    db.events.push({ orderId: "2", type: "kyc.pan_added", meta: { savedFrom: "APB-1", savedName: "Asha Verma" } });
+    db.events.push({ orderId: "2", type: "kyc.pan_added", meta: { savedFrom: "APB-1", panName: "Asha Verma" } });
     const own = { ...other, passport_number: "Y7654321" };
     await expect(submit(own, { reuse: [], files: NEW_FILES })).rejects.toMatchObject({ code: "PAN_OTHER_NAME", fields: { pan: expect.stringContaining("different name") } });
     await submit({ ...own, pan: "PQRST5678K" }, { reuse: [], files: NEW_FILES });
@@ -322,7 +313,7 @@ describe("submitting a late KYC from saved details", () => {
   });
   it("... and is still locked for its owner", async () => {
     second().pan = "ABCDE1234F";
-    db.events.push({ orderId: "2", type: "kyc.pan_added", meta: { savedFrom: "APB-1", savedName: "Asha Verma" } });
+    db.events.push({ orderId: "2", type: "kyc.pan_added", meta: { savedFrom: "APB-1", panName: "Asha Verma" } });
     await expect(submit({ pan: "PQRST5678K" })).rejects.toMatchObject({ code: "PAN_ON_FILE" });
     await submit();
     expect(second().pan).toBe("ABCDE1234F");
@@ -383,8 +374,9 @@ describe("payment page of an order without KYC", () => {
   it("the PAN's owner is noted for the later KYC", async () => {
     const saved = (await S.savedForPayment({ id: "2", mobile: M, kyc: null }))!;
     await pay({ saved_pan: saved.version });
-    expect(await S.savedPanOwner("2")).toBe("Asha Verma");
-    expect(await S.savedPanOwner("1")).toBeNull();
+    const paid = (id: string) => S.paidPan({ id, payerName: null, kyc: db.kycs.find((k) => k.orderId === id) as never });
+    expect(await paid("2")).toEqual({ pan: "ABCDE1234F", name: "Asha Verma", fromSaved: true });
+    expect(await paid("1")).toBeNull(); // its KYC was submitted
   });
   it("a PAN typed after 'Change' wins", async () => {
     const saved = (await S.savedForPayment({ id: "2", mobile: M, kyc: null }))!;

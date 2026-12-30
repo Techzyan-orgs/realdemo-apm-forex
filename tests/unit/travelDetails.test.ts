@@ -18,7 +18,7 @@ vi.mock("@/lib/db", () => {
         return { count: 1 };
       },
     },
-    orderEvent: { create: async ({ data }: { data: Row }) => db.events.push(data) },
+    orderEvent: { findFirst: async () => null, create: async ({ data }: { data: Row }) => db.events.push(data) },
   };
   return { prisma: { ...tx, $transaction: (f: (t: typeof tx) => unknown) => f(tx) }, num: Number };
 });

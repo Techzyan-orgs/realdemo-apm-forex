@@ -185,7 +185,7 @@ describe("door check", () => {
     h.order!.payerName = "Ravi Kumar";
     await sent();
     await doorCheck(req(checked), ctx());
-    await staffKyc(kycForm(), ctx());
+    await staffKyc(kycForm({ pan: "ABCDE1234F" }), ctx());
     await approve(req(), ctx());
     expect(actions()).toMatchObject({ confirmPayer: { payerName: "Ravi Kumar", kycName: "Asha Verma" }, release: { ready: false, note: "Hand over after the payer is confirmed" } });
   });

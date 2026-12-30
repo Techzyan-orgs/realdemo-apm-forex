@@ -6,7 +6,7 @@ import { prisma, num } from "@/lib/db";
 import { hasAddress } from "@/lib/deliveryAddress";
 import { kycPrefill, maskedOnFile } from "@/lib/kycPrefill";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
-import { savedDetailsEnabled, savedPanOwner } from "@/lib/savedDetails";
+import { paidPan, savedDetailsEnabled } from "@/lib/savedDetails";
 import { toPublicStatus } from "@/lib/orderDto";
 import { paymentFacts } from "@/lib/paymentFacts";
 
@@ -31,7 +31,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
     );
 
   const [kyc, stores] = await Promise.all([
-    prisma.kycRecord.findUnique({ where: { orderId: order.id }, include: { documents: { where: { superseded: false }, select: { type: true } } } }),
+    prisma.kycRecord.findUnique({ where: { orderId: order.id }, include: { documents: { where: { superseded: false }, select: { type: true, reusedFromId: true } } } }),
     prisma.store.findMany({ select: { id: true, name: true, address: true, hours: true } }),
   ]);
   // not by status: staff can reject a pickup order before any KYC was sent
@@ -75,7 +75,8 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
           restoreTyped={firstKyc}
           onFile={maskedOnFile(kyc)}
           panLocked={firstKyc}
-          panFromSaved={firstKyc && !!kyc?.pan && !!(await savedPanOwner(order.id))}
+          panFromSaved={!!(await paidPan({ id: order.id, payerName: order.payerName, kyc }))?.fromSaved}
+          own={!firstKyc && kyc?.fullName ? { name: kyc.fullName, reusedDocs: kyc.documents.filter((d) => d.reusedFromId).map((d) => d.type) } : null}
           savedDetails={firstKyc && savedDetailsEnabled()}
           addressLocked={s.status === "DISPATCHED" && order.fulfilment === "COURIER" && hasAddress(kyc)}
         />

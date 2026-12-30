@@ -256,7 +256,7 @@ describe("courier documents checked at the door", () => {
   it("a balance and a name mismatch found at the door are flagged", async () => {
     dispatched();
     db.order.payerName = "Ravi Kumar";
-    await submit({ prior_lrs_inr: 1100000 }, staff);
+    await submit({ prior_lrs_inr: 1100000, pan: "PQRST5678K" }, staff); // paid by somebody else, so with this traveller's own PAN
     expect(Number(db.order.totalInr)).toBeGreaterThan(47000);
     expect(db.order.amountPaidInr).toBe(47000);
     expect(db.events.map((e) => e.type)).toEqual(expect.arrayContaining(["payment.payer_mismatch", "payment.balance_due"]));
