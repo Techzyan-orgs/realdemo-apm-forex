@@ -172,18 +172,3 @@ export function HistoryFilters({ presets, purposes, currencies }: { presets: rea
     </div>
   );
 }
-
-/** Whole-row click opens the KYC page in a new tab. */
-export function HistoryRow({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) {
-  return (
-    <tr
-      className={cn("cursor-pointer border-b border-line last:border-0 hover:bg-accent-soft/40", className)}
-      onClick={(e) => {
-        if ((e.target as HTMLElement).closest("a")) return;
-        window.open(href, "_blank", "noopener");
-      }}
-    >
-      {children}
-    </tr>
-  );
-}

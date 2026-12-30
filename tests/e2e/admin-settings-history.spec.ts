@@ -96,5 +96,14 @@ test.describe("Order history", () => {
     await page.getByLabel(/Search by order ID/).press("Enter");
     await expect(page).toHaveURL(new RegExp(`q=${o.ref}`));
     expect(await refsOnPage(page)).toEqual([o.ref]);
+
+    // a click on the row expands the details in place, without a new tab
+    const pages = page.context().pages().length;
+    await page.locator("tr", { has: page.locator(`[data-ref="${o.ref}"]`) }).locator("td").nth(2).click();
+    const drawer = page.getByRole("region", { name: `Details for order ${o.ref}` });
+    await expect(drawer.getByRole("heading", { name: "Timeline" })).toBeVisible();
+    expect(page.context().pages()).toHaveLength(pages);
+    await page.getByRole("button", { name: `Details for order ${o.ref}` }).click();
+    await expect(drawer).toHaveCount(0);
   });
 });

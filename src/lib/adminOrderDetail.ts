@@ -8,6 +8,7 @@ import {
 import { handOverContext } from "@/lib/adminActions";
 import { purposeLabel } from "@/data/purposes";
 import { countryName } from "@/data/countries";
+import { maskId } from "@/lib/format";
 import type { Quote } from "@/lib/pricing";
 
 export async function loadOrder(id: string) {
@@ -141,10 +142,8 @@ export function kycFieldGroups(o: FullOrder): { title: string; fields: [string, 
   return groups;
 }
 
-export async function getOrderDetail(id: string) {
-  const o = await loadOrder(id);
-  if (!o) return null;
-  const quote = o.quoteSnapshot as unknown as Quote;
+/** Order fields shared by the KYC page and the admin drawer. Pure: no queries beyond the loaded order. */
+function orderSummary(o: FullOrder) {
   return {
     id: o.id,
     ref: o.ref,
@@ -163,12 +162,10 @@ export async function getOrderDetail(id: string) {
       grossInr: num(o.grossInr), serviceChargeInr: num(o.serviceChargeInr), gstTaxableValueInr: num(o.gstTaxableValueInr),
       gstInr: num(o.gstInr), tcsInr: num(o.tcsInr), totalInr: num(o.totalInr), usdEquivalent: num(o.usdEquivalent),
     },
-    quote,
     payment: { status: o.paymentStatus, mode: o.paymentMode, payerName: o.payerName, payerAccount: o.payerAccount, payerMatchesApplicant: o.payerMatchesApplicant, paidAt: d(o.paidAt), reference: o.paymentReference },
     courier: { name: o.courierName, awb: o.courierAwb, dispatchedAt: d(o.dispatchedAt) },
     handedOverAt: d(o.handedOverAt),
     isHighValue: o.isHighValue,
-    flags: (o.flags as unknown as string[]) ?? [],
     store: o.store ? { name: o.store.name, address: o.store.address } : null,
     pickupDate: day(o.pickupDate),
     kyc: o.kyc
@@ -183,13 +180,58 @@ export async function getOrderDetail(id: string) {
           reviewedAt: d(o.kyc.reviewedAt),
         }
       : null,
-    fieldGroups: kycFieldGroups(o),
     documents: (o.kyc?.documents ?? []).map((x) => ({
       id: x.id, type: x.type, label: documentLabel(x.type), filename: x.originalFilename, mime: x.mime, sizeBytes: x.sizeBytes, sha256: x.sha256, superseded: x.superseded, createdAt: d(x.createdAt),
     })),
     events: o.events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: d(e.createdAt) })),
+  };
+}
+
+export async function getOrderDetail(id: string) {
+  const o = await loadOrder(id);
+  if (!o) return null;
+  return {
+    ...orderSummary(o),
+    quote: o.quoteSnapshot as unknown as Quote,
+    flags: (o.flags as unknown as string[]) ?? [],
+    fieldGroups: kycFieldGroups(o),
     checklist: complianceChecklist(o),
     handOver: await handOverContext(o.id),
   };
 }
 export type OrderDetail = NonNullable<Awaited<ReturnType<typeof getOrderDetail>>>;
+
+/**
+ * Read-only details for the expandable order drawer (Live Orders and Order History).
+ * PAN, passport and bank account numbers are masked here, on the server: the full values stay on
+ * the KYC page. Add a field only if it is safe to show in a list view.
+ */
+export function toOrderDrawer(o: FullOrder) {
+  const { kyc, payment, ...rest } = orderSummary(o);
+  const k = o.kyc;
+  return {
+    ...rest,
+    customerName: o.customerName ?? k?.fullName ?? null,
+    email: k?.email ?? null,
+    payment: { ...payment, payerAccount: maskId(payment.payerAccount) || null },
+    kyc: {
+      status: kyc?.status ?? "NOT_SUBMITTED",
+      enteredBy: kyc?.enteredBy ?? null,
+      residentialStatus: kyc?.residentialStatus ?? null,
+      rejectionReason: kyc?.rejectionReason ?? null,
+      originalsSighted: kyc?.originalsSighted ?? false,
+      submittedAt: kyc?.submittedAt ?? null,
+      reviewedAt: kyc?.reviewedAt ?? null,
+      panMasked: maskId(k?.pan ?? o.pan) || null,
+      passportMasked: maskId(k?.passportNumber ?? o.passportNumber) || null,
+      passportExpiry: day(k?.passportExpiryDate),
+    },
+    payout: o.side === "SELL" ? { mode: k?.payoutMode ?? null, accountMasked: maskId(k?.payoutAccountNumber) || null } : null,
+  };
+}
+export type OrderDrawerDTO = ReturnType<typeof toOrderDrawer>;
+
+export async function getOrderDrawer(id: string): Promise<OrderDrawerDTO | null> {
+  const o = await loadOrder(id);
+  return o ? toOrderDrawer(o) : null;
+}

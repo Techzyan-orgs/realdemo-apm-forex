@@ -4,6 +4,7 @@ import { ArrowDown, FileSearch, PackageCheck, Truck } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CallbacksPanel } from "@/components/admin/CallbacksPanel";
 import { DispatchDialog, HandOverDialog } from "@/components/admin/OrderActionDialogs";
+import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
 import { KycPill, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { SettingsStrip } from "@/components/admin/SettingsStrip";
 import { SoundToggle } from "@/components/admin/SoundToggle";
@@ -34,7 +35,7 @@ export function LiveDashboard({
     kind: "dispatch" | "handover";
     order: LiveOrderDTO;
   } | null>(null);
-  const [callbackKey, setCallbackKey] = useState(0);
+  const [pollCount, setPollCount] = useState(0);
   const [newBelow, setNewBelow] = useState(0);
   const tableEnd = useRef<HTMLDivElement>(null);
   const thresholdRef = useRef(settings.highValueThresholdInr);
@@ -74,7 +75,7 @@ export function LiveDashboard({
       const end = tableEnd.current;
       if (end && end.getBoundingClientRect().top > window.innerHeight) setNewBelow((n) => n + arrived);
     }
-    setCallbackKey((k) => k + 1); // callbacks panel re-fetches its list
+    setPollCount((k) => k + 1); // the callbacks panel and any open order drawer re-fetch
     return true;
   }, [removeLater]);
 
@@ -125,7 +126,7 @@ export function LiveDashboard({
               Oldest first · new orders appear at the bottom
             </span>
           </div>
-          <div className="overflow-x-auto">
+          <div className="@container overflow-x-auto">
             {/* six stacked columns: fits the dashboard width without horizontal scrolling */}
             <table className="w-full text-[13px]" data-testid="live-orders">
               <thead>
@@ -161,24 +162,34 @@ export function LiveDashboard({
                   const canHandOver =
                     o.kycStatus === "APPROVED" && (o.fulfilment !== "COURIER" || !!o.dispatchedAt);
                   return (
-                    <tr
+                    <OrderRow
                       key={o.id}
+                      orderId={o.id}
+                      orderRef={o.ref}
+                      colSpan={6}
+                      refreshKey={pollCount}
+                      leaving={o._leaving}
                       data-order-ref={o.ref}
                       data-high-value={high ? "true" : undefined}
                       className={cn(
                         "border-b border-line align-top transition-all duration-500 last:border-0",
-                        high && "border-l-4 border-l-warn bg-warn-soft/70",
+                        high ? "border-l-4 border-l-warn bg-warn-soft/70" : "hover:bg-accent-soft/40",
                         o._fresh && !high && "animate-[row-highlight_2.5s_ease-out]",
                         o._fresh && high && "outline outline-2 -outline-offset-2 outline-warn/40",
                         o._leaving && "pointer-events-none translate-x-4 opacity-0",
                       )}
                     >
                       <td className="px-3 py-2.5">
-                        <CopyRef value={o.ref} />
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-                          <span className="num">{formatTime(o.createdAt)}</span>
-                          <StatusPill status={o.status} />
-                          {high && <Badge tone="warn">High value</Badge>}
+                        <div className="flex items-start gap-2.5">
+                          <DrawerToggle />
+                          <div>
+                            <CopyRef value={o.ref} />
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                              <span className="num">{formatTime(o.createdAt)}</span>
+                              <StatusPill status={o.status} />
+                              {high && <Badge tone="warn">High value</Badge>}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
@@ -244,7 +255,7 @@ export function LiveDashboard({
                           )}
                         </div>
                       </td>
-                    </tr>
+                    </OrderRow>
                   );
                 })}
               </tbody>
@@ -252,7 +263,7 @@ export function LiveDashboard({
             <div ref={tableEnd} />
           </div>
         </section>
-        <CallbacksPanel refreshKey={callbackKey} />
+        <CallbacksPanel refreshKey={pollCount} />
       </main>
 
       {newBelow > 0 && (

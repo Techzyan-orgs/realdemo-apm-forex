@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Download } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
-import { HistoryFilters, HistoryRow } from "@/components/admin/HistoryFilters";
+import { HistoryFilters } from "@/components/admin/HistoryFilters";
+import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
 import { KycPill, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { Badge } from "@/components/ui/Badge";
 import { PURPOSES, purposeLabel } from "@/data/purposes";
@@ -63,7 +64,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
               <Download className="h-3.5 w-3.5" /> Export CSV
             </a>
           </div>
-          <div className="overflow-x-auto">
+          <div className="@container overflow-x-auto">
             <table className="w-full min-w-[1100px] text-[13px]" data-testid="history-table">
               <thead>
                 <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-ink-muted">
@@ -79,10 +80,13 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                   </tr>
                 )}
                 {data.orders.map((o) => (
-                  <HistoryRow key={o.id} href={`/admin/orders/${o.id}/kyc`} className={o.isHighValue ? "bg-warn-soft/50" : undefined}>
+                  <OrderRow key={o.id} orderId={o.id} orderRef={o.ref} colSpan={12} className={cn("border-b border-line last:border-0 hover:bg-accent-soft/40", o.isHighValue && "bg-warn-soft/50")}>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <a href={`/admin/orders/${o.id}/kyc`} target="_blank" rel="noopener" className="font-semibold num text-ink hover:text-accent" data-ref={o.ref}>{o.ref}</a>
-                      {o.isHighValue && <Badge tone="warn" className="ml-1.5">High</Badge>}
+                      <div className="flex items-center gap-2">
+                        <DrawerToggle />
+                        <a href={`/admin/orders/${o.id}/kyc`} target="_blank" rel="noopener" className="font-semibold num text-ink hover:text-accent" data-ref={o.ref}>{o.ref}</a>
+                        {o.isHighValue && <Badge tone="warn" className="-ml-0.5">High</Badge>}
+                      </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap text-ink-muted num">{formatDateTime(o.createdAt)}</td>
                     <td className="px-3 py-2">
@@ -98,7 +102,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                     <td className="px-3 py-2"><KycPill status={o.kycStatus} /></td>
                     <td className="px-3 py-2"><PaymentPill status={o.paymentStatus} /></td>
                     <td className="px-3 py-2 whitespace-nowrap text-ink-muted num">{o.handedOverAt ? formatDateTime(o.handedOverAt) : "-"}</td>
-                  </HistoryRow>
+                  </OrderRow>
                 ))}
               </tbody>
             </table>

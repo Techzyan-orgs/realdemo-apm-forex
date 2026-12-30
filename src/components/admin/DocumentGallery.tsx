@@ -10,17 +10,17 @@ export type GalleryDoc = { id: string; type: string; label: string; filename: st
 
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** Document tiles with inline preview (image or PDF) and individual downloads. */
-export function DocumentGallery({ orderId, docs }: { orderId: string; docs: GalleryDoc[] }) {
+/** Document tiles with inline preview (image or PDF) and individual downloads. `compact`: small tiles for the order drawer. */
+export function DocumentGallery({ orderId, docs, compact = false }: { orderId: string; docs: GalleryDoc[]; compact?: boolean }) {
   const [preview, setPreview] = useState<GalleryDoc | null>(null);
   const url = (d: GalleryDoc, inline: boolean) => `/api/admin/orders/${orderId}/documents/${d.id}${inline ? "?inline=1" : ""}`;
-  if (!docs.length) return <p className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-sm text-ink-muted">No documents uploaded.</p>;
+  if (!docs.length) return <p className={cn("rounded-xl border border-dashed border-line px-4 text-center text-ink-muted", compact ? "py-4" : "py-8 text-sm")}>No documents uploaded.</p>;
   return (
     <>
-      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-4">
+      <ul className={cn("grid", compact ? "grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2" : "grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-4")}>
         {docs.map((d) => (
           <li key={d.id} className={cn("flex flex-col overflow-hidden rounded-xl border border-line bg-surface", d.superseded && "opacity-60")} data-doc-type={d.type}>
-            <button type="button" onClick={() => setPreview(d)} className="group relative aspect-[4/3] bg-bg" aria-label={`Preview ${d.label}`}>
+            <button type="button" onClick={() => setPreview(d)} className={cn("group relative bg-bg", compact ? "h-28" : "aspect-[4/3]")} aria-label={`Preview ${d.label}`}>
               {d.mime.startsWith("image/") ? (
                 <img src={url(d, true)} alt={d.label} loading="lazy" className="h-full w-full object-contain" />
               ) : (
@@ -33,15 +33,15 @@ export function DocumentGallery({ orderId, docs }: { orderId: string; docs: Gall
                 <Maximize2 className="h-4 w-4" />
               </span>
             </button>
-            <div className="flex items-start gap-2 border-t border-line p-3">
+            <div className={cn("flex items-start gap-2 border-t border-line", compact ? "p-2" : "p-3")}>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium leading-snug">{d.label}</p>
+                <p className={cn("font-medium leading-snug", compact ? "line-clamp-2 text-xs" : "text-sm")} title={compact ? d.label : undefined}>{d.label}</p>
                 <p className="truncate text-xs text-ink-muted" title={d.filename}>{d.filename} · {kb(d.sizeBytes)}</p>
-                <p className="truncate font-mono text-[10px] text-ink-muted" title={`SHA-256 ${d.sha256}`}>sha256 {d.sha256.slice(0, 16)}…</p>
+                {!compact && <p className="truncate font-mono text-[10px] text-ink-muted" title={`SHA-256 ${d.sha256}`}>sha256 {d.sha256.slice(0, 16)}…</p>}
                 {d.superseded && <Badge className="mt-1">Superseded</Badge>}
               </div>
-              <a href={url(d, false)} download className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-line px-2.5 text-xs font-medium hover:border-ink/30" aria-label={`Download ${d.label}`}>
-                <Download className="h-3.5 w-3.5" /> Download
+              <a href={url(d, false)} download className={cn("inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-line text-xs font-medium hover:border-ink/30", compact ? "w-8" : "px-2.5")} aria-label={`Download ${d.label}`} title={compact ? "Download" : undefined}>
+                <Download className="h-3.5 w-3.5" /> {!compact && "Download"}
               </a>
             </div>
           </li>

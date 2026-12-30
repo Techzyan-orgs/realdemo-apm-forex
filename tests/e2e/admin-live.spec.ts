@@ -50,6 +50,66 @@ test.describe("Admin live dashboard", () => {
     await other.close();
   });
 
+  test("order drawer: opens from the row or chevron, survives polls, refreshes when the order changes", async ({ page, request }) => {
+    const o = await createDevOrder(request, { name: "Drawer Person", withDocuments: true, amount: 350 });
+    let detailRequests = 0;
+    page.on("request", (r) => {
+      if (r.url().endsWith(`/api/admin/orders/${o.id}/drawer`)) detailRequests++;
+    });
+    await gotoAdmin(page);
+    const row = page.locator(`tr[data-order-ref="${o.ref}"]`);
+    const toggle = row.getByRole("button", { name: `Details for order ${o.ref}` });
+    const drawer = page.getByRole("region", { name: `Details for order ${o.ref}` });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(detailRequests).toBe(0); // fetched only when opened
+
+    // the row's own controls do not toggle it
+    await row.getByRole("button", { name: `Copy order ID ${o.ref}` }).click();
+    await expect(drawer).toHaveCount(0);
+
+    // keyboard
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(drawer).toHaveAttribute("id", (await toggle.getAttribute("aria-controls"))!);
+    await expect(drawer.getByText("test@example.com")).toBeVisible();
+    await expect(drawer.getByText("••••••234F")).toBeVisible();
+    await expect(drawer.getByText("ABCDE1234F")).toHaveCount(0);
+    await expect(drawer.getByRole("link", { name: /Open full KYC page/ })).toHaveAttribute("href", `/admin/orders/${o.id}/kyc`);
+
+    // stays open across polls (1 s in e2e) and picks up the change
+    const before = detailRequests;
+    await expect.poll(() => detailRequests).toBeGreaterThanOrEqual(before + 2);
+    await request.post(`/api/admin/orders/${o.id}/kyc/approve`, { data: {} });
+    await expect(drawer.getByText("KYC approved - payment unlocked")).toBeVisible();
+
+    // document preview through the guarded route
+    await drawer.getByRole("button", { name: "Preview Passport - photo page" }).click();
+    await expect(page.getByRole("dialog").getByRole("img", { name: "Passport - photo page" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeVisible();
+
+    // a click on the row itself closes it
+    await row.locator("td").nth(2).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("order drawer: a failed load can be retried", async ({ page, request }) => {
+    const o = await createDevOrder(request, { name: "Retry Person", amount: 350 });
+    await page.goto(`/admin/history?q=${o.ref}`); // no polling here, so only the button retries
+    await page.waitForLoadState("networkidle");
+    const url = `**/api/admin/orders/${o.id}/drawer`;
+    await page.route(url, (r) => r.abort());
+    await page.getByRole("button", { name: `Details for order ${o.ref}` }).click();
+    const drawer = page.getByRole("region", { name: `Details for order ${o.ref}` });
+    await expect(drawer.getByRole("alert")).toContainText("Could not load the order details.");
+    await page.unroute(url);
+    await drawer.getByRole("button", { name: "Try again" }).click();
+    await expect(drawer.getByText("Retry Person")).toBeVisible();
+    await expect(drawer.getByRole("alert")).toHaveCount(0);
+  });
+
   test("hand-over refuses cash above the PAY-1 limit", async ({ request }) => {
     // seeded THB 20,000 store-pickup order (~INR 56k, KYC approved, unpaid)
     const store = (await liveOrders(request)).find((o) => o.fulfilment === "STORE_PICKUP" && o.status === "PAYMENT_PENDING");
@@ -73,6 +133,11 @@ test.describe("Admin live dashboard", () => {
     await dlg.getByRole("button", { name: "Mark dispatched" }).click();
     await expect(dlg).toBeHidden();
 
+    // an open drawer shows the dispatch, and closes with its order
+    const drawer = page.getByRole("region", { name: `Details for order ${paid!.ref}` });
+    await row.getByRole("button", { name: `Details for order ${paid!.ref}` }).click();
+    await expect(drawer.getByText("AWB998877", { exact: true })).toBeVisible();
+
     await row.getByRole("button", { name: "Handed Over" }).click();
     const hand = page.getByRole("dialog");
     const confirm = hand.getByRole("button", { name: "Confirm hand-over" });
@@ -81,6 +146,7 @@ test.describe("Admin live dashboard", () => {
     await hand.getByLabel("Handed to applicant in person").check();
     await confirm.click();
     await expect(row).toHaveCount(0, { timeout: 3000 });
+    await expect(drawer).toHaveCount(0);
 
     const history = await context.newPage();
     await history.goto(`/admin/history?chip=completed&q=${paid!.ref}`);
