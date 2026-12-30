@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { createDevOrder, pdfText } from "./admin-helpers";
+import { PrismaClient } from "@prisma/client";
+import { createDevOrder, gotoAdmin, pdfText } from "./admin-helpers";
 import { day, fillBuyKyc, upload } from "./checkout-helpers";
+
+const prisma = new PrismaClient();
+test.afterAll(() => prisma.$disconnect());
 
 test.describe("Admin KYC review", () => {
   test("approve on the KYC page moves an unpaid order to payment pending", async ({ page, request }) => {
@@ -31,6 +35,49 @@ test.describe("Admin KYC review", () => {
     await page.getByRole("button", { name: "Approve KYC" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Confirm approval" }).click();
     await expect(page.getByText("Payment pending").first()).toBeVisible();
+  });
+
+  test("courier order checked at the door: dispatched without KYC, recorded, approved and handed over", async ({ page, request }) => {
+    const o = await createDevOrder(request, { fulfilment: "COURIER", kyc: "NOT_SUBMITTED", amount: 400 });
+    const address = { addressLine1: "12 Lake Road", city: "Kolkata", state: "West Bengal", pincode: "700029" };
+    await prisma.order.update({
+      where: { id: o.id },
+      data: {
+        travelDate: new Date(`${day(20)}T00:00:00Z`), paymentStatus: "PAID", paymentMode: "ONLINE", paidAt: new Date(), payerName: "Door Person", amountPaidInr: o.order.totalInr,
+        kyc: { upsert: { create: address, update: address } },
+      },
+    });
+    await gotoAdmin(page);
+    const row = page.locator(`tr[data-order-ref="${o.ref}"]`);
+    await expect(row.getByText("Documents at door")).toBeVisible();
+    await row.getByRole("button", { name: "Mark Dispatched" }).click();
+    const dlg = page.getByRole("dialog");
+    await expect(dlg).toContainText("12 Lake Road, Kolkata, West Bengal 700029");
+    await expect(dlg).toContainText("hand over only to the traveller");
+    await dlg.getByLabel("Courier name").fill("BlueDart");
+    await dlg.getByLabel("AWB / tracking number").fill("AWB123");
+    await dlg.getByRole("button", { name: "Mark dispatched" }).click();
+    await expect(row.getByRole("link", { name: /^Record door check/ })).toBeVisible();
+
+    await page.goto(`/admin/orders/${o.id}/kyc`);
+    await page.waitForLoadState("networkidle");
+    const door = page.getByTestId("door-check");
+    await expect(door.getByRole("button", { name: "Record door check" })).toBeDisabled();
+    for (const box of await door.getByRole("checkbox").all()) await box.check();
+    await door.getByRole("button", { name: "Record door check" }).click();
+    await expect(page.locator('[name="address_line1"]')).toHaveValue("12 Lake Road");
+    await fillBuyKyc(page, "Door Person");
+    await upload(page, ["PASSPORT_FRONT", "PASSPORT_BACK", "AIR_TICKET", "ADDRESS_PROOF", "PHOTO"]);
+    await page.getByRole("button", { name: "Save KYC (door check)" }).click();
+    await page.getByRole("button", { name: "Approve KYC" }).click();
+    await dlg.getByRole("button", { name: "Confirm approval" }).click();
+    await expect(page.getByText(/^Approved /).first()).toBeVisible();
+
+    await gotoAdmin(page);
+    await row.getByRole("button", { name: "Handed Over" }).click();
+    for (const box of await dlg.getByRole("checkbox").all()) await box.check();
+    await dlg.getByRole("button", { name: "Confirm hand-over" }).click();
+    await expect(row).toHaveCount(0, { timeout: 3000 });
   });
 
   test("reject requires a reason", async ({ page, request }) => {

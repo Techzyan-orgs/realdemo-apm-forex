@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ExternalLink, Phone, RotateCw } from "lucide-react";
+import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
 import { formatMoney, KycPill, MoneyBadges, PaymentPill } from "@/components/admin/pills";
@@ -132,10 +133,13 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
                 ? ([
                     ["Destination", o.destinationName],
                     ["Travel date", o.travelDate && formatDate(o.travelDate)],
+                    ["Return date", o.returnDate && formatDate(o.returnDate)],
+                    ["Ticket / PNR", o.ticketNumber],
                   ] as Row[])
                 : []),
               ...(o.fulfilment === "COURIER"
                 ? ([
+                    ["Deliver to", o.deliveryAddress ?? "No address given yet"],
                     ["Courier", o.courier.name ?? "Not dispatched yet"],
                     ...(o.courier.name
                       ? ([
@@ -224,7 +228,18 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
               ]}
             />
           ) : (
-            <p className="text-ink-muted">The customer has not submitted KYC yet.</p>
+            <p className="text-ink-muted">
+              {!money.documentsAtDoor
+                ? "The customer has not submitted KYC yet."
+                : actions.doorCheck === "DETAILS"
+                  ? "No online KYC. The courier saw the originals and collected the photocopies."
+                  : "No online KYC. The courier checks the originals and collects photocopies at the door."}
+            </p>
+          )}
+          {actions.doorCheck && (
+            <div className="mt-3">
+              <DoorCheckLink orderId={o.id} orderRef={o.ref} step={actions.doorCheck} />
+            </div>
           )}
           <a
             href={`/admin/orders/${o.id}/kyc`}

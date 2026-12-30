@@ -11,7 +11,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const g = await guardAdmin(req);
   if ("response" in g) return g.response;
   const { id } = await ctx.params;
-  const order = await prisma.order.findUnique({ where: { id }, include: { kyc: { include: { documents: { orderBy: { createdAt: "asc" } } } } } });
+  const order = await prisma.order.findUnique({ where: { id }, include: { kyc: { include: { documents: { orderBy: [{ createdAt: "asc" }, { type: "asc" }, { id: "asc" }] } } } } });
   if (!order) return apiError(404, "NOT_FOUND", "Order not found");
   const docs = order.kyc?.documents ?? [];
   if (!docs.length) return apiError(404, "NO_DOCUMENTS", "No documents uploaded for this order");

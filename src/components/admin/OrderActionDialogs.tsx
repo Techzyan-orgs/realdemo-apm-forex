@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { AlertTriangle, MapPin } from "lucide-react";
+import { doorDocuments } from "@/components/admin/doorDocuments";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, NativeSelect } from "@/components/ui/Field";
@@ -44,6 +46,25 @@ export function DispatchDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Mark dispatched - ${order.ref}`} description="Courier details are shown to the customer in Track Order." size="sm" mobileSheet={false}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
+        {order.deliveryAddress && (
+          <div className="rounded-xl border border-line bg-bg p-3 text-sm">
+            <p className="flex items-center gap-1 text-xs text-ink-muted"><MapPin className="h-3.5 w-3.5" aria-hidden="true" /> Deliver to</p>
+            <p className="mt-0.5 font-semibold break-words">{order.deliveryAddress}</p>
+          </div>
+        )}
+        {order.documentsAtDoor && (
+          <div className="flex items-start gap-2 rounded-xl border border-warn/20 bg-warn-soft p-3 text-sm">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-semibold">No online KYC: tell the courier to</p>
+              <ul className="mt-1 list-disc pl-4">
+                <li>check the original documents and collect a photocopy of each</li>
+                <li>hand over only to the traveller in person, after you have approved the KYC</li>
+              </ul>
+              <p className="mt-2 text-xs text-ink-muted">Documents: {doorDocuments(order).join("; ")}.</p>
+            </div>
+          </div>
+        )}
         <Field label="Courier name" required error={errors.courier_name}>
           {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} value={courier} onChange={(e) => setCourier(e.target.value)} autoFocus required />}
         </Field>

@@ -3,12 +3,15 @@ import { notFound } from "next/navigation";
 import { AlertTriangle, CheckCircle2, CircleHelp, Download, FileArchive, Info, XCircle } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CounterKycEntry } from "@/components/admin/CounterKycEntry";
+import { DoorCheck } from "@/components/admin/DoorCheck";
+import { doorDocuments } from "@/components/admin/doorDocuments";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { KycActions } from "@/components/admin/KycActions";
-import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
+import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
 import { FlagBadges, KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { Badge } from "@/components/ui/Badge";
 import { getOrderDetail } from "@/lib/adminOrderDetail";
+import { staffCanEnterKyc } from "@/lib/staffKyc";
 import { cn, formatDateTime, formatInr, formatNumber, formatRate, formatUsd } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -44,18 +47,20 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
   if (!o) notFound();
 
   const kycStatus = o.kyc?.status ?? "NOT_SUBMITTED";
-  const staffEntry = o.fulfilment === "STORE_PICKUP" && (kycStatus === "NOT_SUBMITTED" || kycStatus === "REJECTED") && o.status !== "HANDED_OVER" && o.status !== "CANCELLED";
-  const canApprove = o.status === "KYC_SUBMITTED" || (o.status === "PLACED" && o.fulfilment === "STORE_PICKUP" && o.kyc?.enteredBy === "STAFF");
-  const canReject = o.status === "KYC_SUBMITTED";
+  const { confirmPayer, withdrawPayer, settle, doorCheck } = o.actions;
+  const courier = o.fulfilment === "COURIER";
+  const staffEntry = staffCanEnterKyc({ fulfilment: o.fulfilment, status: o.status, kycStatus });
+  const canApprove = o.status === "KYC_SUBMITTED" || doorCheck === "APPROVE" || (o.status === "PLACED" && o.fulfilment === "STORE_PICKUP" && o.kyc?.enteredBy === "STAFF");
+  const canReject = o.status === "KYC_SUBMITTED" || doorCheck === "APPROVE";
   const fails = o.checklist.filter((c) => c.status === "fail").length;
   const reviews = o.checklist.filter((c) => c.status === "review").length;
   const c = o.charges;
-  const { confirmPayer, withdrawPayer, settle } = o.actions;
   const stillOpen = [confirmPayer && "confirm the payer", settle && (settle.kind === "COLLECT" ? "settle the balance" : "return the excess")].filter(Boolean).join(" and ");
   const afterApproval =
     o.side === "SELL" ? "The customer can then complete the exchange at the store."
     : o.payment.status !== "PAID" ? "The order moves to Payment pending until the customer pays."
     : stillOpen ? `The customer has already paid. Before the forex can be released you still have to ${stillOpen}.`
+    : o.status === "DISPATCHED" ? "The order is already with the courier, who can then hand it over. Record that with Handed Over in Live Orders."
     : "The customer has already paid, so the order is then ready for release.";
 
   return (
@@ -83,12 +88,13 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
                 ["Destination", o.destinationName || "-"],
                 ["Placed", o.createdAt ? formatDateTime(o.createdAt) : "-"],
                 ["Travel date", o.travelDate ?? "-"],
+                ...(o.side === "BUY" ? [["Return date", o.returnDate ?? "-"], ["Ticket / PNR", o.ticketNumber ?? "-"]] : []),
                 ["Mobile", o.mobile],
-                ["Pickup date", o.pickupDate ?? "-"],
+                courier ? ["Deliver to", o.deliveryAddress ?? "No address given yet"] : ["Pickup date", o.pickupDate ?? "-"],
               ].map(([k, v]) => (
                 <div key={k}>
                   <dt className="text-xs text-ink-muted">{k}</dt>
-                  <dd className="font-medium">{v}</dd>
+                  <dd className="font-medium break-words">{v}</dd>
                 </div>
               ))}
             </dl>
@@ -154,9 +160,20 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
           ) : null}
 
           {staffEntry && (
-            <Card title="Record KYC at the counter (staff entry)">
-              <CounterKycEntry orderId={o.id} orderRef={o.ref} />
-            </Card>
+            <div id="door-check">
+              <Card title={doorCheck === "RECORD" ? "Step 1 of 2: record the door check" : `${courier ? "Step 2 of 2: record KYC from the documents checked at the door" : "Record KYC at the counter"} (staff entry)`}>
+                {doorCheck === "RECORD" ? (
+                  <DoorCheck orderId={o.id} orderRef={o.ref} documents={doorDocuments({ purpose: o.purpose, grossInr: c.grossInr, usdEquivalent: c.usdEquivalent })} />
+                ) : (
+                  <CounterKycEntry orderId={o.id} orderRef={o.ref} atDoor={courier} />
+                )}
+                {doorCheck && (
+                  <div className="mt-4 border-t border-line pt-3 text-sm text-ink-muted">
+                    If the documents are missing or do not match, the courier must not hand over the forex. <CancelOrder order={o} />
+                  </div>
+                )}
+              </Card>
+            </div>
           )}
 
           <Card title={`Documents (${o.documents.filter((d) => !d.superseded).length})`}>
@@ -188,7 +205,9 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               approveHint={
                 canApprove ? (fails ? `${fails} check(s) failing - review before approving.` : undefined)
                 : kycStatus === "APPROVED" ? `Approved${o.kyc?.reviewedAt ? ` ${formatDateTime(o.kyc.reviewedAt)}` : ""}.`
-                : kycStatus === "REJECTED" ? "Waiting for the customer to re-upload."
+                : kycStatus === "REJECTED" ? doorCheck ? "Rejected. The customer can upload again, or record a new door check." : "Waiting for the customer to re-upload."
+                : doorCheck === "RECORD" ? "Record the door check first, then the KYC details."
+                : doorCheck ? "Enter the KYC details first."
                 : "KYC has not been submitted yet."
               }
             />

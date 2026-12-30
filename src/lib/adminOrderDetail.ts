@@ -7,6 +7,8 @@ import {
 } from "@/lib/compliance";
 import { handOverContext } from "@/lib/adminActions";
 import { orderActions } from "@/lib/adminOrderActions";
+import { formatAddress } from "@/lib/deliveryAddress";
+import { documentsAtDoor, toMachineOrder } from "@/lib/orderMachine";
 import { paymentFacts } from "@/lib/paymentFacts";
 import { purposeLabel } from "@/data/purposes";
 import { countryName } from "@/data/countries";
@@ -18,7 +20,8 @@ export async function loadOrder(id: string) {
     where: { id },
     include: {
       lines: { orderBy: { position: "asc" } },
-      kyc: { include: { documents: { orderBy: { createdAt: "asc" } } } },
+      // files sent together share one createdAt: keep those of one type next to each other
+      kyc: { include: { documents: { orderBy: [{ createdAt: "asc" }, { type: "asc" }, { id: "asc" }] } } },
       events: { orderBy: { createdAt: "asc" } },
       store: true,
     },
@@ -54,11 +57,13 @@ export function complianceChecklist(o: FullOrder): ChecklistItem[] {
   const docs = (k?.documents ?? []).filter((x) => !x.superseded);
   const have = new Set(docs.map((x) => x.type));
   const submitted = k && k.status !== "NOT_SUBMITTED";
+  const courier = o.fulfilment === "COURIER";
+  const place = courier ? "at the door" : "at the counter";
 
   // ELIG-1 self use
   add("Traveller's own application", k?.selfUseDeclaredAt
     ? { ruleId: "ELIG-1", status: "pass", message: "Self-use declaration accepted." }
-    : { ruleId: "ELIG-1", status: "review", message: "Self-use declaration not recorded online - confirm at counter." });
+    : { ruleId: "ELIG-1", status: "review", message: `Self-use declaration not recorded online - confirm ${place}.` });
 
   if (o.side === "BUY") {
     add("Destination eligible", checkDestination(o.destinationCountry));
@@ -94,12 +99,12 @@ export function complianceChecklist(o: FullOrder): ChecklistItem[] {
         ? { ruleId: "KYC-1", status: "pass", message: "Passport expires after the travel date." }
         : { ruleId: "KYC-1", status: "fail", message: "Passport expires before the travel date." });
   } else {
-    add("Customer identification", { ruleId: "KYC-1", status: "review", message: "No online KYC - record KYC at the counter before hand-over." });
+    add("Customer identification", { ruleId: "KYC-1", status: "review", message: `No online KYC - record KYC ${place} before hand-over.` });
   }
 
   add("Originals sighted", k?.originalsSighted
-    ? { ruleId: "KYC-2", status: "pass", message: "Original passport sighted at hand-over." }
-    : { ruleId: "KYC-2", status: "review", message: "Sight the original passport (and visa/ticket) at hand-over." });
+    ? { ruleId: "KYC-2", status: "pass", message: `Original passport sighted ${courier ? place : "at hand-over"}.` }
+    : { ruleId: "KYC-2", status: "review", message: `Sight the original passport (and visa/ticket) ${courier ? place : "at hand-over"}.` });
 
   if (have.has("ADDRESS_PROOF"))
     add("Aadhaar masked", { ruleId: "KYC-3", status: "review", message: "If the address proof is Aadhaar, confirm the first 8 digits are masked." });
@@ -181,13 +186,16 @@ function orderSummary(o: FullOrder) {
     mobile: o.mobile,
     createdAt: d(o.createdAt),
     travelDate: day(o.travelDate),
+    returnDate: day(o.kyc?.returnDate),
+    ticketNumber: o.kyc?.ticketPnrOrNumber ?? null,
+    deliveryAddress: o.fulfilment === "COURIER" ? formatAddress(o.kyc) : null,
     lines: o.lines.map((l) => ({ currency: l.currency, forexAmount: num(l.forexAmount), rate: num(l.rate), inrAmount: num(l.inrAmount) })),
     charges: {
       grossInr: num(o.grossInr), serviceChargeInr: num(o.serviceChargeInr), gstTaxableValueInr: num(o.gstTaxableValueInr),
       gstInr: num(o.gstInr), tcsInr: num(o.tcsInr), totalInr: num(o.totalInr), usdEquivalent: num(o.usdEquivalent),
     },
     payment: { status: o.paymentStatus, mode: o.paymentMode, payerName: o.payerName, payerAccount: o.payerAccount, paidAt: d(o.paidAt), reference: o.paymentReference },
-    money: paymentFacts(o),
+    money: { ...paymentFacts(o), documentsAtDoor: documentsAtDoor(toMachineOrder(o)) },
     actions: orderActions(o),
     courier: { name: o.courierName, awb: o.courierAwb, dispatchedAt: d(o.dispatchedAt) },
     handedOverAt: d(o.handedOverAt),

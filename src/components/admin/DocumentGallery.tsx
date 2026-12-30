@@ -10,8 +10,21 @@ export type GalleryDoc = { id: string; type: string; label: string; filename: st
 
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
+/** Several files of one type: "2 of 3: Address proof". Number first, as small tiles cut long labels. Replaced files are not counted. */
+export function numberedLabels(docs: Pick<GalleryDoc, "id" | "type" | "label" | "superseded">[]): Map<string, string> {
+  const current = docs.filter((d) => !d.superseded);
+  return new Map(
+    docs.map((d) => {
+      const same = current.filter((x) => x.type === d.type);
+      return [d.id, d.superseded || same.length < 2 ? d.label : `${same.indexOf(d) + 1} of ${same.length}: ${d.label}`];
+    }),
+  );
+}
+
 /** Document tiles with inline preview (image or PDF) and individual downloads. `compact`: small tiles for the order drawer. */
-export function DocumentGallery({ orderId, docs, compact = false }: { orderId: string; docs: GalleryDoc[]; compact?: boolean }) {
+export function DocumentGallery({ orderId, docs: given, compact = false }: { orderId: string; docs: GalleryDoc[]; compact?: boolean }) {
+  const labels = numberedLabels(given);
+  const docs = given.map((d) => ({ ...d, label: labels.get(d.id)! }));
   const [preview, setPreview] = useState<GalleryDoc | null>(null);
   const url = (d: GalleryDoc, inline: boolean) => `/api/admin/orders/${orderId}/documents/${d.id}${inline ? "?inline=1" : ""}`;
   if (!docs.length) return <p className={cn("rounded-xl border border-dashed border-line px-4 text-center text-ink-muted", compact ? "py-4" : "py-8 text-sm")}>No documents uploaded.</p>;

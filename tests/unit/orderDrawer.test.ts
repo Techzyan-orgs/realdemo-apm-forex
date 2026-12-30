@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/admin/orders/[id]/drawer/route";
 import { clickTogglesRow } from "@/components/admin/rowClick";
-import { toOrderDrawer, type FullOrder } from "@/lib/adminOrderDetail";
+import { complianceChecklist, toOrderDrawer, type FullOrder } from "@/lib/adminOrderDetail";
 
 const at = new Date("2026-12-30T06:00:00Z");
 
@@ -35,6 +35,25 @@ describe("toOrderDrawer", () => {
     expect(d.payment.payerAccount).toBe("••••••••2333");
     const sent = JSON.stringify(d);
     for (const raw of ["ABCDE1234F", "Z1234567", "000111222333", "203.0.113.9", "1 Test Street", "secret"]) expect(sent).not.toContain(raw);
+  });
+
+  it("shows the travel details, delivery address and badge before any KYC", () => {
+    const address = { city: "Kolkata", state: "West Bengal", pincode: "700029" };
+    const given = { status: "NOT_SUBMITTED", returnDate: new Date("2027-01-20"), ticketPnrOrNumber: "PNR42", ...address };
+    const d = toOrderDrawer(order({ status: "PLACED" }, given));
+    expect(d).toMatchObject({ travelDate: "2027-01-10", returnDate: "2027-01-20", ticketNumber: "PNR42", deliveryAddress: "1 Test Street, Kolkata, West Bengal 700029" });
+    expect(d.money).toMatchObject({ documentsAtDoor: true, paidKycPending: true });
+    const pickup = toOrderDrawer(order({ status: "PLACED", fulfilment: "STORE_PICKUP" }, given));
+    expect(pickup.deliveryAddress).toBeNull();
+    expect(pickup.money.documentsAtDoor).toBe(false);
+  });
+
+  it("says where the documents are checked", () => {
+    const text = (o: FullOrder) => complianceChecklist(o).map((c) => c.message).join(" ");
+    const open = { status: "NOT_SUBMITTED", documents: [] };
+    expect(text(order({}, open))).toContain("record KYC at the door before hand-over");
+    expect(text(order({}, open))).not.toContain("counter");
+    expect(text(order({ fulfilment: "STORE_PICKUP" }, open))).toContain("record KYC at the counter before hand-over");
   });
 
   it("masks the payout account of a sell order", () => {

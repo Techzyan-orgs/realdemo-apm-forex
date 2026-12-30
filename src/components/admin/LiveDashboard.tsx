@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, FileSearch, PackageCheck, Truck } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CallbacksPanel } from "@/components/admin/CallbacksPanel";
+import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DispatchDialog, HandOverDialog } from "@/components/admin/OrderActionDialogs";
 import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
 import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
@@ -233,6 +234,7 @@ export function LiveDashboard({
                           >
                             <FileSearch className="h-3.5 w-3.5" /> KYC
                           </a>
+                          {o.actions.doorCheck && <DoorCheckLink orderId={o.id} orderRef={o.ref} step={o.actions.doorCheck} />}
                           <OrderMoneyActions order={o} />
                           {release?.ready && release.action === "DISPATCH" && (
                             <Button

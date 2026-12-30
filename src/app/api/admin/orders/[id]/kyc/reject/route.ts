@@ -16,6 +16,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     const { order } = await applyTransition(id, { type: "REJECT_KYC", reason: parsed.data.reason }, adminActor(g.admin, req), {
       meta: { reason: parsed.data.reason },
+      // documents refused after a door check: it has to be done, and recorded, again
+      kyc: { originalsSighted: false },
     });
     return json({ ok: true, status: order.status });
   } catch (e) {

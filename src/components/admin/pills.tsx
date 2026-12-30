@@ -44,10 +44,10 @@ export const statusLabel = (s: string) => STATUS[s]?.label ?? s;
 export const formatMoney = (n: number) => formatInr(n, Number.isInteger(n) ? 0 : 2);
 
 /** What staff must know about the money, next to the payment pill. Renders nothing for an ordinary order. */
-export function MoneyBadges({ money: m }: { money: PaymentFacts }) {
+export function MoneyBadges({ money: m }: { money: PaymentFacts & { documentsAtDoor: boolean } }) {
   return (
     <>
-      {m.paidKycPending && <Badge tone="warn">Paid, KYC pending</Badge>}
+      {m.documentsAtDoor ? <Badge tone="accent">Documents at door</Badge> : m.paidKycPending && <Badge tone="warn">Paid, KYC pending</Badge>}
       {m.payerCheck === "MISMATCH" && <Badge tone="danger">Name mismatch</Badge>}
       {m.balanceDueInr > 0 && <Badge tone="danger" className="num">Balance due {formatMoney(m.balanceDueInr)}</Badge>}
       {m.excessPaidInr > 0 && <Badge tone="warn" className="num">Overpaid {formatMoney(m.excessPaidInr)}</Badge>}

@@ -4,12 +4,22 @@
  * in the state machine; client components import just the types).
  */
 import type { Prisma } from "@prisma/client";
+import type { StoredAddress } from "@/lib/deliveryAddress";
 import { lockOrder, toMachineOrder, transition, TransitionError, type Action } from "@/lib/orderMachine";
 import { paymentFacts, type PaymentRow } from "@/lib/paymentFacts";
+import { staffCanEnterKyc } from "@/lib/staffKyc";
+
+/**
+ * Dispatched courier order whose KYC is still open, step by step:
+ * RECORD what the courier checked at the door, enter the KYC DETAILS from it, APPROVE.
+ */
+export type DoorCheckStep = "RECORD" | "DETAILS" | "APPROVE";
 
 export type OrderActions = {
   /** next step towards releasing the forex; null once the order is closed. note: "Ready to dispatch" / "Dispatch after KYC approval" */
   release: { action: "DISPATCH" | "HAND_OVER"; ready: boolean; note: string } | null;
+  /** null unless the order was dispatched before its KYC was approved */
+  doorCheck: DoorCheckStep | null;
   /** PAY-2: paid under another name, not confirmed yet */
   confirmPayer: { payerName: string; kycName: string } | null;
   /** a confirmation that can still be taken back */
@@ -25,7 +35,8 @@ export type OrderActions = {
 export type ActionRow = PaymentRow & {
   fulfilment: string;
   dispatchedAt: Date | null;
-  kyc: { status: string; fullName: string | null; originalsSighted: boolean } | null;
+  travelDate?: Date | null;
+  kyc: ({ status: string; fullName: string | null; originalsSighted: boolean } & StoredAddress) | null;
 };
 
 /** Short reasons; any other refusal shows the state machine's own message. */
@@ -36,6 +47,18 @@ const WAITING_FOR: Record<string, string> = {
   BALANCE_DUE: "after the balance is settled",
   EXCESS_PAID: "after the excess is returned",
 };
+const DOOR_NOTE: Record<DoorCheckStep, string> = {
+  RECORD: "Record the door check before hand-over",
+  DETAILS: "Door check recorded. Enter the KYC details, then approve",
+  APPROVE: "Approve the KYC, then hand over",
+};
+
+export function doorCheckStep(o: { fulfilment: string; status: string; kyc: { status: string; originalsSighted: boolean } | null }): DoorCheckStep | null {
+  if (o.fulfilment !== "COURIER" || o.status !== "DISPATCHED") return null;
+  const kycStatus = o.kyc?.status ?? "NOT_SUBMITTED";
+  if (staffCanEnterKyc({ ...o, kycStatus })) return o.kyc?.originalsSighted ? "DETAILS" : "RECORD";
+  return kycStatus === "SUBMITTED" ? "APPROVE" : null;
+}
 
 export function orderActions(o: ActionRow): OrderActions {
   const m = toMachineOrder(o);
@@ -43,6 +66,8 @@ export function orderActions(o: ActionRow): OrderActions {
   const allowed = (a: Action) => transition(m, a).ok;
   const closed = m.status === "HANDED_OVER" || m.status === "CANCELLED";
   const names = { payerName: o.payerName ?? "", kycName: o.kyc?.fullName ?? "" };
+
+  const doorCheck = doorCheckStep(o);
 
   let release: OrderActions["release"] = null;
   if (!closed) {
@@ -61,12 +86,13 @@ export function orderActions(o: ActionRow): OrderActions {
     release = {
       action: dispatch ? "DISPATCH" : "HAND_OVER",
       ready: r.ok,
-      note: r.ok ? `Ready to ${verb.toLowerCase()}` : WAITING_FOR[r.code] ? `${verb} ${WAITING_FOR[r.code]}` : r.message,
+      note: doorCheck ? DOOR_NOTE[doorCheck] : r.ok ? `Ready to ${verb.toLowerCase()}` : WAITING_FOR[r.code] ? `${verb} ${WAITING_FOR[r.code]}` : r.message,
     };
   }
 
   return {
     release,
+    doorCheck,
     confirmPayer: !closed && f.payerCheck === "MISMATCH" ? names : null,
     withdrawPayer: !closed && f.payerCheck === "MISMATCH_CONFIRMED" ? names : null,
     settle: allowed({ type: "SETTLE_BALANCE" })
@@ -82,7 +108,7 @@ export function orderActions(o: ActionRow): OrderActions {
 /** Lock the order for the rest of the transaction and read what can be done with it now. */
 export async function lockedOrderActions(tx: Prisma.TransactionClient, id: string) {
   await lockOrder(tx, id);
-  const order = await tx.order.findUnique({ where: { id }, include: { kyc: { select: { status: true, fullName: true, originalsSighted: true } } } });
+  const order = await tx.order.findUnique({ where: { id }, include: { kyc: true } });
   if (!order) throw new TransitionError("NOT_FOUND", "Order not found");
   return { order, actions: orderActions(order) };
 }
