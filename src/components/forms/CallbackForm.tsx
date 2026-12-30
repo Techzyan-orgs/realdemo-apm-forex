@@ -4,7 +4,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { cn } from "@/lib/format";
-import { MOBILE10_RE } from "@/lib/schemas";
+import { dialCountry } from "@/data/dialCodes";
+import { splitPasted, toE164 } from "@/lib/phone";
+import { DialCodePicker } from "./DialCodePicker";
 
 type Props = {
   source?: "CALLBACK" | "CONTACT_FORM" | "CAP_EXCEEDED";
@@ -21,7 +23,9 @@ type Errors = Partial<Record<"name" | "mobile" | "note" | "_", string>>;
 /** Shared form for Request a Call (modal) and the Contact enquiry form. Creates a CallbackRequest. */
 export function CallbackForm({ source = "CALLBACK", defaultNote = "", showPreferredTime = true, noteLabel = "Anything we should know?", submitLabel = "Request a call", onDone, className }: Props) {
   const [name, setName] = useState("");
+  const [country, setCountry] = useState(() => dialCountry("IN"));
   const [mobile, setMobile] = useState("");
+  const phone = toE164(country.dial, mobile);
   const [time, setTime] = useState("");
   const [note, setNote] = useState(defaultNote);
   const [errors, setErrors] = useState<Errors>({});
@@ -32,16 +36,16 @@ export function CallbackForm({ source = "CALLBACK", defaultNote = "", showPrefer
     e.preventDefault();
     const errs: Errors = {};
     if (name.trim().length < 2) errs.name = "Enter your name";
-    if (!MOBILE10_RE.test(mobile)) errs.mobile = "Enter a valid 10-digit mobile number starting with 6-9";
+    if (!phone.ok) errs.mobile = phone.message;
     if (source === "CONTACT_FORM" && note.trim().length < 3) errs.note = "Tell us briefly how we can help";
     setErrors(errs);
-    if (Object.keys(errs).length) return;
+    if (!phone.ok || Object.keys(errs).length) return;
     setBusy(true);
     try {
       const res = await fetch("/api/callbacks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), mobile, preferred_time: time || undefined, note: note.trim() || undefined, source }),
+        body: JSON.stringify({ name: name.trim(), mobile: phone.e164, preferred_time: time || undefined, note: note.trim() || undefined, source }),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: { message?: string; fields?: Record<string, string> } } | null;
@@ -61,7 +65,11 @@ export function CallbackForm({ source = "CALLBACK", defaultNote = "", showPrefer
       <div role="status" className={cn("flex flex-col items-center gap-3 py-6 text-center", className)}>
         <CheckCircle2 className="h-10 w-10 text-success" aria-hidden="true" />
         <p className="font-display text-lg font-semibold">Thank you, {name.split(" ")[0]}.</p>
-        <p className="max-w-xs text-sm text-ink-muted">A member of our team will call you on +91 {mobile} during store hours.</p>
+        <p className="max-w-xs text-sm text-ink-muted">A member of our team will call you on{" "}
+          <span className="num whitespace-nowrap">
+            +{country.dial} {phone.ok ? phone.e164.slice(country.dial.length + 1) : mobile}
+          </span>{" "}
+          during store hours.</p>
         {onDone && (
           <Button variant="secondary" onClick={onDone} className="mt-2">
             Close
@@ -79,18 +87,24 @@ export function CallbackForm({ source = "CALLBACK", defaultNote = "", showPrefer
       </Field>
       <Field label="Mobile number" required error={errors.mobile}>
         {({ id, describedBy, invalid }) => (
-          <div className={cn(inputClass, "flex items-center gap-2 p-0 pl-3 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20", invalid && "border-danger")}>
-            <span className="text-sm text-ink-muted">+91</span>
+          <div className={cn(inputClass, "flex items-center px-0! focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20", invalid && "border-danger")}>
+            <DialCodePicker value={country} onChange={setCountry} />
             <input
               id={id}
               aria-describedby={describedBy}
               aria-invalid={invalid}
-              inputMode="numeric"
-              autoComplete="tel-national"
-              maxLength={10}
-              className="h-full min-w-0 flex-1 rounded-r-xl bg-transparent pr-3 outline-none"
+              type="tel"
+              autoComplete="tel"
+              maxLength={24}
+              className="h-full min-w-0 flex-1 rounded-r-xl bg-transparent px-3 outline-none"
               value={mobile}
-              onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
+              onChange={(e) => {
+                // a full number (pasted or auto-filled) brings its own country code
+                const full = splitPasted(e.target.value, country);
+                if (full) setCountry(full.country);
+                setMobile(full ? full.rest : e.target.value.replace(/[^\d\s()+-]/g, ""));
+              }}
+              data-testid="callback-mobile"
             />
           </div>
         )}

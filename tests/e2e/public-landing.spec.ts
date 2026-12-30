@@ -79,6 +79,22 @@ test.describe("landing page", () => {
     await form.getByRole("button", { name: "Send enquiry" }).click();
     await expect(page.locator("#contact").getByRole("status")).toContainText("Thank you");
   });
+
+  test("callback form takes a foreign number with a searchable country code", async ({ page }) => {
+    await page.goto("/#contact");
+    const form = page.locator("#contact form");
+    await form.getByLabel("Your name").fill("E2E Tester");
+    await form.getByTestId("dial-code").click();
+    await page.getByTestId("dial-search").fill("king");
+    await page.getByTestId("dial-search").press("Enter");
+    await expect(form.getByTestId("dial-code")).toContainText("+44");
+    await form.getByLabel("Mobile number").fill("07911 123456");
+    await form.getByLabel("Your question").fill("Calling from London");
+    const sent = page.waitForRequest("**/api/callbacks");
+    await form.getByRole("button", { name: "Send enquiry" }).click();
+    expect((await sent).postDataJSON().mobile).toBe("+447911123456");
+    await expect(page.locator("#contact").getByRole("status")).toContainText("+44 7911123456");
+  });
 });
 
 test.describe("inner pages", () => {

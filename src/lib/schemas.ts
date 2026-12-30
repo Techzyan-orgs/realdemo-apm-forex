@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { PURPOSE_CODES } from "@/data/purposes";
 import { DOCUMENT_CODES } from "@/lib/compliance";
+import { parsePhone } from "@/lib/phone";
 
 export const SIDES = ["BUY", "SELL"] as const;
 export const FULFILMENTS = ["COURIER", "STORE_PICKUP"] as const;
@@ -202,7 +203,13 @@ export const otpVerifySchema = z.object({
 
 export const callbackSchema = z.object({
   name: z.string().trim().min(2, "Enter your name").max(80),
-  mobile: mobileSchema,
+  /** any country code, stored as E.164; +91 numbers keep the strict mobile check */
+  mobile: z.string().max(40).transform((v, ctx) => {
+    const p = parsePhone(v);
+    if (p.ok) return p.e164;
+    ctx.addIssue({ code: "custom", message: p.message });
+    return z.NEVER;
+  }),
   preferred_time: z.string().trim().max(80).optional(),
   note: z.string().trim().max(500).optional(),
   source: z.enum(["CALLBACK", "CONTACT_FORM", "CAP_EXCEEDED"]).optional(),
@@ -249,6 +256,10 @@ export const payStartSchema = z.object({
     .optional()
     .transform((v) => v || undefined)
     .refine((v) => !v || PAN_RE.test(v), { message: "PAN must look like ABCDE1234F" }),
+  /** only when the order has no valid departure date yet; checked by lib/travelDetails.ts */
+  travel_date: optDate,
+  return_date: optDate,
+  ticket_number: z.string().trim().max(60, "Use up to 60 characters").toUpperCase().optional().transform((v) => v || undefined),
   payer_confirmed: z.literal(true, { message: "Confirm the payment is from your own account" }),
 });
 
