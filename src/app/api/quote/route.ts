@@ -15,7 +15,8 @@ export async function POST(req: Request) {
   const parsed = quoteRequestSchema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
   try {
-    const { quote, compliance } = await buildQuote(parsed.data);
+    // identity is never used here: the PAY-1 check per PAN / passport runs when the KYC is submitted
+    const { quote, compliance } = await buildQuote({ ...parsed.data, pan: undefined, passport_number: undefined });
     return json({ quote, compliance, disclaimer: "Rates are indicative and are locked only on payment / at the counter." });
   } catch (e) {
     if (e instanceof PricingError) return apiError(400, e.code, e.message);

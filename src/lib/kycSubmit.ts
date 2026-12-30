@@ -3,17 +3,21 @@
  * Both end with the SUBMIT_KYC transition; the admin then Approves through orderMachine.
  */
 import type { Prisma } from "@prisma/client";
-import { checkLrs } from "@/lib/compliance";
+import { cashAcceptanceAllowed, checkCashAcceptance, checkLrs, type QuoteCompliance } from "@/lib/compliance";
 import { prisma, num } from "@/lib/db";
 import { IntakeError, assertKycValid, kycRecordData, parseKycValues, readDocuments, storeDocuments } from "@/lib/kycIntake";
 import { applyTransition, lockOrder, toMachineOrder, transition } from "@/lib/orderMachine";
 import { maskPan, normalizePan } from "@/lib/payIdentity";
+import { formatDate } from "@/lib/format";
+import type { KycValues } from "@/lib/kycValidation";
+import { aggregatePriorBuyInr } from "@/lib/quoteService";
 import { roundToRupee, tcsAmount, tcsRatePercent, type PricingSettings, type Quote } from "@/lib/pricing";
 
 /**
  * A PAN on file never changes silently. The customer's first KYC cannot replace the one given at
  * payment; staff at the counter, and a customer re-submitting a rejected KYC, can correct it, which
- * returns a note for the order history.
+ * returns a note for the order history. "First" means no KYC was ever sent, whatever the status: staff
+ * can reject a pickup order that has none.
  */
 export function checkPanChange(onFile: string | null, entered: string | undefined, who: { staff: boolean; firstKyc: boolean }): string | null {
   if (!onFile || !entered || normalizePan(entered) === normalizePan(onFile)) return null;
@@ -22,6 +26,55 @@ export function checkPanChange(onFile: string | null, entered: string | undefine
     throw new IntakeError(409, "PAN_ON_FILE", message, { pan: message });
   }
   return `PAN changed from ${maskPan(onFile)} to ${maskPan(normalizePan(entered))}`;
+}
+
+/**
+ * PAY-1 again, now that the PAN and passport are known (an order placed without KYC was checked on
+ * its own total only). Being over the limit never refuses the KYC: it rules out cash, which the
+ * order page says (orderDto notices) and hand-over enforces with a fresh check.
+ */
+export function withCashCheck(snapshot: unknown, totalInr: number, priorInr: number): Prisma.InputJsonValue {
+  const snap = (snapshot ?? {}) as { compliance?: Partial<QuoteCompliance> };
+  const results = (snap.compliance?.results ?? []).filter((r) => r.ruleId !== "PAY-1");
+  return {
+    ...snap,
+    compliance: { ...snap.compliance, results: [...results, checkCashAcceptance(totalInr, priorInr)], cashAtStoreAllowed: cashAcceptanceAllowed(totalInr, priorInr) },
+  } as unknown as Prisma.InputJsonValue;
+}
+
+/**
+ * The customer sees the stored passport and account numbers only masked, so an empty field means "keep
+ * it". Filled in before validation, so the nationality format and cash-limit checks see the real value.
+ */
+export function keepStoredNumbers(v: KycValues, stored: { passportNumber: string | null; payoutAccountNumber: string | null }) {
+  v.passport_number = v.passport_number ?? stored.passportNumber ?? undefined;
+  // the field is hidden for other payout modes: something half-typed there must not replace the stored number
+  const typed = v.payout_mode === "BANK_TRANSFER_PAYOUT" || !stored.payoutAccountNumber ? v.payout_account_number : undefined;
+  v.payout_account_number = typed ?? stored.payoutAccountNumber ?? undefined;
+}
+
+const dayKey = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
+
+/** Store Pickup: a store or date chosen in the KYC form that differs from the order, with a note for the history. */
+async function pickupChange(order: { fulfilment: string; storeId: string | null; pickupDate: Date | null }, v: KycValues) {
+  if (order.fulfilment !== "STORE_PICKUP") return null;
+  const storeChanged = !!v.store_id && v.store_id !== order.storeId;
+  const dateChanged = !!v.pickup_date && v.pickup_date !== dayKey(order.pickupDate);
+  if (!storeChanged && !dateChanged) return null;
+  const notes: string[] = [];
+  const data: Prisma.OrderUpdateInput = {};
+  if (dateChanged) {
+    data.pickupDate = new Date(`${v.pickup_date}T00:00:00.000Z`);
+    notes.push(`Pickup date changed${order.pickupDate ? ` from ${formatDate(order.pickupDate)}` : ""} to ${formatDate(data.pickupDate)}`);
+  }
+  if (storeChanged) {
+    const stores = await prisma.store.findMany({ where: { id: { in: [v.store_id!, order.storeId ?? ""] } }, select: { id: true, name: true } });
+    const name = (id: string | null | undefined) => stores.find((s) => s.id === id)?.name;
+    if (!name(v.store_id)) throw new IntakeError(400, "VALIDATION", "Choose a store for pickup.", { store_id: "Choose a store" });
+    data.store = { connect: { id: v.store_id } };
+    notes.push(`Pickup store changed${name(order.storeId) ? ` from ${name(order.storeId)}` : ""} to ${name(v.store_id)}`);
+  }
+  return { data, note: notes.join(". ") };
 }
 
 export async function submitKycForOrder(
@@ -46,13 +99,14 @@ export async function submitKycForOrder(
   if (order.side === "BUY") v.destination_country = v.destination_country ?? order.destinationCountry ?? undefined;
   if (order.fulfilment === "STORE_PICKUP") {
     v.store_id = v.store_id ?? order.storeId ?? undefined;
-    v.pickup_date = v.pickup_date ?? order.pickupDate?.toISOString().slice(0, 10);
+    v.pickup_date = v.pickup_date ?? dayKey(order.pickupDate) ?? undefined;
   }
 
   // a PAN given at payment stays unless it is corrected in the open (see checkPanChange)
   const panOnFile = order.kyc.pan;
-  const panNote = checkPanChange(panOnFile, v.pan, { staff: who.staff, firstKyc: order.kyc.status === "NOT_SUBMITTED" });
+  const panNote = checkPanChange(panOnFile, v.pan, { staff: who.staff, firstKyc: !order.kyc.submittedAt });
   v.pan = v.pan ?? panOnFile ?? undefined;
+  if (!who.staff) keepStoredNumbers(v, order.kyc);
 
   const files = await readDocuments(form);
   const present = new Set<string>([...order.kyc.documents.map((d) => d.type), ...files.map((f) => f.code)]);
@@ -65,7 +119,8 @@ export async function submitKycForOrder(
     now,
   };
   // staff entering KYC for an existing pickup slot may leave the past pickup date as is
-  assertKycValid(v, ctx, present, { staff: who.staff });
+  assertKycValid(v, ctx, present, { staff: who.staff, bookedPickupDate: dayKey(order.pickupDate) });
+  const pickup = await pickupChange(order, v);
 
   // TCS depends on the declared prior LRS (TAX-2); recompute with the order's own settings snapshot.
   const orderUpdate: Prisma.OrderUpdateInput = {
@@ -74,6 +129,7 @@ export async function submitKycForOrder(
     customerName: v.full_name ?? null,
     ...(v.travel_date ? { travelDate: new Date(`${v.travel_date}T00:00:00.000Z`) } : {}),
     ...(v.destination_country ? { destinationCountry: v.destination_country } : {}),
+    ...pickup?.data,
   };
   if (order.side === "BUY") {
     const s = order.settingsSnapshot as unknown as PricingSettings;
@@ -95,6 +151,8 @@ export async function submitKycForOrder(
       orderUpdate.tcsInr = tcs;
       orderUpdate.totalInr = roundToRupee(gross + num(order.serviceChargeInr) + num(order.gstInr) + tcs);
     }
+    const priorCash = await aggregatePriorBuyInr({ pan: v.pan, passportNumber: v.passport_number }, order.id);
+    orderUpdate.quoteSnapshot = withCashCheck(order.quoteSnapshot, Number(orderUpdate.totalInr ?? num(order.totalInr)), priorCash);
   }
 
   const stored = await storeDocuments(files);
@@ -111,6 +169,7 @@ export async function submitKycForOrder(
     await tx.kycRecord.update({ where: { id: order.kyc!.id }, data: { ...data, documents: { create: stored } } });
     await tx.order.update({ where: { id: order.id }, data: orderUpdate });
     if (panNote) await tx.orderEvent.create({ data: { orderId: order.id, type: "kyc.pan_changed", message: panNote, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
+    if (pickup) await tx.orderEvent.create({ data: { orderId: order.id, type: "order.pickup_changed", message: pickup.note, actor: who.staff ? "ADMIN" : "CUSTOMER", meta: {} } });
     // compares the payer name and flags a balance if the order is already paid
     await applyTransition(
       order.id,

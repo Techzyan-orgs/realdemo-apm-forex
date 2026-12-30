@@ -1,5 +1,6 @@
 /** Shapes shared by admin lists, SSE events and the customer timeline. Never include raw KYC data here. */
 import type { Prisma } from "@prisma/client";
+import { COMPLIANCE } from "@/config/compliance";
 import { prisma, num } from "@/lib/db";
 import { formatInr, maskId } from "@/lib/format";
 import { canPayOnline } from "@/lib/orderMachine";
@@ -102,7 +103,7 @@ export type PublicOrderStatus = {
   rejectionReason: string | null;
   nextStep: string;
   paid: boolean;
-  /** money matters the customer must know about: balance, excess, refund, payer check */
+  /** money matters the customer must know about: cash limit, balance, excess, refund, payer check */
   notices: string[];
 };
 
@@ -167,7 +168,13 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     : side === "SELL" && kyc === "APPROVED" ? "Visit the store with your foreign currency and original ID."
     : "We will update you shortly.";
 
+  // PAY-1 as checked at the last submit (checkout or late KYC); matters only while cash is an option
+  const noCash =
+    side === "BUY" && fulfilment === "STORE_PICKUP" && !paid && status !== "CANCELLED" &&
+    (o.quoteSnapshot as { compliance?: { cashAtStoreAllowed?: boolean } } | null)?.compliance?.cashAtStoreAllowed === false;
+
   const notices = [
+    ...(noCash ? [`Cash cannot be accepted for this order: the limit is ${formatInr(COMPLIANCE.pay.cashAcceptanceLimitInr, 0)} in total over ${COMPLIANCE.pay.aggregationWindowDays} days. Pay online, or by card, UPI or cheque/DD at the store.`] : []),
     ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. The details in your KYC changed the tax (TCS) on this order after you paid. Our team will contact you to collect it before your forex is released.`] : []),
     ...(money.excessPaidInr ? [`You paid ${formatInr(money.excessPaidInr, 0)} more than is due. The details in your KYC lowered the tax (TCS) on this order after you paid. Our team will contact you to return it.`] : []),
     ...(money.payerCheck === "MISMATCH" && status !== "CANCELLED" ? ["The name given at payment is different from the name on your KYC. Our team will check this with you before your forex is released."] : []),

@@ -71,6 +71,14 @@ describe("store pickup", () => {
     expect(code(store("approvedPaid"), handOver)).toBe("ok:HANDED_OVER/APPROVED/PAID");
     expect(code(store("approved"), counter)).toBe("ok:HANDED_OVER/APPROVED/PAID");
   });
+  it("paid online while the counter dialog was open: refuses a second payment, whatever the mode", () => {
+    for (const paymentMode of ["CASH_AT_STORE", "CARD_OR_UPI_AT_STORE", "CHEQUE_DD"] as const) {
+      const r = transition(store("approvedPaid"), { ...handOver, paymentMode });
+      expect(r).toMatchObject({ ok: false, code: "ALREADY_PAID", message: expect.stringMatching(/already paid online.*not take any payment/i) });
+    }
+    // said first even if something else also blocks the release
+    expect(code({ ...store("approvedPaid"), payerMismatch: true }, counter)).toBe("ALREADY_PAID");
+  });
   it("is never dispatched", () => {
     for (const s of ["placedPaid", "submittedPaid", "approvedPaid"] as const) expect(code(store(s), dispatch)).toBe(ILLEGAL);
   });

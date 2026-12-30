@@ -41,8 +41,6 @@ export type QuoteParams = {
   lines: { currency: string; forex_amount: number }[];
   prior_lrs_inr?: number;
   funded_by_education_loan?: boolean;
-  pan?: string;
-  passport_number?: string;
 };
 
 /** Debounced (300ms) POST /api/quote. The client never computes totals itself. */

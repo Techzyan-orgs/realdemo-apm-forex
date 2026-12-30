@@ -6,7 +6,7 @@
 import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
 import { DOCUMENT_CODES, type DocumentCode } from "@/lib/compliance";
-import { hasErrors, validateKyc, validateSkip, type KycErrors, type KycValues, type ValidationCtx } from "@/lib/kycValidation";
+import { hasErrors, validateKyc, validateSkip, type KycErrors, type KycOptions, type KycValues, type ValidationCtx } from "@/lib/kycValidation";
 import { declarationsSchema, kycFieldsSchema } from "@/lib/schemas";
 import { compressDocumentImage, sanitizeFilename, sniffMime, storage } from "@/lib/storage";
 import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/imageShrink";
@@ -102,7 +102,7 @@ export function toFieldErrors(e: KycErrors): Record<string, string> {
   return out;
 }
 
-export function assertKycValid(v: KycValues, ctx: ValidationCtx, docsPresent: Set<string>, opts: { staff?: boolean } = {}) {
+export function assertKycValid(v: KycValues, ctx: ValidationCtx, docsPresent: Set<string>, opts: KycOptions = {}) {
   const e = validateKyc(v, ctx, docsPresent, opts);
   if (hasErrors(e)) throw new IntakeError(400, "VALIDATION", "Please complete the required KYC fields and documents.", toFieldErrors(e));
 }

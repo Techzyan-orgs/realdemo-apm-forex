@@ -16,6 +16,7 @@ import {
   type KycContext,
 } from "@/lib/compliance";
 import type { Side } from "@/lib/pricing";
+import { looksMasked } from "@/lib/payIdentity";
 import { INDIAN_PASSPORT_RE } from "@/lib/schemas";
 
 export type KycValues = {
@@ -132,7 +133,7 @@ export function requiredDocsFor(v: KycValues, c: ValidationCtx): DocumentCode[] 
 export type KycErrors = { fields: Record<string, string>; docs: Partial<Record<DocumentCode, string>> };
 
 /** Pickup-slot + travel checks shared by full KYC and "Skip and place order". */
-function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<string, string>) {
+function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<string, string>, keepPickupDate?: string | null) {
   const now = c.now ?? new Date();
   const today = istDateKey(now);
   if (c.side === "BUY") {
@@ -150,6 +151,7 @@ function validateSlotAndTravel(v: KycValues, c: ValidationCtx, out: Record<strin
   if (c.fulfilment === "STORE_PICKUP") {
     if (blank(v.store_id)) out.store_id ??= "Choose a store";
     if (blank(v.pickup_date)) out.pickup_date ??= "Choose a pickup date";
+    else if (v.pickup_date === keepPickupDate) return; // staff leave the booked slot as it is, even if it has passed
     else if (v.pickup_date! < today) out.pickup_date = "Pickup date cannot be in the past";
     else if (c.side === "BUY" && v.travel_date && v.pickup_date! > v.travel_date) out.pickup_date = "Pick up on or before your travel date";
   }
@@ -162,8 +164,16 @@ export function validateSkip(v: KycValues, c: ValidationCtx): Record<string, str
   return out;
 }
 
+export type KycOptions = {
+  staff?: boolean;
+  /** fields with a value on file (shown masked), so an empty one means "keep it" */
+  onFile?: readonly string[];
+  /** staff only: the order's own pickup date (YYYY-MM-DD), accepted unchanged even if it has passed */
+  bookedPickupDate?: string | null;
+};
+
 /** Full KYC validation. `docsPresent` = document codes uploaded (or already on file). */
-export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<string>, opts: { staff?: boolean; /** given at payment, shown masked */ panOnFile?: boolean } = {}): KycErrors {
+export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<string>, opts: KycOptions = {}): KycErrors {
   const now = c.now ?? new Date();
   const today = istDateKey(now);
   const fields: Record<string, string> = {};
@@ -171,7 +181,7 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
 
   for (const k of required) {
     if (k === "prior_lrs_inr") continue; // defaults to 0
-    if (k === "pan" && opts.panOnFile) continue;
+    if (opts.onFile?.includes(k)) continue;
     if (blank((v as Record<string, unknown>)[k])) fields[k] = `${FIELD_LABELS[k] ?? k} is required`;
   }
 
@@ -184,6 +194,7 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
   if (v.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v.pan.toUpperCase())) fields.pan = "PAN must look like ABCDE1234F";
   if (v.passport_number && /^indian?$/i.test((v.nationality ?? "").trim()) && !INDIAN_PASSPORT_RE.test(v.passport_number.toUpperCase()))
     fields.passport_number = "Indian passport numbers look like A1234567";
+  for (const k of ["passport_number", "payout_account_number"] as const) if (looksMasked(v[k])) fields[k] = `Type the full ${FIELD_LABELS[k].toLowerCase()}`;
   if (v.passport_issue_date && v.passport_issue_date > today) fields.passport_issue_date = "Issue date cannot be in the future";
   if (v.passport_expiry_date) {
     if (v.passport_expiry_date <= today) fields.passport_expiry_date = "Passport has expired";
@@ -196,7 +207,7 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
   if (c.side === "SELL" && v.payout_mode === "CASH_PAYOUT" && !cashPayoutAllowed(c.usdEquivalent, residencyFromLabel(v.residential_status)))
     fields.payout_mode = "Cash payout is not permitted for this amount (RBI SELL-1). Choose bank transfer or cheque/DD.";
 
-  validateSlotAndTravel(v, c, fields);
+  validateSlotAndTravel(v, c, fields, opts.staff ? opts.bookedPickupDate : null);
 
   // declarations (staff mode records them as made at the counter, but they are still required)
   if (c.side === "BUY" && !v.lrs_declaration) fields.lrs_declaration = "Please accept the Form A2 cum LRS declaration";

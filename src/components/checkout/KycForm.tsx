@@ -14,6 +14,7 @@ import { COMPLIANCE } from "@/config/compliance";
 import { COUNTRIES } from "@/data/countries";
 import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
 import { cn, formatInr } from "@/lib/format";
+import type { MaskedOnFile } from "@/lib/kycPrefill";
 import { requiredDocsFor, requiredFieldsFor, validateKyc, validateSkip, type KycValues } from "@/lib/kycValidation";
 import { GENDERS, RESIDENTIAL_STATUSES, SOURCES_OF_FUNDS, VISA_STATUSES } from "@/lib/schemas";
 import { DocumentTile } from "./DocumentTile";
@@ -55,7 +56,8 @@ export function KycForm({
   onValuesChange,
   submit,
   skipRef,
-  panOnFile,
+  onFile = {},
+  panLocked = false,
 }: {
   mode: KycFormMode;
   order: KycFormOrder;
@@ -64,14 +66,16 @@ export function KycForm({
   initialValues?: Partial<KycValues>;
   onValuesChange?: (v: KycValues) => void;
   submit: (fd: FormData, kind: "FULL" | "SKIP") => Promise<SubmitResult>;
-  /** checkout: lets the page banner trigger "Skip and place order" */
-  skipRef?: React.RefObject<(() => void) | null>;
-  /** masked PAN given at payment: shown read-only, never replaced here */
-  panOnFile?: string | null;
+  /** checkout: lets the page banner trigger "Skip and place order"; `from` gets focus back if no order is placed */
+  skipRef?: React.RefObject<((from: HTMLElement) => void) | null>;
+  /** masked stored numbers: shown read-only with "Change", and kept when nothing else is typed */
+  onFile?: MaskedOnFile;
+  /** no "Change" for the PAN */
+  panLocked?: boolean;
 }) {
   const staff = mode === "staff";
   const today = istDateKey(new Date());
-  const { register, control, setValue } = useForm<KycValues>({
+  const { register, control, setValue, setFocus } = useForm<KycValues>({
     defaultValues: {
       nationality: "Indian",
       residential_status: "Resident Indian",
@@ -90,19 +94,23 @@ export function KycForm({
   const [serverErr, setServerErr] = useState<{ message: string; fields: Record<string, string> } | null>(null);
   const [busy, setBusy] = useState<"FULL" | "SKIP" | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const submitBtn = useRef<HTMLButtonElement>(null);
 
   const ctx = useMemo(
     () => ({ side: order.side, fulfilment: order.fulfilment, purpose: order.purpose, grossInr: order.grossInr, usdEquivalent: order.usdEquivalent }),
     [order.side, order.fulfilment, order.purpose, order.grossInr, order.usdEquivalent],
   );
+  const kycOptions = { staff, onFile: Object.keys(onFile), bookedPickupDate: order.pickupDate };
+  const [changing, setChanging] = useState<Partial<Record<keyof MaskedOnFile, boolean>>>({});
   const buy = order.side === "BUY";
   const courier = order.fulfilment === "COURIER";
   const store = order.fulfilment === "STORE_PICKUP";
   const required = requiredFieldsFor(values, ctx);
+  for (const k of Object.keys(onFile)) required.delete(k); // empty keeps the one on file
   const reqDocs = requiredDocsFor(values, ctx);
   const present = new Set<string>([...existingDocs, ...Object.keys(files).filter((k) => files[k as DocumentCode])]);
 
-  const live = attempt === "full" ? validateKyc(values, ctx, present, { staff, panOnFile: !!panOnFile }) : null;
+  const live = attempt === "full" ? validateKyc(values, ctx, present, kycOptions) : null;
   const skipErr = attempt === "skip" ? validateSkip(values, ctx) : null;
   const fieldErr: Record<string, string> = { ...(serverErr?.fields ?? {}), ...(live?.fields ?? {}), ...(skipErr ?? {}) };
   const docErr = (code: string) => (live?.docs as Record<string, string> | undefined)?.[code] ?? serverErr?.fields[`doc.${code}`];
@@ -130,12 +138,12 @@ export function KycForm({
   const clean = (v: KycValues) =>
     Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== "" && x !== null)) as KycValues;
 
-  const run = async (kind: "FULL" | "SKIP") => {
+  const run = async (kind: "FULL" | "SKIP", from: HTMLElement | null) => {
     setServerErr(null);
     const v = { ...values, mobile: values.mobile ? `+91${tenDigits(values.mobile)}` : undefined };
     if (kind === "FULL") {
       setAttempt("full");
-      const e = validateKyc(values, ctx, present, { staff, panOnFile: !!panOnFile });
+      const e = validateKyc(values, ctx, present, kycOptions);
       const keys = [...Object.keys(e.fields), ...Object.keys(e.docs).map((d) => `doc.${d}`)];
       if (keys.length) return setTimeout(() => focusFirstError(keys), 0);
     } else {
@@ -166,7 +174,8 @@ export function KycForm({
       const r = await submit(fd, kind);
       if (!r.ok) {
         setServerErr({ message: r.message, fields: r.fields ?? {} });
-        if (r.fields) setTimeout(() => focusFirstError(Object.keys(r.fields!)), 0);
+        // after the re-render: the button is enabled again and the OTP dialog is gone
+        setTimeout(() => (r.fields ? focusFirstError(Object.keys(r.fields)) : from?.focus()), 0);
       }
     } finally {
       setBusy(null);
@@ -174,7 +183,7 @@ export function KycForm({
   };
 
   useEffect(() => {
-    if (skipRef) skipRef.current = () => void run("SKIP");
+    if (skipRef) skipRef.current = (from) => void run("SKIP", from);
   });
 
   /* ---------- small render helpers ---------- */
@@ -200,6 +209,49 @@ export function KycForm({
       )}
     </Field>
   );
+  /** A number that may be on file: masked and read-only, with "Change" unless `lockedHint` is given. */
+  const stored = (name: keyof MaskedOnFile, label: string, opts: Parameters<typeof text>[2], lockedHint?: string) => {
+    const mask = onFile[name];
+    if (!mask) return text(name, label, opts);
+    const id = name.replace(/_/g, "-");
+    const toggle = (open: boolean) => {
+      setValue(name, "");
+      setServerErr((e) => (e ? { ...e, fields: Object.fromEntries(Object.entries(e.fields).filter(([k]) => k !== name)) } : e));
+      setChanging((c) => ({ ...c, [name]: open }));
+    };
+    if (changing[name])
+      return (
+        <div>
+          {text(name, `New ${label === "PAN" ? label : label.toLowerCase()}`, { ...opts, hint: `Leave empty to keep ${mask}.` })}
+          <button type="button" className="mt-1 text-xs font-medium text-accent underline underline-offset-2" onClick={() => toggle(false)} data-testid={`kyc-${id}-keep`}>
+            Keep {mask}
+          </button>
+        </div>
+      );
+    return (
+      <Field label={label} error={fieldErr[name]} hint={lockedHint ?? "On file. It stays as it is unless you change it."}>
+        {({ id: inputId, describedBy, invalid }) => (
+          <div className="flex gap-2" data-field={name}>
+            {/* named so that a server error can bring the customer here; the value is only the mask and is never submitted */}
+            <Input id={inputId} name={name} aria-describedby={describedBy} aria-invalid={invalid} value={mask} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid={`kyc-${id}-on-file`} />
+            {!lockedHint && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  toggle(true);
+                  setTimeout(() => setFocus(name), 0);
+                }}
+                aria-label={`Change ${label}`}
+                data-testid={`kyc-${id}-change`}
+              >
+                Change
+              </Button>
+            )}
+          </div>
+        )}
+      </Field>
+    );
+  };
   const select = (name: keyof KycValues & string, label: string, options: readonly string[] | { v: string; l: string }[], opts: { hint?: React.ReactNode; className?: string; placeholder?: string } = {}) => (
     <Field label={label} required={required.has(name)} optional={!required.has(name)} error={fieldErr[name]} hint={opts.hint} className={opts.className}>
       {({ id, describedBy, invalid }) => (
@@ -238,7 +290,7 @@ export function KycForm({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void run("FULL");
+        void run("FULL", submitBtn.current);
       }}
       className="space-y-5"
       data-testid="kyc-form"
@@ -344,14 +396,8 @@ export function KycForm({
           Identity
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {panOnFile ? (
-            <Field label="PAN" hint="Given at payment. Contact us if it is wrong.">
-              {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} value={panOnFile} readOnly className="bg-bg tracking-wide text-ink-muted" data-testid="kyc-pan-on-file" />}
-            </Field>
-          ) : (
-            text("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` })
-          )}
-          {text("passport_number", "Passport number", { upper: true, placeholder: "A1234567" })}
+          {stored("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` }, panLocked ? "Given at payment. Contact us if it is wrong." : undefined)}
+          {stored("passport_number", "Passport number", { upper: true, placeholder: "A1234567" })}
           {text("passport_issue_date", "Passport issue date", { type: "date", max: today })}
           {text("passport_expiry_date", "Passport expiry date", { type: "date", min: today, hint: buy ? "Must be valid beyond your travel date." : undefined })}
           {text("passport_place_of_issue", "Place of issue", { className: "sm:col-span-2" })}
@@ -415,7 +461,7 @@ export function KycForm({
           {values.payout_mode === "BANK_TRANSFER_PAYOUT" && (
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {text("payout_bank_account_name", "Account holder name", { className: "sm:col-span-2" })}
-              {text("payout_account_number", "Account number", { inputMode: "numeric" })}
+              {stored("payout_account_number", "Account number", { inputMode: "numeric" })}
               {text("payout_ifsc", "IFSC", { upper: true, placeholder: "HDFC0001234" })}
             </div>
           )}
@@ -482,7 +528,7 @@ export function KycForm({
         </div>
       </section>
 
-      {serverErr && (
+      {serverErr?.message && (
         <div role="alert" className="flex gap-2.5 rounded-xl border border-danger/20 bg-danger/5 p-4 text-sm text-danger">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>{serverErr.message}</p>
@@ -496,12 +542,12 @@ export function KycForm({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
         {mode === "checkout" && (
-          <Button variant="secondary" size="lg" onClick={() => void run("SKIP")} disabled={!!busy} data-testid="skip-place-order">
+          <Button variant="secondary" size="lg" onClick={(e) => void run("SKIP", e.currentTarget)} disabled={!!busy} data-testid="skip-place-order">
             {busy === "SKIP" && <Loader2 className="h-4 w-4 animate-spin" />}
             Skip and place order
           </Button>
         )}
-        <Button type="submit" size="lg" disabled={!!busy} data-testid="kyc-submit">
+        <Button ref={submitBtn} type="submit" size="lg" disabled={!!busy} data-testid="kyc-submit">
           {busy === "FULL" && <Loader2 className="h-4 w-4 animate-spin" />}
           {submitLabel}
         </Button>

@@ -162,6 +162,9 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
         return { ok: true, status: "HANDED_OVER", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: mode, eventType: "order.handed_over", message: "Exchange completed and paid out" };
       }
 
+      // paid online while the hand-over dialog was open: do not let the counter take money as well
+      if (o.paymentStatus === "PAID" && a.paymentMode)
+        return fail("ALREADY_PAID", "This order was already paid online. Do not take any payment at the counter; hand over without a payment mode.");
       const blocked = moneyBlocker(o);
       if (blocked) return blocked;
       if (o.paymentStatus === "PAID")
