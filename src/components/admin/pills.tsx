@@ -1,5 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { FLAG_LABELS } from "@/lib/compliance";
+import { formatInr } from "@/lib/format";
+import type { PaymentFacts } from "@/lib/paymentFacts";
 
 const KYC: Record<string, { label: string; tone: "neutral" | "accent" | "warn" | "danger" | "success" }> = {
   NOT_SUBMITTED: { label: "Not submitted", tone: "neutral" },
@@ -37,6 +39,22 @@ export const StatusPill = ({ status }: { status: string }) => {
   return <Badge tone={s.tone}>{s.label}</Badge>;
 };
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s;
+
+/** Whole rupees when there are no paise, so a balance is never shown rounded. */
+export const formatMoney = (n: number) => formatInr(n, Number.isInteger(n) ? 0 : 2);
+
+/** What staff must know about the money, next to the payment pill. Renders nothing for an ordinary order. */
+export function MoneyBadges({ money: m }: { money: PaymentFacts }) {
+  return (
+    <>
+      {m.paidKycPending && <Badge tone="warn">Paid, KYC pending</Badge>}
+      {m.payerCheck === "MISMATCH" && <Badge tone="danger">Name mismatch</Badge>}
+      {m.balanceDueInr > 0 && <Badge tone="danger" className="num">Balance due {formatMoney(m.balanceDueInr)}</Badge>}
+      {m.excessPaidInr > 0 && <Badge tone="warn" className="num">Overpaid {formatMoney(m.excessPaidInr)}</Badge>}
+      {m.refundDue && <Badge tone="danger" className="num">Refund due {formatMoney(m.refundDueInr)}</Badge>}
+    </>
+  );
+}
 
 export function FlagBadges({ flags }: { flags: string[] }) {
   const shown = flags.filter((f) => f !== "HIGH_VALUE");

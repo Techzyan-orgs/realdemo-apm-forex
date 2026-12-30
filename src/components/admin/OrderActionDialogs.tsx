@@ -10,10 +10,16 @@ import { COMPLIANCE } from "@/config/compliance";
 
 type HandOverCtx = { cashAtStoreAllowed: boolean; cashPayoutAllowed: boolean; aggregatePriorInr: number; residency: string };
 
-async function post(url: string, body: unknown) {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const json = await res.json().catch(() => ({}));
-  return { ok: res.ok, json };
+type Reply = { error?: { message?: string; rule_id?: string; fields?: Record<string, string> }; refundDueInr?: number };
+
+/** Send an admin action. A lost connection comes back as an ordinary refusal with a message. */
+export async function postJson(url: string, body: unknown, method = "POST"): Promise<{ ok: boolean; json: Reply }> {
+  try {
+    const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { ok: res.ok, json: await res.json().catch(() => ({})) };
+  } catch {
+    return { ok: false, json: { error: { message: "Could not reach the server. Check the order before you try again." } } };
+  }
 }
 
 export function DispatchDialog({ order, onClose, onDone }: { order: LiveOrderDTO; onClose: () => void; onDone: () => void }) {
@@ -25,7 +31,7 @@ export function DispatchDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const { ok, json } = await post(`/api/admin/orders/${order.id}/dispatch`, { courier_name: courier, awb });
+    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/dispatch`, { courier_name: courier, awb });
     setBusy(false);
     if (!ok) {
       setErrors(json.error?.fields ?? {});
@@ -69,7 +75,6 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   const [ctx, setCtx] = useState<HandOverCtx | null>(null);
   const [sighted, setSighted] = useState(false);
   const [inPerson, setInPerson] = useState(false);
-  const [payerOk, setPayerOk] = useState(false);
   const [mode, setMode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,11 +94,10 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { ok, json } = await post(`/api/admin/orders/${order.id}/hand-over`, {
+    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/hand-over`, {
       originals_sighted: sighted,
       in_person: inPerson,
       ...(mode ? { payment_mode: mode } : {}),
-      ...(order.paymentMode === "ONLINE" ? { payer_matches_applicant: payerOk } : {}),
     });
     setBusy(false);
     if (!ok) {
@@ -117,12 +121,6 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
             <input type="checkbox" className="mt-0.5" checked={inPerson} onChange={(e) => setInPerson(e.target.checked)} />
             Handed to applicant in person
           </label>
-          {order.paymentMode === "ONLINE" && (
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5" checked={payerOk} onChange={(e) => setPayerOk(e.target.checked)} />
-              Payer matches applicant (PAY-2)
-            </label>
-          )}
         </fieldset>
 
         {modes.length > 0 && (
@@ -151,7 +149,14 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
             )}
           </Field>
         )}
-        {!modes.length && <p className="text-sm text-ink-muted">Payment already received online.</p>}
+        {!modes.length && (
+          <p className="text-sm text-ink-muted">
+            Payment already received{order.payerName ? <> from <strong className="text-ink">{order.payerName}</strong></> : null}.
+            {order.payerCheck === "MATCH" && " The payer has the same name as the KYC."}
+            {order.payerCheck === "MISMATCH_CONFIRMED" && " The name differs from the KYC; staff confirmed the payer."}
+            {order.payerCheck === "NOT_COMPARED" && " The payer's name was not recorded: check that the applicant made the payment."}
+          </p>
+        )}
         <p aria-live="polite" className="text-sm text-danger">{error}</p>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>

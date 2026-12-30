@@ -6,7 +6,11 @@ import { handOverSchema } from "@/lib/schemas";
 
 export const dynamic = "force-dynamic";
 
-/** Hand-over with KYC-2 confirmations; store payment mode limited by PAY-1, SELL payout by SELL-1. */
+/**
+ * Hand-over with KYC-2 confirmations; store payment mode limited by PAY-1, SELL payout by SELL-1.
+ * The payer (PAY-2) is confirmed or withdrawn only through PATCH /api/admin/orders/[id], so a
+ * hand-over can never change it by accident: payer_matches_applicant is ignored here.
+ */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const g = await guardAdmin(req);
   if ("response" in g) return g.response;
@@ -28,7 +32,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       },
       adminActor(g.admin, req),
       {
-        order: parsed.data.payer_matches_applicant !== undefined ? { payerMatchesApplicant: parsed.data.payer_matches_applicant } : undefined,
         meta: { paymentMode: parsed.data.payment_mode ?? null, originalsSighted: true, inPerson: true },
       },
     );

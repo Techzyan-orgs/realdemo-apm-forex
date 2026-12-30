@@ -6,7 +6,7 @@ import { applyTransition } from "@/lib/orderMachine";
 
 export const dynamic = "force-dynamic";
 
-/** Approve KYC -> KYC_APPROVED then PAYMENT_PENDING (BUY); unlocks online payment. */
+/** Approve KYC. BUY: -> PAYMENT_PENDING, or PAID when the customer already paid. SELL: -> KYC_APPROVED. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const g = await guardAdmin(req);
   if ("response" in g) return g.response;

@@ -5,24 +5,25 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CallbacksPanel } from "@/components/admin/CallbacksPanel";
 import { DispatchDialog, HandOverDialog } from "@/components/admin/OrderActionDialogs";
 import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
-import { KycPill, PaymentPill, StatusPill } from "@/components/admin/pills";
+import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
+import { KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { SettingsStrip } from "@/components/admin/SettingsStrip";
 import { SoundToggle } from "@/components/admin/SoundToggle";
 import { POLL_INTERVAL_MS, useAdminPolling, type PollStatus } from "@/components/admin/useAdminPolling";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { cn, formatInr, formatNumber, formatTime } from "@/lib/format";
-import type { LiveOrderDTO } from "@/lib/orderDto";
+import type { AdminLiveOrder } from "@/lib/adminOrders";
 import type { SettingsDTO } from "@/lib/settings";
 import { sound } from "@/lib/sound";
 
-type Row = LiveOrderDTO & { _fresh?: boolean; _leaving?: boolean };
+type Row = AdminLiveOrder & { _fresh?: boolean; _leaving?: boolean };
 
 export function LiveDashboard({
   initialOrders,
   initialSettings,
 }: {
-  initialOrders: LiveOrderDTO[];
+  initialOrders: AdminLiveOrder[];
   initialSettings: SettingsDTO;
 }) {
   const [rows, setRows] = useState<Row[]>(initialOrders);
@@ -33,7 +34,7 @@ export function LiveDashboard({
   const [settings, setSettings] = useState(initialSettings);
   const [dialog, setDialog] = useState<{
     kind: "dispatch" | "handover";
-    order: LiveOrderDTO;
+    order: AdminLiveOrder;
   } | null>(null);
   const [pollCount, setPollCount] = useState(0);
   const [newBelow, setNewBelow] = useState(0);
@@ -54,7 +55,7 @@ export function LiveDashboard({
   const poll = useCallback(async () => {
     const r = await fetch("/api/admin/orders?scope=live", { cache: "no-store" });
     if (!r.ok) return false;
-    const { orders } = (await r.json()) as { orders: LiveOrderDTO[] };
+    const { orders } = (await r.json()) as { orders: AdminLiveOrder[] };
     let arrived = 0;
     for (const o of orders)
       if (!seen.current.has(o.id)) {
@@ -154,13 +155,7 @@ export function LiveDashboard({
                 )}
                 {rows.map((o) => {
                   const high = o.totalInr > settings.highValueThresholdInr;
-                  const canDispatch =
-                    o.fulfilment === "COURIER" &&
-                    o.paymentStatus === "PAID" &&
-                    !o.dispatchedAt &&
-                    o.status === "PAID";
-                  const canHandOver =
-                    o.kycStatus === "APPROVED" && (o.fulfilment !== "COURIER" || !!o.dispatchedAt);
+                  const { release } = o.actions; // decided by the server's own rules
                   return (
                     <OrderRow
                       key={o.id}
@@ -169,6 +164,7 @@ export function LiveDashboard({
                       colSpan={6}
                       refreshKey={pollCount}
                       leaving={o._leaving}
+                      onChanged={() => void poll()}
                       data-order-ref={o.ref}
                       data-high-value={high ? "true" : undefined}
                       className={cn(
@@ -223,6 +219,7 @@ export function LiveDashboard({
                         <div className="flex flex-col items-start gap-1">
                           <KycPill status={o.kycStatus} />
                           <PaymentPill status={o.paymentStatus} mode={o.paymentMode} />
+                          <MoneyBadges money={o} />
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
@@ -236,7 +233,8 @@ export function LiveDashboard({
                           >
                             <FileSearch className="h-3.5 w-3.5" /> KYC
                           </a>
-                          {canDispatch && (
+                          <OrderMoneyActions order={o} />
+                          {release?.ready && release.action === "DISPATCH" && (
                             <Button
                               size="sm"
                               variant="secondary"
@@ -245,13 +243,16 @@ export function LiveDashboard({
                               <Truck className="h-3.5 w-3.5" /> Mark Dispatched
                             </Button>
                           )}
-                          {canHandOver && (
+                          {release?.ready && release.action === "HAND_OVER" && (
                             <Button
                               size="sm"
                               onClick={() => setDialog({ kind: "handover", order: o })}
                             >
                               <PackageCheck className="h-3.5 w-3.5" /> Handed Over
                             </Button>
+                          )}
+                          {release && !release.ready && (
+                            <p className="basis-full text-[11px] text-ink-muted">{release.note}</p>
                           )}
                         </div>
                       </td>

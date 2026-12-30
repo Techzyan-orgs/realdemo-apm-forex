@@ -1,19 +1,14 @@
 "use client";
-import { createContext, useContext, useEffect, useId, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { OrderDrawer } from "@/components/admin/OrderDrawer";
+import { OrderRowContext } from "@/components/admin/orderRowContext";
 import { clickTogglesRow } from "@/components/admin/rowClick";
 import { cn } from "@/lib/format";
 
 /** Matches duration-300 on the panel; the content unmounts once it has slid shut. */
 const CLOSE_MS = 300;
-
-const RowContext = createContext<{
-  orderRef: string;
-  expanded: boolean;
-  panelId?: string;
-  toggle: () => void;
-} | null>(null);
 
 type Props = Omit<React.ComponentProps<"tr">, "onClick"> & {
   orderId: string;
@@ -24,6 +19,8 @@ type Props = Omit<React.ComponentProps<"tr">, "onClick"> & {
   refreshKey?: number;
   /** the order is leaving the list: close the drawer with it */
   leaving?: boolean;
+  /** re-read the list after an action on this order; default: refresh the page's server data */
+  onChanged?: () => void;
 };
 
 /**
@@ -38,6 +35,7 @@ export function OrderRow({
   colSpan,
   refreshKey = 0,
   leaving = false,
+  onChanged,
   className,
   children,
   ...tr
@@ -54,14 +52,24 @@ export function OrderRow({
     return () => clearTimeout(t);
   }, [expanded, mounted]);
   const toggle = () => setOpen((o) => !o);
+  const router = useRouter();
+  const [changes, setChanges] = useState(0);
+  const changed = () => {
+    if (onChanged) return onChanged(); // the poll also moves refreshKey
+    router.refresh();
+    setChanges((n) => n + 1);
+  };
 
   return (
-    <RowContext.Provider value={{ orderRef, expanded, panelId: mounted ? id : undefined, toggle }}>
+    <OrderRowContext.Provider value={{ orderRef, expanded, panelId: mounted ? id : undefined, toggle, changed }}>
       <tr
         {...tr}
         className={cn("cursor-pointer", className)}
         onClick={(e) => {
-          if (clickTogglesRow(e.target as HTMLElement, window.getSelection()?.toString())) toggle();
+          const target = e.target as HTMLElement;
+          // React also delivers clicks from a dialog opened by a button in this row
+          if (!e.currentTarget.contains(target)) return;
+          if (clickTogglesRow(target, window.getSelection()?.toString())) toggle();
         }}
       >
         {children}
@@ -83,19 +91,19 @@ export function OrderRow({
               )}
             >
               <div className="min-h-0 min-w-0 overflow-hidden">
-                <OrderDrawer orderId={orderId} orderRef={orderRef} refreshKey={refreshKey} />
+                <OrderDrawer orderId={orderId} orderRef={orderRef} refreshKey={refreshKey + changes} />
               </div>
             </div>
           </td>
         </tr>
       )}
-    </RowContext.Provider>
+    </OrderRowContext.Provider>
   );
 }
 
 /** Chevron button for the first cell of an <OrderRow>. */
 export function DrawerToggle() {
-  const row = useContext(RowContext);
+  const row = useContext(OrderRowContext);
   if (!row) throw new Error("DrawerToggle must be inside an OrderRow");
   return (
     <button

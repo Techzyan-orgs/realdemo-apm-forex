@@ -3,8 +3,9 @@ import { notFound } from "next/navigation";
 import { AlertTriangle, CheckCircle2, CircleHelp, Download, FileArchive, Info, XCircle } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
-import { KycActions, PayerMatchToggle } from "@/components/admin/KycActions";
-import { FlagBadges, KycPill, PaymentPill, StatusPill } from "@/components/admin/pills";
+import { KycActions } from "@/components/admin/KycActions";
+import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
+import { FlagBadges, KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { StaffKycEntry } from "@/components/checkout/StaffKycEntry";
 import { Badge } from "@/components/ui/Badge";
 import { getOrderDetail } from "@/lib/adminOrderDetail";
@@ -49,6 +50,13 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
   const fails = o.checklist.filter((c) => c.status === "fail").length;
   const reviews = o.checklist.filter((c) => c.status === "review").length;
   const c = o.charges;
+  const { confirmPayer, withdrawPayer, settle } = o.actions;
+  const stillOpen = [confirmPayer && "confirm the payer", settle && (settle.kind === "COLLECT" ? "settle the balance" : "return the excess")].filter(Boolean).join(" and ");
+  const afterApproval =
+    o.side === "SELL" ? "The customer can then complete the exchange at the store."
+    : o.payment.status !== "PAID" ? "The order moves to Payment pending until the customer pays."
+    : stillOpen ? `The customer has already paid. Before the forex can be released you still have to ${stillOpen}.`
+    : "The customer has already paid, so the order is then ready for release.";
 
   return (
     <>
@@ -62,6 +70,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               <StatusPill status={o.status} />
               <KycPill status={kycStatus} />
               {o.side === "BUY" && <PaymentPill status={o.payment.status} mode={o.payment.mode} />}
+              <MoneyBadges money={o.money} />
               {o.isHighValue && <Badge tone="warn">High value</Badge>}
               {o.flags.some((f) => f !== "HIGH_VALUE") && <FlagBadges flags={o.flags} />}
             </div>
@@ -175,6 +184,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               orderRef={o.ref}
               canApprove={canApprove}
               canReject={canReject}
+              afterApproval={afterApproval}
               approveHint={
                 canApprove ? (fails ? `${fails} check(s) failing - review before approving.` : undefined)
                 : kycStatus === "APPROVED" ? `Approved${o.kyc?.reviewedAt ? ` ${formatDateTime(o.kyc.reviewedAt)}` : ""}.`
@@ -185,7 +195,12 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
             {o.side === "BUY" && o.payment.status === "PAID" && (
               <div className="mt-4 border-t border-line pt-3 text-sm">
                 <p className="text-xs text-ink-muted">Paid {o.payment.mode?.toLowerCase().replace(/_/g, " ")} by <strong className="text-ink">{o.payment.payerName ?? "-"}</strong>{o.payment.payerAccount ? ` (${o.payment.payerAccount})` : ""}</p>
-                <div className="mt-2"><PayerMatchToggle orderId={o.id} initial={o.payment.payerMatchesApplicant} /></div>
+                {(confirmPayer || withdrawPayer) && (
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {confirmPayer ? <span className="text-danger">This differs from the KYC name.</span> : "This differs from the KYC name; staff confirmed the payer."}
+                  </p>
+                )}
+                <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden"><OrderMoneyActions order={o} withdraw /></div>
               </div>
             )}
             {o.courier.name && <p className="mt-3 text-xs text-ink-muted">Courier: {o.courier.name} · AWB {o.courier.awb}</p>}

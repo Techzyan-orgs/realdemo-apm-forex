@@ -8,7 +8,7 @@ import { Field } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 
 /** Approve (with confirm) and Reject / Request re-upload (reason required). */
-export function KycActions({ orderId, orderRef, canApprove, canReject, approveHint }: { orderId: string; orderRef: string; canApprove: boolean; canReject: boolean; approveHint?: string }) {
+export function KycActions({ orderId, orderRef, canApprove, canReject, approveHint, afterApproval }: { orderId: string; orderRef: string; canApprove: boolean; canReject: boolean; approveHint?: string; /** what approving does to this order */ afterApproval: string }) {
   const router = useRouter();
   const toast = useToast();
   const [dialog, setDialog] = useState<"approve" | "reject" | null>(null);
@@ -49,7 +49,7 @@ export function KycActions({ orderId, orderRef, canApprove, canReject, approveHi
       <Modal open={dialog === "approve"} onOpenChange={(o) => !o && setDialog(null)} title="Approve KYC?" description={`Order ${orderRef}`} size="sm" mobileSheet={false}>
         <div className="flex flex-col gap-4 p-5">
           <p className="text-sm text-ink">
-            The order moves to <strong>Payment pending</strong> and the customer&apos;s online payment link is unlocked. Make sure the documents match the declared details.
+            {afterApproval} Make sure the documents match the declared details.
           </p>
           <p aria-live="polite" className="text-sm text-danger">{error}</p>
           <div className="flex justify-end gap-2">
@@ -89,27 +89,5 @@ export function KycActions({ orderId, orderRef, canApprove, canReject, approveHi
         </form>
       </Modal>
     </div>
-  );
-}
-
-export function PayerMatchToggle({ orderId, initial }: { orderId: string; initial: boolean }) {
-  const router = useRouter();
-  const [checked, setChecked] = useState(initial);
-  return (
-    <label className="flex items-start gap-2 text-sm">
-      <input
-        type="checkbox"
-        className="mt-0.5"
-        checked={checked}
-        onChange={async (e) => {
-          const v = e.target.checked;
-          setChecked(v);
-          const r = await fetch(`/api/admin/orders/${orderId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ payer_matches_applicant: v }) });
-          if (!r.ok) setChecked(!v);
-          router.refresh();
-        }}
-      />
-      Payer matches applicant (PAY-2)
-    </label>
   );
 }

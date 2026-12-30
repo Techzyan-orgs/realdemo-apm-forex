@@ -5,7 +5,7 @@ import { Download } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { HistoryFilters } from "@/components/admin/HistoryFilters";
 import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
-import { KycPill, PaymentPill, StatusPill } from "@/components/admin/pills";
+import { KycPill, MoneyBadges, PaymentPill, StatusPill } from "@/components/admin/pills";
 import { Badge } from "@/components/ui/Badge";
 import { PURPOSES, purposeLabel } from "@/data/purposes";
 import { SUPPORTED_CURRENCY_CODES } from "@/data/currencies";
@@ -100,7 +100,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                     <td className="px-3 py-2 whitespace-nowrap">{o.fulfilment === "COURIER" ? "Courier" : "Store Pickup"}</td>
                     <td className="px-3 py-2" data-status={o.status}><StatusPill status={o.status} /></td>
                     <td className="px-3 py-2"><KycPill status={o.kycStatus} /></td>
-                    <td className="px-3 py-2"><PaymentPill status={o.paymentStatus} /></td>
+                    <td className="px-3 py-2"><div className="flex flex-col items-start gap-1"><PaymentPill status={o.paymentStatus} /><MoneyBadges money={o} /></div></td>
                     <td className="px-3 py-2 whitespace-nowrap text-ink-muted num">{o.handedOverAt ? formatDateTime(o.handedOverAt) : "-"}</td>
                   </OrderRow>
                 ))}

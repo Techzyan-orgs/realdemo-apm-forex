@@ -6,6 +6,8 @@ import {
   type RuleResult,
 } from "@/lib/compliance";
 import { handOverContext } from "@/lib/adminActions";
+import { orderActions } from "@/lib/adminOrderActions";
+import { paymentFacts } from "@/lib/paymentFacts";
 import { purposeLabel } from "@/data/purposes";
 import { countryName } from "@/data/countries";
 import { maskId } from "@/lib/format";
@@ -94,10 +96,14 @@ export function complianceChecklist(o: FullOrder): ChecklistItem[] {
     add("Cash acceptance", cashAcceptanceAllowed(num(o.totalInr))
       ? { ruleId: "PAY-1", status: "pass", message: "Within the cash acceptance limit (before aggregation)." }
       : { ruleId: "PAY-1", status: "info", message: "Above the cash limit - non-cash payment only." });
-    if (o.paymentStatus === "PAID" && o.paymentMode === "ONLINE")
-      add("Payer is the applicant", o.payerMatchesApplicant
-        ? { ruleId: "PAY-2", status: "pass", message: `Payer: ${o.payerName ?? "-"} (confirmed)` }
-        : { ruleId: "PAY-2", status: "review", message: `Payer: ${o.payerName ?? "-"} - confirm it matches the applicant.` });
+    const { payerCheck } = paymentFacts(o);
+    if (payerCheck)
+      add("Payer is the applicant", {
+        MATCH: { ruleId: "PAY-2", status: "pass", message: `Payer: ${o.payerName} (same name as the KYC)` } as const,
+        MISMATCH_CONFIRMED: { ruleId: "PAY-2", status: "pass", message: `Payer: ${o.payerName} (name differs, confirmed by staff)` } as const,
+        MISMATCH: { ruleId: "PAY-2", status: "fail", message: `Payer: ${o.payerName} - differs from the KYC name. Confirm the payer before release.` } as const,
+        NOT_COMPARED: { ruleId: "PAY-2", status: "review", message: `Payer: ${o.payerName ?? "not recorded"} - not compared with a KYC name yet.` } as const,
+      }[payerCheck]);
     add("Form A2 / LRS declaration", k?.declarationAt && k.declarationName && k.fullName && k.declarationName.trim().toLowerCase() === k.fullName.trim().toLowerCase()
       ? { ruleId: "DECL-1", status: "pass", message: `Signed by ${k.declarationName}.` }
       : { ruleId: "DECL-1", status: submitted ? "fail" : "review", message: "Declaration not signed online." });
@@ -142,6 +148,12 @@ export function kycFieldGroups(o: FullOrder): { title: string; fields: [string, 
   return groups;
 }
 
+/** A settled balance shows its reference: the receipt or transfer staff must be able to find again. */
+const eventText = (e: { type: string; message: string; meta: unknown }) => {
+  const ref = e.type === "payment.balance_settled" && (e.meta as { reference?: string | null } | null)?.reference;
+  return ref ? `${e.message} (ref. ${ref})` : e.message;
+};
+
 /** Order fields shared by the KYC page and the admin drawer. Pure: no queries beyond the loaded order. */
 function orderSummary(o: FullOrder) {
   return {
@@ -162,7 +174,9 @@ function orderSummary(o: FullOrder) {
       grossInr: num(o.grossInr), serviceChargeInr: num(o.serviceChargeInr), gstTaxableValueInr: num(o.gstTaxableValueInr),
       gstInr: num(o.gstInr), tcsInr: num(o.tcsInr), totalInr: num(o.totalInr), usdEquivalent: num(o.usdEquivalent),
     },
-    payment: { status: o.paymentStatus, mode: o.paymentMode, payerName: o.payerName, payerAccount: o.payerAccount, payerMatchesApplicant: o.payerMatchesApplicant, paidAt: d(o.paidAt), reference: o.paymentReference },
+    payment: { status: o.paymentStatus, mode: o.paymentMode, payerName: o.payerName, payerAccount: o.payerAccount, paidAt: d(o.paidAt), reference: o.paymentReference },
+    money: paymentFacts(o),
+    actions: orderActions(o),
     courier: { name: o.courierName, awb: o.courierAwb, dispatchedAt: d(o.dispatchedAt) },
     handedOverAt: d(o.handedOverAt),
     isHighValue: o.isHighValue,
@@ -183,7 +197,7 @@ function orderSummary(o: FullOrder) {
     documents: (o.kyc?.documents ?? []).map((x) => ({
       id: x.id, type: x.type, label: documentLabel(x.type), filename: x.originalFilename, mime: x.mime, sizeBytes: x.sizeBytes, sha256: x.sha256, superseded: x.superseded, createdAt: d(x.createdAt),
     })),
-    events: o.events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: d(e.createdAt) })),
+    events: o.events.map((e) => ({ id: e.id, type: e.type, message: eventText(e), actor: e.actor, at: d(e.createdAt) })),
   };
 }
 

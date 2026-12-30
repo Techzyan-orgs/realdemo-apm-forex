@@ -1,6 +1,7 @@
 /** Admin order queries: live list, history filters (URL <-> Prisma where), summaries, CSV. */
 import type { Prisma } from "@prisma/client";
 import { prisma, num } from "@/lib/db";
+import { orderActions, type OrderActions } from "@/lib/adminOrderActions";
 import { liveOrderInclude, toLiveOrderDto, type LiveOrderDTO } from "@/lib/orderDto";
 import { ORDER_STATUSES } from "@/lib/schemas";
 import { istDateKey } from "@/lib/compliance";
@@ -9,6 +10,7 @@ export const LIVE_EXCLUDED = ["HANDED_OVER", "CANCELLED"];
 export const COMPLETED_STATUSES = ["HANDED_OVER"];
 export const ONGOING_STATUSES = ORDER_STATUSES.filter((s) => !["HANDED_OVER", "CANCELLED"].includes(s));
 export const PAGE_SIZE = 50;
+const CHIPS = ["ongoing", "completed", "refund"] as const;
 
 export const DATE_PRESETS = [
   { value: "today", label: "Today" },
@@ -27,7 +29,7 @@ export type HistoryFilters = {
   to?: string; // YYYY-MM-DD inclusive
   dateField: "placed" | "handed";
   status: string[];
-  chip?: "ongoing" | "completed";
+  chip?: (typeof CHIPS)[number];
   side?: string;
   fulfilment?: string;
   purpose?: string;
@@ -50,7 +52,7 @@ export function parseHistoryFilters(sp: SP | URLSearchParams): HistoryFilters {
     to: get("to"),
     dateField: get("dateField") === "handed" ? "handed" : "placed",
     status,
-    chip: chip === "ongoing" || chip === "completed" ? chip : undefined,
+    chip: CHIPS.find((c) => c === chip),
     side: get("side"),
     fulfilment: get("fulfilment"),
     purpose: get("purpose"),
@@ -110,6 +112,7 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
   if (f.status.length) and.push({ status: { in: f.status } });
   if (f.chip === "ongoing") and.push({ status: { in: [...ONGOING_STATUSES] } });
   if (f.chip === "completed") and.push({ status: { in: COMPLETED_STATUSES } });
+  if (f.chip === "refund") and.push({ refundDueAt: { not: null } });
   if (f.side === "BUY" || f.side === "SELL") and.push({ side: f.side });
   if (f.fulfilment === "COURIER" || f.fulfilment === "STORE_PICKUP") and.push({ fulfilment: f.fulfilment });
   if (f.purpose) and.push({ purpose: f.purpose });
@@ -154,13 +157,16 @@ export async function listHistory(f: HistoryFilters) {
   };
 }
 
-export async function listLive(): Promise<LiveOrderDTO[]> {
+/** a live order with what staff can do about it now */
+export type AdminLiveOrder = LiveOrderDTO & { actions: OrderActions };
+
+export async function listLive(): Promise<AdminLiveOrder[]> {
   const rows = await prisma.order.findMany({
     where: { status: { notIn: LIVE_EXCLUDED } },
     include: liveOrderInclude,
     orderBy: { createdAt: "asc" },
   });
-  return rows.map(toLiveOrderDto);
+  return rows.map((o) => ({ ...toLiveOrderDto(o), actions: orderActions(o) }));
 }
 
 const csvCell = (v: unknown) => {

@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ExternalLink, Phone, RotateCw } from "lucide-react";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
-import { KycPill, PaymentPill } from "@/components/admin/pills";
+import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
+import { formatMoney, KycPill, MoneyBadges, PaymentPill } from "@/components/admin/pills";
 import { Button } from "@/components/ui/Button";
 import type { OrderDrawerDTO } from "@/lib/adminOrderDetail";
 import {
@@ -95,7 +96,8 @@ export function OrderDrawer({
 
 function Details({ order: o }: { order: OrderDrawerDTO }) {
   const buy = o.side === "BUY";
-  const { charges: c, kyc, payment } = o;
+  const { charges: c, kyc, payment, money, actions } = o;
+  const moneyBadges = money.paidKycPending || money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0 || money.refundDue;
   const docs = o.documents.filter((d) => !d.superseded);
   const replaced = o.documents.length - docs.length;
   const submitted = kyc.status !== "NOT_SUBMITTED";
@@ -238,12 +240,30 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
           title={buy ? "Payment" : "Payout"}
           right={<PaymentPill status={payment.status} />}
         >
+          {moneyBadges && (
+            <div className="mb-2 flex flex-wrap gap-1">
+              <MoneyBadges money={money} />
+            </div>
+          )}
+          {actions.confirmPayer && (
+            <p className="mb-2 rounded-lg bg-danger/5 px-2.5 py-1.5 text-danger">
+              Paid by {actions.confirmPayer.payerName}, but the KYC name is {actions.confirmPayer.kycName}.
+            </p>
+          )}
           <Fields
             rows={[
               ["Mode", modeLabel(payment.mode ?? o.payout?.mode)],
               ...(buy
                 ? ([
-                    ["Payer", payment.payerName],
+                    ...(money.amountPaidInr !== null
+                      ? ([["Amount paid", formatMoney(money.amountPaidInr)]] as Row[])
+                      : []),
+                    [
+                      "Payer",
+                      money.payerCheck === "MISMATCH_CONFIRMED"
+                        ? `${payment.payerName} (name differs, confirmed by staff)`
+                        : payment.payerName,
+                    ],
                     ["Payer account", payment.payerAccount],
                   ] as Row[])
                 : ([["Bank account", o.payout?.accountMasked]] as Row[])),
@@ -253,6 +273,9 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
                 : []),
             ]}
           />
+          <div className="mt-3 flex flex-wrap gap-1.5 empty:hidden">
+            <OrderMoneyActions order={o} />
+          </div>
         </Section>
       </div>
 
@@ -281,6 +304,15 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
           ))}
         </ol>
       </Section>
+
+      {(actions.release || actions.cancel) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 @2xl:col-span-2 @4xl:col-span-3">
+          <p className="text-ink-muted">
+            {actions.release && <>Next step: <span className="font-medium text-ink">{actions.release.note}</span></>}
+          </p>
+          <CancelOrder order={o} />
+        </div>
+      )}
     </div>
   );
 }
