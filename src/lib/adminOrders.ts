@@ -2,7 +2,8 @@
 import type { Prisma } from "@prisma/client";
 import { prisma, num } from "@/lib/db";
 import { orderActions, type OrderActions } from "@/lib/adminOrderActions";
-import { liveOrderInclude, toLiveOrderDto, type LiveOrderDTO } from "@/lib/orderDto";
+import { changedFrom, newCursor } from "@/lib/adminCursor";
+import { liveOrderInclude, toLiveOrderDto, type LiveOrderDTO, type OrderWithLive } from "@/lib/orderDto";
 import { ORDER_STATUSES } from "@/lib/schemas";
 import { istDateKey } from "@/lib/compliance";
 
@@ -137,14 +138,41 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
   return and.length ? { AND: and } : {};
 }
 
-/** an order in the admin lists, with what staff can do about it now */
-export type AdminLiveOrder = LiveOrderDTO & { actions: OrderActions };
-const withActions = (o: Parameters<typeof toLiveOrderDto>[0]): AdminLiveOrder => ({ ...toLiveOrderDto(o), actions: orderActions(o) });
+/**
+ * What the admin lists read. The two JSON snapshots alone are more than half of a row, and the live
+ * list is read all day long: leave out every column that toLiveOrderDto() and orderActions() do not use
+ * (tests/unit/liveChanges.test.ts fails if one of them starts to).
+ */
+export const LIST_OMIT = {
+  quoteSnapshot: true, settingsSnapshot: true, gstTaxableValueInr: true, paymentReference: true, payerAccount: true,
+  kycSubmittedAt: true, kycApprovedAt: true, cancelledAt: true, storeId: true, pickupDate: true,
+} satisfies Prisma.OrderOmit;
+const listArgs = {
+  omit: LIST_OMIT,
+  include: {
+    ...liveOrderInclude,
+    lines: { ...liveOrderInclude.lines, select: { currency: true, forexAmount: true, rate: true, inrAmount: true } },
+    kyc: { select: { ...liveOrderInclude.kyc.select, updatedAt: true } },
+  },
+} satisfies Prisma.OrderDefaultArgs;
+type ListRow = Prisma.OrderGetPayload<typeof listArgs>;
+const toListDto = (o: ListRow) => toLiveOrderDto(o as unknown as OrderWithLive);
+
+/**
+ * An order in the admin lists, with what staff can do about it now. `version` moves with every write to
+ * the order or its KYC; both times count, because a door check or a new address touches the KYC alone.
+ */
+export type AdminLiveOrder = LiveOrderDTO & { actions: OrderActions; version: string };
+export const withActions = (o: ListRow): AdminLiveOrder => ({
+  ...toListDto(o),
+  actions: orderActions(o),
+  version: `${o.updatedAt.getTime()}.${o.kyc?.updatedAt.getTime() ?? 0}`,
+});
 
 export async function listHistory(f: HistoryFilters) {
   const where = historyWhere(f);
   const [rows, total, agg] = await Promise.all([
-    prisma.order.findMany({ where, include: liveOrderInclude, orderBy: { createdAt: "desc" }, skip: (f.page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
+    prisma.order.findMany({ where, ...listArgs, orderBy: { createdAt: "desc" }, skip: (f.page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
     prisma.order.count({ where }),
     prisma.order.aggregate({ where, _sum: { totalInr: true, gstInr: true, serviceChargeInr: true } }),
   ]);
@@ -162,14 +190,28 @@ export async function listHistory(f: HistoryFilters) {
   };
 }
 
+/** `closed`: ids of orders handed over or cancelled since; empty in a full answer, which lists every open order. */
+export type LiveAnswer = { orders: AdminLiveOrder[]; closed: string[]; full: boolean; cursor: string };
 
-export async function listLive(): Promise<AdminLiveOrder[]> {
-  const rows = await prisma.order.findMany({
-    where: { status: { notIn: LIVE_EXCLUDED } },
-    include: liveOrderInclude,
-    orderBy: { createdAt: "asc" },
+const openOrders = async (where: Prisma.OrderWhereInput = {}) =>
+  (await prisma.order.findMany({ where: { ...where, status: { notIn: LIVE_EXCLUDED } }, ...listArgs, orderBy: { createdAt: "asc" } })).map(withActions);
+
+/**
+ * All open orders, or with a cursor from an earlier answer only what changed since then. Mostly that is
+ * nothing, so it first asks for the ids alone. Everything a live row shows is on the order or its KYC
+ * record; a write that touches only another table must also touch one of these two to be noticed.
+ */
+export async function listLive(since: string | null = null): Promise<LiveAnswer> {
+  const cursor = newCursor(); // before reading
+  const from = changedFrom(since);
+  if (!from) return { orders: await openOrders(), closed: [], full: true, cursor };
+  const changed = await prisma.order.findMany({
+    where: { OR: [{ updatedAt: { gte: from } }, { kyc: { updatedAt: { gte: from } } }] },
+    select: { id: true, status: true },
   });
-  return rows.map(withActions);
+  const isClosed = (o: { status: string }) => LIVE_EXCLUDED.includes(o.status);
+  const open = changed.filter((o) => !isClosed(o)).map((o) => o.id);
+  return { orders: open.length ? await openOrders({ id: { in: open } }) : [], closed: changed.filter(isClosed).map((o) => o.id), full: false, cursor };
 }
 
 const csvCell = (v: unknown) => {
@@ -189,7 +231,7 @@ export const CSV_HEADER = [
 
 export async function exportCsv(f: HistoryFilters) {
   const where = historyWhere(f);
-  const rows = (await prisma.order.findMany({ where, include: liveOrderInclude, orderBy: { createdAt: "desc" } })).map(toLiveOrderDto);
+  const rows = (await prisma.order.findMany({ where, ...listArgs, orderBy: { createdAt: "desc" } })).map(toListDto);
   const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "");
   const lines = rows.map((o) =>
     [

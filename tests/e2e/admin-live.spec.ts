@@ -77,9 +77,11 @@ test.describe("Admin live dashboard", () => {
     await expect(drawer.getByText("ABCDE1234F")).toHaveCount(0);
     await expect(drawer.getByRole("link", { name: /Open full KYC page/ })).toHaveAttribute("href", `/admin/orders/${o.id}/kyc`);
 
-    // stays open across polls (1 s in e2e) and picks up the change
+    // stays open across polls (1 s in e2e), reads nothing while its order is unchanged, and picks up the change
     const before = detailRequests;
-    await expect.poll(() => detailRequests).toBeGreaterThanOrEqual(before + 2);
+    await page.waitForResponse((r) => r.url().includes("scope=live&since="));
+    await page.waitForResponse((r) => r.url().includes("scope=live&since="));
+    expect(detailRequests).toBe(before);
     await request.post(`/api/admin/orders/${o.id}/kyc/approve`, { data: {} });
     await expect(drawer.getByText("KYC approved - payment pending")).toBeVisible();
 

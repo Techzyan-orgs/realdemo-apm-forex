@@ -10,24 +10,25 @@ import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
 import { DepartureBadge, KycPill, MoneyBadges, PaymentPill, ReturningBadge, StatusPill } from "@/components/admin/pills";
 import { SettingsStrip } from "@/components/admin/SettingsStrip";
 import { SoundToggle } from "@/components/admin/SoundToggle";
-import { POLL_INTERVAL_MS, useAdminPolling, type PollStatus } from "@/components/admin/useAdminPolling";
+import { applyChanges, type CheckKind, type PollStatus } from "@/components/admin/livePolling";
+import { POLL_INTERVAL_MS, useAdminPolling } from "@/components/admin/useAdminPolling";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { cn, formatInr, formatNumber, formatTime } from "@/lib/format";
-import type { AdminLiveOrder } from "@/lib/adminOrders";
+import type { AdminLiveOrder, LiveAnswer } from "@/lib/adminOrders";
 import type { SettingsDTO } from "@/lib/settings";
 import { sound } from "@/lib/sound";
 
 type Row = AdminLiveOrder & { _fresh?: boolean; _leaving?: boolean };
 
 export function LiveDashboard({
-  initialOrders,
+  initial,
   initialSettings,
 }: {
-  initialOrders: AdminLiveOrder[];
+  initial: LiveAnswer;
   initialSettings: SettingsDTO;
 }) {
-  const [rows, setRows] = useState<Row[]>(initialOrders);
+  const [rows, setRows] = useState<Row[]>(initial.orders);
   const rowsRef = useRef(rows);
   useEffect(() => {
     rowsRef.current = rows;
@@ -37,12 +38,15 @@ export function LiveDashboard({
     kind: "dispatch" | "handover";
     order: AdminLiveOrder;
   } | null>(null);
-  const [pollCount, setPollCount] = useState(0);
+  /** counts the successful checks; the callbacks panel follows them */
+  const [checked, setChecked] = useState({ n: 0, full: true });
+  /** from the last answer; the server says what changed since */
+  const cursor = useRef(initial.cursor);
   const [newBelow, setNewBelow] = useState(0);
   const tableEnd = useRef<HTMLDivElement>(null);
   const thresholdRef = useRef(settings.highValueThresholdInr);
   /** ids already announced (so a sound plays exactly once per new order) */
-  const seen = useRef(new Set(initialOrders.map((o) => o.id)));
+  const seen = useRef(new Set(initial.orders.map((o) => o.id)));
   useEffect(() => {
     thresholdRef.current = settings.highValueThresholdInr;
   }, [settings.highValueThresholdInr]);
@@ -52,11 +56,13 @@ export function LiveDashboard({
     setTimeout(() => setRows((rs) => rs.filter((r) => r.id !== id)), 650);
   }, []);
 
-  /** Polled every POLL_INTERVAL_MS (12 s): new orders ding once, changed orders update in place, closed ones slide out. */
-  const poll = useCallback(async () => {
-    const r = await fetch("/api/admin/orders?scope=live", { cache: "no-store" });
+  /** Runs every POLL_INTERVAL_MS (12 s) and reads what changed, or everything (see useAdminPolling): new orders ding once, changed orders update in place, closed ones slide out. */
+  const poll = useCallback(async (kind: CheckKind) => {
+    const since = kind === "full" ? "" : `&since=${encodeURIComponent(cursor.current)}`;
+    const r = await fetch(`/api/admin/orders?scope=live${since}`, { cache: "no-store" });
     if (!r.ok) return false;
-    const { orders } = (await r.json()) as { orders: AdminLiveOrder[] };
+    const { orders, closed, full, cursor: next } = (await r.json()) as LiveAnswer;
+    cursor.current = next;
     let arrived = 0;
     for (const o of orders)
       if (!seen.current.has(o.id)) {
@@ -64,24 +70,22 @@ export function LiveDashboard({
         arrived++;
         sound.notifyOrder(o, thresholdRef.current);
       }
-    const byId = new Map(orders.map((o) => [o.id, o]));
-    for (const x of rowsRef.current) if (!byId.has(x.id) && !x._leaving) removeLater(x.id);
-    setRows((rs) => {
-      const known = new Set(rs.map((x) => x.id));
-      return [
-        ...rs.map((x) => (byId.has(x.id) ? { ...byId.get(x.id)!, _fresh: x._fresh } : x)),
-        ...orders.filter((o) => !known.has(o.id)).map((o) => ({ ...o, _fresh: true })),
-      ];
-    });
+    const answer = { rows: orders, closed, full };
+    for (const id of applyChanges<Row>(rowsRef.current.filter((x) => !x._leaving), answer).removed) removeLater(id);
+    if (orders.length)
+      setRows((rs) => {
+        const { kept, added } = applyChanges<Row>(rs, answer);
+        return [...kept, ...added.map((o) => ({ ...o, _fresh: true }))];
+      });
     if (arrived) {
       const end = tableEnd.current;
       if (end && end.getBoundingClientRect().top > window.innerHeight) setNewBelow((n) => n + arrived);
     }
-    setPollCount((k) => k + 1); // the callbacks panel and any open order drawer re-fetch
+    setChecked((c) => ({ n: c.n + 1, full }));
     return true;
   }, [removeLater]);
 
-  const status: PollStatus = useAdminPolling(poll);
+  const { status, check } = useAdminPolling(poll);
 
   useEffect(() => {
     if (!newBelow) return;
@@ -94,7 +98,7 @@ export function LiveDashboard({
 
   const done = () => {
     setDialog(null);
-    void poll(); // show the result now instead of on the next tick
+    check("changes"); // show the result now instead of on the next tick
   };
   const highCount = rows.filter((r) => r.totalInr > settings.highValueThresholdInr).length;
 
@@ -110,7 +114,13 @@ export function LiveDashboard({
           </div>
         }
       >
-        <SettingsStrip initial={settings} onChange={setSettings} />
+        <SettingsStrip
+          initial={settings}
+          onChange={(s) => {
+            setSettings(s);
+            check("full");
+          }}
+        />
       </AdminHeader>
 
       <main className="mx-auto flex max-w-[1600px] flex-col gap-4 px-6 py-5 xl:flex-row xl:items-start">
@@ -163,9 +173,11 @@ export function LiveDashboard({
                       orderId={o.id}
                       orderRef={o.ref}
                       colSpan={6}
-                      refreshKey={pollCount}
+                      // a passed departure date shows in the drawer too, and comes without a write
+                      refreshKey={`${o.version}/${o.actions.departurePassed ?? ""}`}
+                      retryKey={checked.n}
                       leaving={o._leaving}
-                      onChanged={() => void poll()}
+                      onChanged={() => check("changes")}
                       data-order-ref={o.ref}
                       data-high-value={high ? "true" : undefined}
                       className={cn(
@@ -268,7 +280,7 @@ export function LiveDashboard({
             <div ref={tableEnd} />
           </div>
         </section>
-        <CallbacksPanel refreshKey={pollCount} />
+        <CallbacksPanel check={checked} />
       </main>
 
       {newBelow > 0 && (
@@ -299,6 +311,7 @@ function StreamBadge({ status }: { status: PollStatus }) {
     live: { label: `Live · checks every ${POLL_INTERVAL_MS / 1000}s`, cls: "bg-success" },
     connecting: { label: "Connecting…", cls: "bg-ink-muted" },
     offline: { label: "Offline - retrying", cls: "bg-warn" },
+    paused: { label: "Paused until the store opens", cls: "bg-ink-muted" },
   } as const;
   const s = map[status];
   return (

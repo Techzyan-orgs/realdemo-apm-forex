@@ -37,7 +37,8 @@ const row = (o: Rec = {}, kyc: Rec = {}) =>
   ({
     id: "o1", side: "BUY", status: "PAID", fulfilment: "COURIER", paymentStatus: "PAID", paymentMode: "ONLINE", payerName: "Asha Verma",
     payerMatchesApplicant: true, totalInr: 50000, usdEquivalent: 500, amountPaidInr: 50000, refundDueAt: null, dispatchedAt: null, pan: null, passportNumber: null,
-    kyc: { id: "k1", status: "APPROVED", fullName: "Asha Verma", originalsSighted: false, residentialStatus: "Resident Indian", ...kyc },
+    kyc: { id: "k1", status: "APPROVED", fullName: "Asha Verma", originalsSighted: false, residentialStatus: "Resident Indian", updatedAt: new Date(0), ...kyc },
+    updatedAt: new Date(0),
     ...o,
   }) as unknown as ActionRow & Rec;
 const cancelled = { status: "CANCELLED", refundDueAt: new Date("2026-12-30T05:00:00Z") };
@@ -106,7 +107,7 @@ describe("orderActions", () => {
     expect(orderActions(row({ totalInr: 52500.5 })).settle).toEqual({ kind: "COLLECT", amountInr: 2500.5 });
     expect(orderActions(row({ totalInr: 48000 })).settle).toEqual({ kind: "RETURN", amountInr: 2000 });
     expect(orderActions(row({ status: "PLACED", paymentStatus: "NOT_DUE" })).cancel).toEqual({ refundInr: 0, dispatched: false });
-    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, departurePassed: null, doorCheck: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null });
+    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, departurePassed: null, doorCheck: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null, customerLink: false });
   });
 
   it("offers the refund only on a cancelled, paid order until it is recorded as sent", () => {
@@ -115,6 +116,7 @@ describe("orderActions", () => {
     expect(orderActions(row({ ...cancelled, ...mismatch, totalInr: 52000 }))).toEqual({
       release: null, departurePassed: null, doorCheck: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null,
       refund: { amountInr: 50000, customer: "Asha Verma", payer: "Ravi Kumar" },
+      customerLink: true,
     });
     expect(orderActions(row(cancelled, { status: "NOT_SUBMITTED", fullName: null })).refund).toMatchObject({ customer: null, payer: "Asha Verma" });
     expect(orderActions(row({ ...cancelled, refundSentAt: new Date(), refundSentInr: 50000 })).refund).toBeNull();

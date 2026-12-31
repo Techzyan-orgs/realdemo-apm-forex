@@ -33,6 +33,8 @@ export type OrderActions = {
   cancel: { refundInr: number; dispatched: boolean } | null;
   /** cancelled after payment, money not recorded as returned yet. customer: KYC name, if given */
   refund: { amountInr: number; customer: string | null; payer: string | null } | null;
+  /** the customer still has something to do or see on their order page: staff may send them its link */
+  customerLink: boolean;
 };
 
 export type ActionRow = PaymentRow & {
@@ -99,6 +101,7 @@ export function orderActions(o: ActionRow): OrderActions {
     };
   }
 
+  const refundOpen = allowed({ type: "REFUND_SENT", reference: "any reference" });
   return {
     release,
     departurePassed: !closed && m.side === "BUY" ? passedDeparture(o.travelDate) : null,
@@ -109,9 +112,10 @@ export function orderActions(o: ActionRow): OrderActions {
       ? { kind: f.balanceDueInr > 0 ? "COLLECT" : "RETURN", amountInr: f.balanceDueInr || f.excessPaidInr }
       : null,
     cancel: allowed({ type: "CANCEL" }) ? { refundInr: f.amountPaidInr ?? 0, dispatched: m.dispatched } : null,
-    refund: allowed({ type: "REFUND_SENT", reference: "any reference" })
+    refund: refundOpen
       ? { amountInr: f.refundDueInr, customer: o.kyc?.fullName || null, payer: o.payerName }
       : null,
+    customerLink: !closed || refundOpen,
   };
 }
 

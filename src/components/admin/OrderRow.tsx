@@ -15,8 +15,10 @@ type Props = Omit<React.ComponentProps<"tr">, "onClick"> & {
   orderRef: string;
   /** number of columns the drawer spans */
   colSpan: number;
-  /** change it to re-read the details of an open drawer (the live dashboard does so on every poll) */
-  refreshKey?: number;
+  /** change it to re-read the details of an open drawer */
+  refreshKey?: string;
+  /** change it to try again if the details could not be loaded */
+  retryKey?: number;
   /** the order is leaving the list: close the drawer with it */
   leaving?: boolean;
   /** re-read the list after an action on this order; default: refresh the page's server data */
@@ -33,7 +35,8 @@ export function OrderRow({
   orderId,
   orderRef,
   colSpan,
-  refreshKey = 0,
+  refreshKey = "",
+  retryKey = 0,
   leaving = false,
   onChanged,
   className,
@@ -55,7 +58,7 @@ export function OrderRow({
   const router = useRouter();
   const [changes, setChanges] = useState(0);
   const changed = () => {
-    if (onChanged) return onChanged(); // the poll also moves refreshKey
+    if (onChanged) return onChanged(); // moves refreshKey if the order changed
     router.refresh();
     setChanges((n) => n + 1);
   };
@@ -91,7 +94,7 @@ export function OrderRow({
               )}
             >
               <div className="min-h-0 min-w-0 overflow-hidden">
-                <OrderDrawer orderId={orderId} orderRef={orderRef} refreshKey={refreshKey + changes} />
+                <OrderDrawer orderId={orderId} orderRef={orderRef} refreshKey={`${refreshKey}#${changes}`} retryKey={retryKey} />
               </div>
             </div>
           </td>

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ExternalLink, Phone, RotateCw } from "lucide-react";
+import { CustomerLink } from "@/components/admin/CustomerLink";
 import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
@@ -17,15 +18,17 @@ import {
   formatRate,
 } from "@/lib/format";
 
-/** Loads one order's details when mounted, and again (quietly, in place) when refreshKey changes. */
+/** Loads one order's details when mounted, and again (quietly, in place) when refreshKey changes. A failed load is tried again when retryKey changes. */
 export function OrderDrawer({
   orderId,
   orderRef,
   refreshKey,
+  retryKey,
 }: {
   orderId: string;
   orderRef: string;
-  refreshKey: number;
+  refreshKey: string;
+  retryKey: number;
 }) {
   const [order, setOrder] = useState<OrderDrawerDTO | null>(null);
   const [failed, setFailed] = useState(false);
@@ -52,6 +55,15 @@ export function OrderDrawer({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on open and on every refresh
     void load();
   }, [load, refreshKey]);
+
+  const failedNow = useRef(false);
+  useEffect(() => {
+    failedNow.current = failed;
+  }, [failed]);
+  useEffect(() => {
+    // the dashboard is reachable again
+    if (failedNow.current) void load();
+  }, [load, retryKey]);
 
   const retry = () => {
     setFailed(false);
@@ -124,6 +136,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
               ["Email", o.email],
             ]}
           />
+          <div className="mt-3 empty:hidden"><CustomerLink order={o} /></div>
         </Section>
         <Section title={o.fulfilment === "COURIER" ? "Trip & courier" : buy ? "Trip & pickup" : "Store visit"}>
           <Fields

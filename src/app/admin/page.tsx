@@ -7,6 +7,6 @@ export const metadata: Metadata = { title: "Live Orders" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminLivePage() {
-  const [orders, settings] = await Promise.all([listLive(), getSettings()]);
-  return <LiveDashboard initialOrders={orders} initialSettings={settings} />;
+  const [live, settings] = await Promise.all([listLive(), getSettings()]);
+  return <LiveDashboard initial={live} initialSettings={settings} />;
 }

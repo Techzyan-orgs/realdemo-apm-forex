@@ -65,7 +65,9 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 Set `OTP_PROVIDER` = `demo`, `SAVED_DETAILS` = `off`, `TRACK_ORDER_DETAILS` = `off`, then redeploy. The code is on
 screen, so it does not prove who owns a number; the order timeline in the admin says "demo code, no SMS".
 Track Order then shows the status only. Customers use the order page that opened when they ordered (it asks
-them to bookmark it). The admin cannot send that link again.
+them to bookmark it). If they lose it, staff open the order in the admin and use **Copy customer link**, which can
+also send it on WhatsApp. Send it only to the mobile number on the order: anyone with the link can open that page.
+The link uses `NEXT_PUBLIC_SITE_URL`, so that must be the real public address.
 
 ## Switching to real SMS (StartMessaging)
 1. **Approval received.** At https://app.startmessaging.com: create the account, verify the mobile number and
@@ -145,8 +147,17 @@ Enterprise plan.
   OTP mode the code is on screen, so **anyone who knows a number can open that customer's name, address,
   passport dates and more**. That is acceptable only with made-up customers. Before real customers use the
   site, set `SAVED_DETAILS=off` or connect a real SMS provider.
-- **Polling, not push:** the dashboard checks every 12 s (`NEXT_PUBLIC_ADMIN_POLL_MS`) and keeps
-  Neon awake while the admin tab is open. Add Pusher/Ably later if instant updates are needed.
+- **Neon running hours: about 400 a month on the Free plan** (100 CU-hours at the smallest size, 0.25 CU).
+  When they are used up, Neon suspends the database, and with it the whole site, until the next month or an upgrade.
+  - The dashboard checks every 12 s (`NEXT_PUBLIC_ADMIN_POLL_MS`), which keeps Neon awake. Open during all store
+    hours (09:00-23:00) it uses **about 420 to 434 hours a month by itself**, more than the limit.
+  - **Staff should close the dashboard when nobody is watching it.** Several open tabs count once. A tab in the
+    background pauses only outside `NEXT_PUBLIC_STORE_HOURS`; a tab in front never pauses.
+  - **Hours used:** Neon Console → the project → **Overview** → **Usage** panel → **Compute** (up to an hour late).
+    It is in CU-hours: times 4 gives running hours at 0.25 CU. Keep autoscaling at 0.25 CU, a larger size uses
+    them faster. Check it weekly; well over 25 CU-hours after a week is too much. **Billing** → **Change plan** upgrades.
+  - Data transfer (5 GB a month) is small: a check reads only what changed.
+- **Polling, not push:** new orders appear within about 12 s. Add Pusher/Ably later if instant updates are needed.
 - **Uploads:** Vercel caps a request at 4.5 MB. The browser turns photos and PDF
   pages into WebP pictures of at most 1600 px, about 30-200 KB each; a KYC submission is limited to 4 MB of
   documents in total. Documents of earlier orders stay as they are (JPEG, PDF).
