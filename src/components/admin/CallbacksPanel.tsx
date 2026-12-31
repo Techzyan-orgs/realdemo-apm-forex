@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, PhoneCall } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { formatDateTime } from "@/lib/format";
@@ -15,27 +15,56 @@ export type CallbackDTO = {
   createdAt: string;
 };
 
-/** Collapsible "Callback requests" side panel: open requests only; handled ones leave the list (kept in the DB). */
-export function CallbacksPanel({ refreshKey }: { refreshKey: number }) {
+type Answer = { callbacks: CallbackDTO[]; closed: string[]; full: boolean; cursor: string };
+
+/** Collapsible "Callback requests" side panel: open requests only; handled ones leave the list (kept in the DB). Asks again after every `check`, for changes only unless it says full. */
+export function CallbacksPanel({ check }: { check: { n: number; full: boolean } }) {
   const [open, setOpen] = useState(true);
   const [items, setItems] = useState<CallbackDTO[]>([]);
-  const load = useCallback(async () => {
-    const r = await fetch("/api/admin/callbacks");
-    if (r.ok) setItems((await r.json()).callbacks);
+  /** from the last answer; null = ask for the whole list (at first, and after a failure) */
+  const cursor = useRef<string | null>(null);
+  /** answers are applied in the order they were asked for */
+  const asked = useRef(0);
+  const applied = useRef(0);
+  /** marked handled here: an answer read just before that must not bring them back */
+  const handledHere = useRef(new Set<string>());
+  const load = useCallback(async (full: boolean) => {
+    const seq = ++asked.current;
+    const since = full ? null : cursor.current;
+    let got: Answer | null = null;
+    try {
+      const r = await fetch(`/api/admin/callbacks${since ? `?since=${encodeURIComponent(since)}` : ""}`);
+      if (r.ok) got = await r.json();
+    } catch {
+      /* offline: the next check asks for everything */
+    }
+    if (seq < applied.current) return;
+    applied.current = seq;
+    cursor.current = got?.cursor ?? null;
+    if (!got) return;
+    const { callbacks, closed, full: all } = got;
+    setItems((had) => {
+      const byId = new Map((all ? [] : had).map((c) => [c.id, c]));
+      for (const c of callbacks) byId.set(c.id, c);
+      for (const id of [...closed, ...handledHere.current]) byId.delete(id);
+      return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    });
   }, []);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount / when the stream signals a new callback
-    void load();
-  }, [load, refreshKey]);
+    void load(check.full);
+  }, [load, check]);
 
   async function markHandled(c: CallbackDTO) {
+    handledHere.current.add(c.id);
     setItems((s) => s.filter((x) => x.id !== c.id)); // optimistic: handled requests drop off the list
     const r = await fetch(`/api/admin/callbacks/${c.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ handled: true }),
     });
-    if (!r.ok) void load(); // put it back if the update failed
+    if (r.ok) return;
+    handledHere.current.delete(c.id); // put it back if the update failed
+    void load(true);
   }
   const pending = items.length;
 

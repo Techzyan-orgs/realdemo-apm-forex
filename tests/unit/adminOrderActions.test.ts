@@ -37,7 +37,8 @@ const row = (o: Rec = {}, kyc: Rec = {}) =>
   ({
     id: "o1", side: "BUY", status: "PAID", fulfilment: "COURIER", paymentStatus: "PAID", paymentMode: "ONLINE", payerName: "Asha Verma",
     payerMatchesApplicant: true, totalInr: 50000, usdEquivalent: 500, amountPaidInr: 50000, refundDueAt: null, dispatchedAt: null, pan: null, passportNumber: null,
-    kyc: { id: "k1", status: "APPROVED", fullName: "Asha Verma", originalsSighted: false, residentialStatus: "Resident Indian", ...kyc },
+    kyc: { id: "k1", status: "APPROVED", fullName: "Asha Verma", originalsSighted: false, residentialStatus: "Resident Indian", updatedAt: new Date(0), ...kyc },
+    updatedAt: new Date(0),
     ...o,
   }) as unknown as ActionRow & Rec;
 const cancelled = { status: "CANCELLED", refundDueAt: new Date("2026-12-30T05:00:00Z") };
