@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
+import { orderKey } from "./checkout-helpers";
 
 /**
  * Online payment for an order whose KYC is approved (seeded demo order "Demo Customer Three",
@@ -13,7 +14,9 @@ test("approved order: Pay now -> PAN shown masked, name compared -> mock payment
 
   const track = await page.request.post("/api/track", { data: { ref: order.ref, mobile: order.mobile } });
   expect(track.ok()).toBeTruthy();
-  const { token, order: status } = await track.json();
+  const { order: status, ...rest } = await track.json();
+  expect(rest).toEqual({}); // no key to the order without a code
+  const token = await orderKey(page, order.ref, order.mobile);
   expect(status.canPay).toBe(true);
   expect(JSON.stringify(status)).not.toContain("Demo Customer Three"); // never returns KYC data
 
@@ -52,7 +55,7 @@ test("no PAN on file: a resident is asked for it, an NRI is not", async ({ page 
       where: { id: paid.id },
       data: { status: "PAYMENT_PENDING", paymentStatus: "PENDING", paidAt: null, pan: null, kyc: { update: { pan: null, residentialStatus } } },
     });
-  const { token } = await (await page.request.post("/api/track", { data: { ref: paid.ref, mobile: paid.mobile } })).json();
+  const token = await orderKey(page, paid.ref, paid.mobile);
   const url = `/order/${paid.ref}/pay?t=${token}`;
 
   await reopen("Resident Indian");
@@ -88,7 +91,7 @@ test("a payer name that differs from the KYC is accepted, and blocks hand-over u
   const prisma = new PrismaClient();
   const o = await prisma.order.findFirstOrThrow({ where: { customerName: "Demo Customer Three" } });
   await prisma.order.update({ where: { id: o.id }, data: { status: "PAYMENT_PENDING", paymentStatus: "PENDING", paymentMode: null, paidAt: null, kyc: { update: { residentialStatus: "NRI / PIO / OCI" } } } });
-  const { token } = await (await page.request.post("/api/track", { data: { ref: o.ref, mobile: o.mobile } })).json();
+  const token = await orderKey(page, o.ref, o.mobile);
   const paid = await page.request.post(`/api/orders/${o.ref}/pay`, { data: { token, payer_name: "Someone Else", payer_confirmed: true } });
   expect(paid.ok()).toBeTruthy();
   await page.goto(`/order/${o.ref}?t=${token}`);

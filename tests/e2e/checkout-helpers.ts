@@ -98,3 +98,15 @@ export async function confirmOtp(page: Page) {
   await page.getByTestId("otp-input").fill((await page.getByTestId("otp-demo-code").textContent())!.trim());
   await page.getByTestId("otp-verify").click();
 }
+
+/** What Track Order does after the status: a code to the order's number, then the key to its pages. */
+export async function orderKey(page: Page, ref: string, mobile: string): Promise<string> {
+  const post = async (url: string, data: object) => {
+    const r = await page.request.post(url, { data });
+    expect(r.ok(), await r.text()).toBeTruthy();
+    return r.json();
+  };
+  const { challenge_id, demo_code } = await post("/api/otp/send", { mobile });
+  const { proof } = await post("/api/otp/verify", { challenge_id, mobile, code: demo_code });
+  return (await post("/api/track/open", { ref, mobile, otp: proof })).token;
+}

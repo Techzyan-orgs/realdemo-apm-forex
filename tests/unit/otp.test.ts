@@ -81,6 +81,12 @@ describe("checkSend", () => {
   it("does not wait after a successful verification (second order straight away)", () => {
     expect(checkSend({ forMobile: [sent(10_000, true)], forIp: [] }, now)).toEqual({ ok: true });
   });
+  it("a code that never went out costs none of the five, but the short wait still applies", () => {
+    const failed = (agoMs: number) => ({ ...sent(agoMs), failed: true });
+    expect(checkSend({ forMobile: Array.from({ length: 8 }, (_, i) => failed((i + 1) * MIN)), forIp: [] }, now)).toEqual({ ok: true });
+    expect(checkSend({ forMobile: [failed(5_000)], forIp: [] }, now)).toMatchObject({ code: "OTP_WAIT" });
+    expect(checkSend({ forMobile: [], forIp: Array.from({ length: 20 }, () => failed(MIN)) }, now)).toMatchObject({ code: "OTP_LIMIT" });
+  });
   it("caps codes per mobile and per IP, and says when to come back", () => {
     const mins = (n: number) => Array.from({ length: n }, (_, i) => sent((i + 1) * MIN, true));
     expect(checkSend({ forMobile: mins(4), forIp: mins(19) }, now)).toEqual({ ok: true });
@@ -95,7 +101,7 @@ describe("provider", () => {
     for (const name of ["sms", "Demo", "mock"]) expect(() => otpProvider(name)).toThrow();
   });
   it("only the demo provider reveals the code, even if another one calls itself demo", () => {
-    const sms: OtpProvider = { name: "demo", send: async () => {} };
+    const sms: OtpProvider = { name: "demo", paid: true, send: async () => "SENT" };
     expect(codeForScreen(new DemoOtpProvider(), "123456")).toBe("123456");
     expect(codeForScreen(sms, "123456")).toBeUndefined();
   });

@@ -18,7 +18,7 @@ import {
 } from "@/lib/kycIntake";
 import { nextOrderRef } from "@/lib/orderRef";
 import { assertOtpVerified, consumeOtp } from "@/lib/otp";
-import { otpProvider } from "@/lib/otpProvider";
+import { verifiedMessage } from "@/lib/mobileVerified";
 import { buildQuote } from "@/lib/quoteService";
 import { decideIdentity } from "@/lib/identity";
 import { reuseDocuments, savedForSubmit, savedPerson, savedUseEvent } from "@/lib/savedDetails";
@@ -112,7 +112,6 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   const stored = await storeDocuments(files, draft.mobile);
   const kycData = full ? kycRecordData(v, { ip: meta.ip, userAgent: meta.userAgent, now, enteredBy: "CUSTOMER", withDeclarations: true }) : null;
 
-  const mobileVerified = otpProvider().name === "demo" ? "Mobile number verified (demo code, no SMS)" : "Mobile number verified by OTP";
   const order = await prisma.$transaction(async (tx) => {
     await consumeOtp(tx, otpProof, draft.mobile);
     const ref = await nextOrderRef(tx, now);
@@ -155,7 +154,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         events: {
           create: [
             { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - documents online or at the door" : "Order placed - documents online or at the store", actor: "CUSTOMER", meta: { mode } },
-            { type: "mobile.verified", message: mobileVerified, actor: "CUSTOMER", meta: {} },
+            { type: "mobile.verified", message: verifiedMessage(), actor: "CUSTOMER", meta: {} },
             ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length + (reuse?.length ?? 0) } }] : []),
             ...(returning && reuse ? [savedUseEvent(returning, reuse)] : []),
           ],

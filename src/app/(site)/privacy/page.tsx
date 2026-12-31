@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { COMPLIANCE } from "@/config/compliance";
 import { LegalPage } from "@/components/legal/LegalPage";
+import { otpProviderName } from "@/lib/otpEnv";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Privacy Policy", alternates: { canonical: "/privacy" } };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="Draft">
+    <LegalPage title="Privacy Policy" updated="31 December 2026">
       <p>
         This policy explains how {SITE.legalName} (&quot;we&quot;) collects and processes personal data when you use this website to buy or sell
         foreign currency, in line with the Digital Personal Data Protection Act, 2023 (DPDP Act) and RBI KYC / AML requirements.
@@ -24,6 +25,7 @@ export default function PrivacyPage() {
         <li>To verify your identity and comply with RBI, FEMA, PMLA and tax obligations.</li>
         <li>To process, deliver and support your order.</li>
         <li>To fill in the form for your next order, if you ask for it and verify your mobile number.</li>
+        {otpProviderName() === "startmessaging" && <li>To protect your order: when you look it up in Track Order, its details open only after a code sent to your mobile number.</li>}
         <li>To respond to callback and enquiry requests you make.</li>
       </ul>
       <h2>Consent</h2>
@@ -32,8 +34,17 @@ export default function PrivacyPage() {
       <p>Transaction and identification records are preserved for at least {COMPLIANCE.aml.retentionYears} years as required by anti-money-laundering rules.</p>
       <h2>Security</h2>
       <p>KYC documents are stored outside the public website, are accessible only to authorised staff, and are never shared except with regulators or as required by law.</p>
+      {otpProviderName() === "startmessaging" && (
+        <>
+          <h2>SMS codes</h2>
+          <p>
+            To verify your mobile number we send a code by SMS through our SMS provider, StartMessaging (startmessaging.com). They receive your mobile number and the
+            code, and nothing else about you or your order.
+          </p>
+        </>
+      )}
       <h2>Your rights</h2>
-      <p>You may request access to or correction of your personal data, or raise a grievance with our Grievance Officer: {SITE.grievanceOfficer}, {SITE.email}.</p>
+      <p>You may request access to or correction of your personal data, or raise a grievance with our Grievance Officer: {SITE.grievanceOfficer ? `${SITE.grievanceOfficer}, ` : ""}{SITE.email}.</p>
     </LegalPage>
   );
 }

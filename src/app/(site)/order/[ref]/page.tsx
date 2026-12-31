@@ -16,6 +16,7 @@ import { cn, formatForex, formatInr } from "@/lib/format";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
 import { paymentFacts } from "@/lib/paymentFacts";
+import { trackOpensOrders } from "@/lib/trackSetting";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your order", robots: { index: false, follow: false } };
@@ -44,6 +45,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               </span>
               <CopyRef value={s.ref} />
             </div>
+            {!trackOpensOrders() && s.status !== "HANDED_OVER" && s.status !== "CANCELLED" && (
+              <p className="mt-2 text-sm text-ink-muted" data-testid="keep-link">
+                Please bookmark this page. You need its link to pay or send documents later; Track Order shows only the status.
+              </p>
+            )}
           </div>
         </div>
 
