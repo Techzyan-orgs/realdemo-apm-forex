@@ -4,18 +4,29 @@
  *
  *   BLOB_READ_WRITE_TOKEN set -> Vercel Blob, private access (production / Vercel deployments)
  *   otherwise                 -> local disk under STORAGE_DIR (development only)
+ *   CLOUDINARY_* set          -> new KYC documents go to Cloudinary (src/lib/cloudinary.ts); banners and the
+ *                                documents stored before stay where they are. The key of a file tells where
+ *                                it is, so both stay readable, also after KYC_STORAGE=blob switches back.
  *
  * On Vercel the filesystem is read-only, so a deployment without a Blob token fails loudly
  * instead of silently losing uploads.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { CloudinaryProvider, isCloudinaryKey } from "@/lib/cloudinary";
+import { cloudinaryKeys, kycStorageTarget } from "@/lib/storageEnv";
 
-/** Records of several orders can share one stored file, so there is deliberately no way to delete or replace one. */
+/** The storage service is down, over its limit or wrongly set up. Nothing was stored. */
+export class StorageUnavailable extends Error {}
+
+/** Records of several orders can share one stored file, so a file that any record names is never deleted or replaced. */
 export interface StorageProvider {
-  put(data: Buffer, ext: string, prefix?: string): Promise<{ key: string; sha256: string; size: number }>;
+  /** orderRef: the order a KYC document is first uploaded for (its folder on Cloudinary) */
+  put(data: Buffer, ext: string, prefix?: string, orderRef?: string): Promise<{ key: string; sha256: string; size: number }>;
   get(key: string): Promise<Buffer>;
+  /** Only for a file stored a moment ago whose order then failed. Call it through discardUnused() (kycIntake.ts). */
+  discard(key: string): Promise<void>;
 }
 
 const KEY_RE = /^[a-z0-9/_-]+\.[a-z0-9]+$/i;
@@ -44,6 +55,9 @@ export class LocalDiskProvider implements StorageProvider {
   async get(key: string) {
     return readFile(this.resolve(key));
   }
+  async discard(key: string) {
+    await unlink(this.resolve(key));
+  }
 }
 
 /** Vercel Blob with private access; the SDK reads BLOB_READ_WRITE_TOKEN from the environment. */
@@ -66,16 +80,44 @@ export class VercelBlobProvider implements StorageProvider {
     if (!res || res.statusCode !== 200) throw new Error("blob not found");
     return Buffer.from(await new Response(res.stream).arrayBuffer());
   }
+  async discard(key: string) {
+    assertKey(key);
+    const { del } = await import("@vercel/blob");
+    await del(key);
+  }
 }
 
 export const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
-let _storage: StorageProvider | undefined;
-export const storage = () => {
-  if (_storage) return _storage;
-  if (process.env.BLOB_READ_WRITE_TOKEN) return (_storage = new VercelBlobProvider());
+/** KYC documents of orders on Cloudinary, everything else (banners, earlier documents) on `base`. */
+export class SplitStorage implements StorageProvider {
+  constructor(
+    private base: StorageProvider,
+    private cloud: StorageProvider,
+    private newTo: "cloudinary" | "blob",
+  ) {}
+  put(data: Buffer, ext: string, prefix = "kyc", orderRef?: string) {
+    return this.newTo === "cloudinary" && prefix === "kyc" && orderRef ? this.cloud.put(data, ext, prefix, orderRef) : this.base.put(data, ext, prefix);
+  }
+  get(key: string) {
+    return (isCloudinaryKey(key) ? this.cloud : this.base).get(key);
+  }
+  discard(key: string) {
+    return (isCloudinaryKey(key) ? this.cloud : this.base).discard(key);
+  }
+}
+
+function baseStorage(): StorageProvider {
+  if (process.env.BLOB_READ_WRITE_TOKEN) return new VercelBlobProvider();
   if (process.env.VERCEL) throw new Error("BLOB_READ_WRITE_TOKEN is not set: connect a Vercel Blob store to this project.");
-  return (_storage = new LocalDiskProvider());
+  return new LocalDiskProvider();
+}
+
+let _storage: StorageProvider | undefined;
+export const storage = (): StorageProvider => {
+  if (_storage) return _storage;
+  const keys = cloudinaryKeys();
+  return (_storage = keys ? new SplitStorage(baseStorage(), new CloudinaryProvider(keys), kycStorageTarget()) : baseStorage());
 };
 
 /** Detect file type from magic bytes (never trust the client MIME). */

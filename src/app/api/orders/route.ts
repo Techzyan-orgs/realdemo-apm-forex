@@ -5,6 +5,8 @@ import { rateLimit } from "@/lib/rateLimit";
 import { handleRouteError } from "@/lib/routeErrors";
 
 export const dynamic = "force-dynamic";
+/** documents are stored a few at a time; a storage service that is down is given up after about 25 seconds */
+export const maxDuration = 60;
 
 /** POST /api/orders (multipart: draft, kyc, mode=FULL|SKIP, otp proof from /api/otp/verify, doc_<CODE> files) -> {ref, token} */
 export async function POST(req: Request) {

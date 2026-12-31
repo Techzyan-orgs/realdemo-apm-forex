@@ -77,6 +77,8 @@ npm run dev
 |---|---|
 | `DATABASE_URL` | `file:./dev.db` (SQLite) or a Postgres URL (change `provider` in `prisma/schema.prisma`) |
 | `STORAGE_DIR` | KYC/banner uploads, outside `/public`, git-ignored (`./storage`) |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | KYC documents on Cloudinary: all three or none |
+| `KYC_STORAGE` | `blob`: new documents go to Vercel Blob (locally the disk) again; Cloudinary files stay readable |
 | `ORDER_TOKEN_SECRET` | HMAC secret (32+ chars) for order access tokens |
 | `ADMIN_AUTH_ENABLED` | `true` requires the owner login for `/admin`; `false` = open admin (local development only) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Owner login for `/admin` (plain password in `.env`: demo setup) |
@@ -196,6 +198,24 @@ the document type; with more pages than fit (at most 4 per PDF) the customer cho
 used in the browser only. **Updating pdfjs-dist:** copy `legacy/build/pdf.worker.min.mjs`, `standard_fonts/`,
 `wasm/*_nowasm_fallback.js` and the licences into a folder with the new version, and change `PDFJS_VERSION`.
 A unit test fails until they match.
+
+**Where they are kept.** `storage()` (`src/lib/storage.ts`) decides by setting for new files and by the key for
+stored ones: `kyc/...` and `banners/...` are on Vercel Blob (locally on disk), `apb-forex/kyc/<order ID>/...` is on
+Cloudinary (`src/lib/cloudinary.ts`). On Cloudinary they are `authenticated`: no address works without a
+signature, and a signed delivery address would never expire on the free plan, so none is ever made. The server
+fetches a file for the admin routes with the API's download link, valid for one minute.
+
+`withStoredDocuments()` stores files *before* the order transaction and takes them away again if the order fails.
+The order ID is therefore taken before the upload; a failed order leaves a gap in the numbers. If the database
+connection breaks while saving, the files stay (the order may exist) and `[storage] ... kept` is logged.
+
+**Which files are still in use** (for the planned archive): `kyc_documents.storage_key` is the only link to a
+file, and several rows, also of different orders, may name one key. A file is unused only when *no* row names
+it; it may be archived only when the retention time has passed for *every* order whose row names it, so for the
+newest one. The folder does not tell: a shared file stays in the folder of its first order. Deleting must first
+mark the rows in the database (saved details and the check for identical files must skip marked rows) and only
+then delete the file, or a new order could start to use it in between. Files without any row are leftovers of a
+crash: compare the list under `apb-forex/kyc/` with the keys, leaving out files younger than a day.
 
 ## Saved details of returning customers
 

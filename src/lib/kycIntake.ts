@@ -3,14 +3,15 @@
  * POST /api/admin/orders/[id]/kyc: parse multipart, zod-validate, contextual requiredness,
  * magic-byte/size checks, storage put + sha256. Never logs KYC field values.
  */
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
 import { DOCUMENT_CODES, maxFilesFor, shortDocumentLabel, type DocumentCode } from "@/lib/compliance";
 import { hasErrors, validateKyc, validateSkip, type KycErrors, type KycOptions, type KycValues, type ValidationCtx } from "@/lib/kycValidation";
 import { declarationsSchema, kycFieldsSchema } from "@/lib/schemas";
 import { prisma } from "@/lib/db";
 import { finishDocumentImage } from "@/lib/documentImage";
-import { sanitizeFilename, sha256, sniffMime, storage } from "@/lib/storage";
+import { TransitionError } from "@/lib/orderMachine";
+import { sanitizeFilename, sha256, sniffMime, storage, StorageUnavailable } from "@/lib/storage";
 import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/prepareImage";
 
 export class IntakeError extends Error {
@@ -97,25 +98,79 @@ export async function readDocuments(form: FormData): Promise<IncomingFile[]> {
   return out;
 }
 
+const STORE_AT_ONCE = 4;
+
 /**
- * Store the uploaded files. A file identical to one already on file for this mobile number, or picked
- * twice in this form, is stored once: the new record points to the same stored file.
+ * Store the uploaded files, then run `save`, which writes the records. Uploading happens before the database
+ * transaction, so a slow storage service never holds one open. If the upload or `save` fails, the files
+ * stored here are taken away again.
+ *
+ * A file identical to one already on file for this mobile number, or picked twice in this form, is stored
+ * once: the new record points to the same stored file, which stays in the folder of its first order.
  */
-export async function storeDocuments(files: IncomingFile[], mobile: string): Promise<StoredDoc[]> {
+export async function withStoredDocuments<T>(files: IncomingFile[], o: { mobile: string; ref: string; /** another way on, told when storing fails */ wayOn?: string }, save: (stored: StoredDoc[]) => Promise<T>): Promise<T> {
+  const fresh: string[] = [];
+  let stored: StoredDoc[];
+  try {
+    stored = await storeDocuments(files, o, fresh);
+  } catch (e) {
+    await discardUnused(fresh);
+    if (!(e instanceof StorageUnavailable)) console.error(`[storage] a document could not be stored: ${e instanceof Error ? e.name : "unknown"}`);
+    throw new IntakeError(503, "STORAGE_UNAVAILABLE", `We could not save your documents just now. Everything you entered and your files are still here. Please try again in a few minutes.${o.wayOn ? ` ${o.wayOn}` : ""}`);
+  }
+  try {
+    return await save(stored);
+  } catch (e) {
+    if (surelyRolledBack(e)) await discardUnused(fresh);
+    else if (fresh.length) console.error(`[storage] ${fresh.length} files of ${o.ref} kept: it is not certain that the order failed`);
+    throw e;
+  }
+}
+
+/** `fresh` receives the keys of the files that this call really stored, also when it fails half way. */
+async function storeDocuments(files: IncomingFile[], o: { mobile: string; ref: string }, fresh: string[]): Promise<StoredDoc[]> {
   if (!files.length) return [];
   const s = storage();
-  const out: StoredDoc[] = [];
-  const known = new Map<string, string>();
-  for (const f of files) {
-    const hash = sha256(f.data);
-    const key =
-      known.get(hash) ??
-      (await prisma.kycDocument.findFirst({ where: { sha256: hash, kyc: { order: { mobile } } }, orderBy: { createdAt: "asc" }, select: { storageKey: true } }))?.storageKey ??
-      (await s.put(f.data, f.ext, "kyc")).key;
-    known.set(hash, key);
-    out.push({ type: f.code, originalFilename: f.name, mime: f.mime, sizeBytes: f.data.length, storageKey: key, sha256: hash });
+  const hashes = files.map((f) => sha256(f.data));
+  const keys = new Map<string, string>();
+  for (const hash of new Set(hashes)) {
+    const same = await prisma.kycDocument.findFirst({ where: { sha256: hash, kyc: { order: { mobile: o.mobile } } }, orderBy: { createdAt: "asc" }, select: { storageKey: true } });
+    if (same) keys.set(hash, same.storageKey);
   }
-  return out;
+  const todo = [...new Set(hashes)].filter((h) => !keys.has(h));
+  let failed: unknown = null;
+  // a few at a time; after a failure no new upload starts, and the running ones are waited for so that none is forgotten
+  await Promise.all(
+    Array.from({ length: STORE_AT_ONCE }, async () => {
+      for (let hash = todo.shift(); hash && !failed; hash = todo.shift()) {
+        const f = files[hashes.indexOf(hash)];
+        try {
+          const { key } = await s.put(f.data, f.ext, "kyc", o.ref);
+          fresh.push(key);
+          keys.set(hash, key);
+        } catch (e) {
+          failed ??= e;
+        }
+      }
+    }),
+  );
+  if (failed) throw failed;
+  return files.map((f, i) => ({ type: f.code, originalFilename: f.name, mime: f.mime, sizeBytes: f.data.length, storageKey: keys.get(hashes[i])!, sha256: hashes[i] }));
+}
+
+/** False for a lost connection or a timeout: the database may have saved the records all the same. */
+const surelyRolledBack = (e: unknown) =>
+  e instanceof IntakeError || e instanceof TransitionError || (e instanceof Prisma.PrismaClientKnownRequestError && /^P2/.test(e.code) && e.code !== "P2028");
+
+/** Take away files stored a moment ago, unless a record names them. When in doubt they stay. */
+async function discardUnused(keys: string[]) {
+  for (const key of keys) {
+    try {
+      if ((await prisma.kycDocument.count({ where: { storageKey: key } })) === 0) await storage().discard(key);
+    } catch {
+      console.error("[storage] a file of a failed submission could not be taken away");
+    }
+  }
 }
 
 export function toFieldErrors(e: KycErrors): Record<string, string> {

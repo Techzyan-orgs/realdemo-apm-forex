@@ -14,7 +14,8 @@ import {
   parseJsonField,
   parseKycValues,
   readDocuments,
-  storeDocuments,
+  withStoredDocuments,
+  type StoredDoc,
 } from "@/lib/kycIntake";
 import { nextOrderRef } from "@/lib/orderRef";
 import { assertOtpVerified, consumeOtp } from "@/lib/otp";
@@ -109,12 +110,14 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
 
   // another name: nothing of the saved details is in this KYC, so it is not linked to the earlier order
   const returning = who.useSaved ? saved : null;
-  const stored = await storeDocuments(files, draft.mobile);
   const kycData = full ? kycRecordData(v, { ip: meta.ip, userAgent: meta.userAgent, now, enteredBy: "CUSTOMER", withDeclarations: true }) : null;
 
-  const order = await prisma.$transaction(async (tx) => {
+  // documents are filed under the order ID, so with files it is taken before they are stored. If the order then
+  // fails, the ID stays unused: a gap in the numbers, but never two orders with one ID
+  const reserved = files.length ? await nextOrderRef(prisma, now) : null;
+  const create = (stored: StoredDoc[]) => prisma.$transaction(async (tx) => {
     await consumeOtp(tx, otpProof, draft.mobile);
-    const ref = await nextOrderRef(tx, now);
+    const ref = reserved ?? (await nextOrderRef(tx, now));
     return tx.order.create({
       data: {
         ref,
@@ -163,5 +166,6 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
     });
   });
 
+  const order = await withStoredDocuments(files, { mobile: draft.mobile, ref: reserved ?? "", wayOn: 'You can also choose "Skip and place order" and send your documents later.' }, create);
   return { ref: order.ref, token: orderToken(order.ref, order.mobile), id: order.id };
 }

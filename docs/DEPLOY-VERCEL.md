@@ -35,6 +35,7 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `OTP_DAILY_LIMIT` | only with `startmessaging`: most SMS in 24 hours, over all customers. `500` when unset |
    | `SAVED_DETAILS` | `on` for the demo with made-up customers. **`off` before real customers use the site, unless real SMS is connected** (see below) |
    | `TRACK_ORDER_DETAILS` | `on` (also when unset): Track Order opens an order after a code. **`off` with real customers while `OTP_PROVIDER` is `demo`**: status only |
+   | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | empty, or all three for KYC documents on Cloudinary (see "KYC documents on Cloudinary") |
 
    `NEXT_PUBLIC_*` values are baked in at build time: redeploy after changing them.
 5. Deploy. The first build creates the tables in Neon.
@@ -91,6 +92,45 @@ then redeploy. The key can stay.
 
 Limits: 30 seconds between codes, 5 codes per number and 20 per IP address in an hour, and the daily total.
 StartMessaging itself allows 3 codes to one number in 5 minutes.
+
+## KYC documents on Cloudinary
+Why: Vercel's free Blob storage allows about 2,000 uploads a month and 1 GB, then blocks access for 30 days.
+
+**Prepare in Cloudinary** (free plan):
+1. Settings → API Keys: create a key named `apb-forex-vercel`.
+2. Settings → Upload → Upload presets → Add: name `apb-forex-kyc`, mode **Signed**, allowed formats `jpg,webp`.
+   **No transformations** of any kind (incoming or eager), no moderation, no backup: the site refuses a file that
+   comes back changed. If there is no field for a size limit, leave it; the site allows 2 MB per file itself.
+3. Settings → Security: leave everything that makes files public switched off.
+
+**Switch:**
+1. In Vercel → Settings → Environment Variables, for Production: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`
+   and `CLOUDINARY_API_SECRET` (Sensitive). Enter them only here, never in a chat or a file. **Keep
+   `BLOB_READ_WRITE_TOKEN`**: banners and all earlier documents stay there.
+2. Redeploy. The build stops with a message if one of the three is missing. Leave Preview without them.
+
+**Check the first real upload** (use a made-up document, not a real one):
+1. Place a small order with KYC and one photo per document, then open it in the admin: every picture must show.
+2. In Cloudinary → Media Library the folder `apb-forex/kyc/<order ID>` holds the files, each with access
+   **Authenticated** and the tag `apb-forex`.
+3. Copy the address of one file from the Media Library, remove the part `s--…--/`, and open it in a private
+   window: it must be refused.
+4. Open an order from before the switch: its documents must still show. Download the ZIP of both orders.
+5. Cancel the test order.
+
+**Customers see "We could not save your documents just now"?** Vercel → Logs, search `[storage]`: `401` wrong key,
+secret or cloud name, or the account is disabled; `Upload preset not found` the preset has another name; `not
+private` or `changed by the preset` the preset has settings it should not have; `420` or `5xx` trouble at
+Cloudinary. Customers keep their form and files and can also place the order without documents.
+
+**Switching back:** `KYC_STORAGE` = `blob`, then redeploy. **Leave the three keys in place**, or the documents on
+Cloudinary cannot be opened. To use Cloudinary again, remove `KYC_STORAGE`.
+
+**Limits of the free plan:** 25 credits in any 30 days; 1 credit = 1 GB stored or 1 GB sent (the download link
+counts double). With 20 customers a day, storage grows by about 0.6 GB a month. Cloudinary writes an e-mail at
+90 %. An account that stays over its limit is disabled (no uploads, later no viewing) and may lose its files
+after 90 days, so archive old files or upgrade in time. The data is kept in the USA; other regions need an
+Enterprise plan.
 
 ## Known demo limitations
 - **Login lockout and rate limits are kept in memory per server instance.** On Vercel, several

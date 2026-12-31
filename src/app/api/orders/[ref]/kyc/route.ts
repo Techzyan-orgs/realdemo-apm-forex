@@ -7,6 +7,8 @@ import { handleRouteError } from "@/lib/routeErrors";
 import { orderToken, verifyOrderToken } from "@/lib/tokens";
 
 export const dynamic = "force-dynamic";
+/** documents are stored a few at a time; a storage service that is down is given up after about 25 seconds */
+export const maxDuration = 60;
 
 /** POST /api/orders/[ref]/kyc (multipart: token, kyc, doc_<CODE>) - late or re-submitted KYC. */
 export async function POST(req: Request, { params }: { params: Promise<{ ref: string }> }) {

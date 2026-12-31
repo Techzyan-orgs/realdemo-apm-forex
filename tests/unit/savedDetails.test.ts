@@ -63,7 +63,8 @@ const { addressProofIsOld, compareFacts, sameTrip, uploadAgainReason } = await i
 const S = await import("@/lib/savedDetails");
 const { POST: unlock } = await import("@/app/api/saved-details/route");
 const { POST: payRoute } = await import("@/app/api/orders/[ref]/pay/route");
-const { storeDocuments } = await import("@/lib/kycIntake");
+const { withStoredDocuments } = await import("@/lib/kycIntake");
+const storeDocuments = (files: Parameters<typeof withStoredDocuments>[0], mobile: string) => withStoredDocuments(files, { mobile, ref: "APB-1" }, async (stored) => stored);
 const { submitKycForOrder } = await import("@/lib/kycSubmit");
 const { sha256 } = await import("@/lib/storage");
 const { orderToken } = await import("@/lib/tokens");
@@ -342,10 +343,6 @@ describe("identical files are stored once", () => {
     expect(db.stored).toEqual(["new"]);
     await storeDocuments([file("PASSPORT_FRONT", "same")], "+919811100099");
     expect(db.stored).toEqual(["new", "same"]);
-  });
-  it("the storage offers no way to delete or replace a file", async () => {
-    const { LocalDiskProvider, VercelBlobProvider } = await import("@/lib/storage");
-    for (const P of [LocalDiskProvider, VercelBlobProvider]) expect(Object.getOwnPropertyNames(P.prototype).filter((n) => /del|remove|unlink|overwrite/i.test(n))).toEqual([]);
   });
 });
 

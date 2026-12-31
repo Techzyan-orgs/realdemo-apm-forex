@@ -3,6 +3,7 @@ import { COMPLIANCE } from "@/config/compliance";
 import { LegalPage } from "@/components/legal/LegalPage";
 import { otpProviderName } from "@/lib/otpEnv";
 import { SITE } from "@/lib/site";
+import { cloudinaryKeys } from "@/lib/storageEnv";
 
 export const metadata: Metadata = { title: "Privacy Policy", alternates: { canonical: "/privacy" } };
 
@@ -33,7 +34,15 @@ export default function PrivacyPage() {
       <h2>Retention</h2>
       <p>Transaction and identification records are preserved for at least {COMPLIANCE.aml.retentionYears} years as required by anti-money-laundering rules.</p>
       <h2>Security</h2>
-      <p>KYC documents are stored outside the public website, are accessible only to authorised staff, and are never shared except with regulators or as required by law.</p>
+      {cloudinaryKeys() ? (
+        <p>
+          KYC documents are stored outside the public website, in a private area at our storage provider, Cloudinary (cloudinary.com), whose servers may be outside
+          India. They have no public address, are opened only by authorised staff through our own website, and are never shared with anyone else except with regulators
+          or as required by law.
+        </p>
+      ) : (
+        <p>KYC documents are stored outside the public website, are accessible only to authorised staff, and are never shared except with regulators or as required by law.</p>
+      )}
       {otpProviderName() === "startmessaging" && (
         <>
           <h2>SMS codes</h2>

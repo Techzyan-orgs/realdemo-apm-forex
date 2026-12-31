@@ -6,7 +6,7 @@
 import type { Prisma } from "@prisma/client";
 import { cashAcceptanceAllowed, checkCashAcceptance, checkLrs, panRequired, residencyFromLabel, type QuoteCompliance } from "@/lib/compliance";
 import { prisma, num } from "@/lib/db";
-import { IntakeError, assertKycValid, kycRecordData, parseKycValues, readDocuments, storeDocuments } from "@/lib/kycIntake";
+import { IntakeError, assertKycValid, kycRecordData, parseKycValues, readDocuments, withStoredDocuments } from "@/lib/kycIntake";
 import { staffCanEnterKyc } from "@/lib/staffKyc";
 import { applyTransition, lockOrder, toMachineOrder, transition } from "@/lib/orderMachine";
 import { ADDRESS_KEYS, addressColumns, addressFields, formatAddress, hasAddress, sameAddress, type StoredAddress } from "@/lib/deliveryAddress";
@@ -182,10 +182,10 @@ export async function submitKycForOrder(
 
   // another name: nothing of the saved details is in this KYC, so it is not linked to the earlier order
   const returning = who.useSaved ? saved : null;
-  const stored = [...(await storeDocuments(files, order.mobile)), ...(reuse ?? [])];
   const data = kycRecordData(v, { ip: by.ip, userAgent: by.userAgent, now, enteredBy: by.staff ? "STAFF" : "CUSTOMER", recordedAt: atDoor ? "door" : "counter", withDeclarations: true });
   // one transaction: the payment-side facts checked above must still be true when the KYC is saved
-  await prisma.$transaction(async (tx) => {
+  await withStoredDocuments(files, { mobile: order.mobile, ref: order.ref }, (uploaded) => prisma.$transaction(async (tx) => {
+    const stored = [...uploaded, ...(reuse ?? [])];
     await lockOrder(tx, order.id);
     if (saved) await consumeOtp(tx, otpProof, order.mobile, now);
     const fresh = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { kyc: { select: { pan: true, addressLine1: true, addressLine2: true, city: true, state: true, pincode: true } } } });
@@ -208,6 +208,6 @@ export async function submitKycForOrder(
       { kind: by.staff ? "ADMIN" : "CUSTOMER", name: by.actorName, ip: by.ip },
       { meta: { documents: stored.length, enteredBy: by.staff ? "STAFF" : "CUSTOMER", resubmission: order.kyc!.status === "REJECTED" }, tx },
     );
-  });
+  }));
   return { ref: order.ref };
 }
