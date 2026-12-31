@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
-import { SUPPORT_PHONES, telHref } from "@/lib/site";
+import { StorePhones } from "@/components/ui/StorePhones";
 
 type Challenge = { id: string; mobile: string; expiresAt: number; demoCode?: string; smsFrom?: string; unsure?: boolean };
 type Proof = { value: string; mobile: string; validUntil: number };
@@ -224,14 +224,7 @@ export function useOtpStep() {
             {busy !== "send" && !challenge?.demoCode && (
               <p className="text-sm text-ink-muted" data-testid="otp-help">
                 {challenge ? "No code?" : "Need help?"} Call the store:{" "}
-                {SUPPORT_PHONES.map((p, i) => (
-                  <span key={p} className="whitespace-nowrap">
-                    {i > 0 && " or "}
-                    <a href={telHref(p)} className="font-medium text-accent underline">
-                      {p}
-                    </a>
-                  </span>
-                ))}
+                <StorePhones />
               </p>
             )}
             <div className="flex flex-col gap-2">

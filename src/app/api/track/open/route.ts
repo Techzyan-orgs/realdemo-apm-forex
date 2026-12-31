@@ -7,6 +7,7 @@ import { rateLimit } from "@/lib/rateLimit";
 import { handleRouteError } from "@/lib/routeErrors";
 import { ORDER_NOT_FOUND, trackOpenSchema } from "@/lib/schemas";
 import { orderToken } from "@/lib/tokens";
+import { trackOpensOrders } from "@/lib/trackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
  * says nothing about an order to anyone else, and it is used up here.
  */
 export async function POST(req: Request) {
+  if (!trackOpensOrders()) return apiError(403, "TRACK_STATUS_ONLY", "Track Order shows the status only. For anything else, please contact the store.");
   const ip = clientIp(req);
   if (!rateLimit(`track-open:${ip}`, COMPLIANCE.rateLimits.trackOpen).ok) return apiError(429, "RATE_LIMITED", "Too many attempts. Please try again in a few minutes.");
   const parsed = trackOpenSchema.safeParse(await req.json().catch(() => null));

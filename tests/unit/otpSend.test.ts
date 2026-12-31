@@ -42,7 +42,9 @@ const { OtpSendError } = await import("@/lib/otpProvider");
 const { POST: sendRoute } = await import("@/app/api/otp/send/route");
 const { POST: track } = await import("@/app/api/track/route");
 const { POST: open } = await import("@/app/api/track/open/route");
-const { verifyOrderToken } = await import("@/lib/tokens");
+const { orderToken, verifyOrderToken } = await import("@/lib/tokens");
+const { trackOpensOrders } = await import("@/lib/trackSetting");
+const { loadOrderForCustomer } = await import("@/lib/orderAccess");
 
 const now = new Date("2027-01-01T06:00:00Z");
 const at = (ms: number) => new Date(now.getTime() + ms);
@@ -162,10 +164,25 @@ describe("Track Order", () => {
   it("before the code: the status and nothing else", async () => {
     const r = await call(track, { ref: REF, mobile: M });
     expect(r.status).toBe(200);
-    expect(Object.keys(r.body)).toEqual(["order"]);
+    expect(Object.keys(r.body)).toEqual(["order", "can_open"]);
+    expect(r.body.can_open).toBe(true);
     expect(Object.keys(r.body.order).sort()).toEqual(["canPay", "hasMessage", "kycRejected", "needsAddress", "needsKyc", "nextStep", "ref", "timeline"]);
     expect(r.body.order).toMatchObject({ hasMessage: true, needsKyc: true });
     for (const secret of ["Asha", "Example Road", "700028", "Z1234567", "AWB998877", "45678", "45,678", "ABCDE", "9800000001"]) expect(JSON.stringify(r.body)).not.toContain(secret);
+  });
+
+  it("TRACK_ORDER_DETAILS=off: the status still shows, but even a right code opens nothing; links already given keep working", async () => {
+    const otp = await proofFor(M);
+    vi.stubEnv("TRACK_ORDER_DETAILS", "off");
+    expect(await call(track, { ref: REF, mobile: M })).toMatchObject({ status: 200, body: { can_open: false, order: { ref: REF } } });
+    const real = await call(open, { ref: REF, mobile: M, otp });
+    expect(real).toMatchObject({ status: 403, body: { error: { code: "TRACK_STATUS_ONLY" } } });
+    expect(real.body.token).toBeUndefined();
+    expect(await call(open, { ref: "APB-270101-0002", mobile: M, otp })).toEqual(real);
+    expect((await loadOrderForCustomer(REF, orderToken(REF, M)))?.order.ref).toBe(REF);
+  });
+  it("TRACK_ORDER_DETAILS is on unless switched off", () => {
+    expect([undefined, "", "on", "off", "OFF", "false"].map((v) => trackOpensOrders(v))).toEqual([true, true, true, false, false, false]);
   });
 
   it("a code to the order's number gives the key once", async () => {

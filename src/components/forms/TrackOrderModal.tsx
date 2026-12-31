@@ -7,6 +7,7 @@ import { useOtpStep } from "@/components/checkout/useOtpStep";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
+import { StorePhones } from "@/components/ui/StorePhones";
 import type { TrackStatus } from "@/lib/orderDto";
 import { useUi } from "@/stores/ui";
 
@@ -17,7 +18,7 @@ export function TrackOrderModal() {
   const [mobile, setMobile] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [res, setRes] = useState<{ order: TrackStatus; mobile: string } | null>(null);
+  const [res, setRes] = useState<{ order: TrackStatus; mobile: string; canOpen: boolean } | null>(null);
   const otp = useOtpStep();
   const router = useRouter();
 
@@ -39,7 +40,7 @@ export function TrackOrderModal() {
       const r = await fetch("/api/track", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ref: ref.trim(), mobile }) });
       const j = await r.json().catch(() => null);
       if (!r.ok) setErr(j?.error?.message ?? "We couldn't find that order.");
-      else setRes({ order: j.order, mobile });
+      else setRes({ order: j.order, mobile, canOpen: j.can_open });
     } catch {
       setErr("Network error - please try again.");
     } finally {
@@ -105,34 +106,43 @@ export function TrackOrderModal() {
             <p className="rounded-xl bg-accent-soft p-3 text-sm text-ink">{res.order.nextStep}</p>
             {res.order.hasMessage && (
               <p className="rounded-xl bg-warn-soft p-3 text-sm text-ink" data-testid="track-message">
-                There is a message about this order. Open the order details to read it.
+                There is a message about this order. {res.canOpen ? "Open the order details to read it." : "Please call the store."}
               </p>
             )}
             <Timeline steps={res.order.timeline} />
-            <div className="flex flex-wrap gap-2">
-              {res.order.canPay && (
-                <Button onClick={() => void openPage("/pay")} data-testid="track-pay-now">
-                  <CreditCard className="h-4 w-4" /> Pay now
-                </Button>
-              )}
-              {res.order.needsAddress && (
-                <Button onClick={() => void openPage("")} data-testid="track-add-address">
-                  <MapPin className="h-4 w-4" /> Add delivery address
-                </Button>
-              )}
-              {res.order.needsKyc && (
-                <Button variant="secondary" onClick={() => void openPage("/kyc")} data-testid="track-upload">
-                  <Upload className="h-4 w-4" /> {res.order.kycRejected ? "Upload again" : "Upload documents"}
-                </Button>
-              )}
-              <Button variant="ghost" onClick={() => void openPage("")} data-testid="track-details">
-                Order details <ArrowRight className="h-4 w-4" />
-              </Button>
-            </div>
-            <p className="text-xs text-ink-muted">To protect your details, we ask for a code sent to your mobile number before we open the order.</p>
-            <p aria-live="assertive" role="alert" className={err ? "text-sm text-danger" : "sr-only"} data-testid="track-open-error">
-              {err ?? ""}
-            </p>
+            {res.canOpen ? (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {res.order.canPay && (
+                    <Button onClick={() => void openPage("/pay")} data-testid="track-pay-now">
+                      <CreditCard className="h-4 w-4" /> Pay now
+                    </Button>
+                  )}
+                  {res.order.needsAddress && (
+                    <Button onClick={() => void openPage("")} data-testid="track-add-address">
+                      <MapPin className="h-4 w-4" /> Add delivery address
+                    </Button>
+                  )}
+                  {res.order.needsKyc && (
+                    <Button variant="secondary" onClick={() => void openPage("/kyc")} data-testid="track-upload">
+                      <Upload className="h-4 w-4" /> {res.order.kycRejected ? "Upload again" : "Upload documents"}
+                    </Button>
+                  )}
+                  <Button variant="ghost" onClick={() => void openPage("")} data-testid="track-details">
+                    Order details <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+                <p className="text-xs text-ink-muted">To protect your details, we ask for a code sent to your mobile number before we open the order.</p>
+                <p aria-live="assertive" role="alert" className={err ? "text-sm text-danger" : "sr-only"} data-testid="track-open-error">
+                  {err ?? ""}
+                </p>
+              </>
+            ) : (
+              <p className="rounded-xl border border-line p-3 text-sm text-ink" data-testid="track-status-only">
+                Only the status is shown here. To pay, send documents or see the details, use the order page that opened when you placed the order, or call the
+                store: <StorePhones />
+              </p>
+            )}
             <button type="button" className="text-sm text-ink-muted underline" onClick={() => {
                 setRes(null);
                 setErr(null);

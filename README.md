@@ -92,6 +92,7 @@ npm run dev
 | `STARTMESSAGING_API_KEY` | Secret key of the SMS account. Missing with `startmessaging`: the build stops |
 | `OTP_DAILY_LIMIT` | Most SMS in any 24 hours over all customers (default 500) |
 | `SAVED_DETAILS` | `on` (default): returning customers can fill the KYC from their last order after an OTP. **Must be `off`, or real SMS connected, before real customers use the site** |
+| `TRACK_ORDER_DETAILS` | `on` (default): Track Order opens an order after a code. `off`: status only. **Use `off` with real customers while `OTP_PROVIDER` is `demo`** |
 
 ## Architecture notes
 

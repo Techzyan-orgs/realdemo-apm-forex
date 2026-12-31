@@ -15,6 +15,7 @@ import { OTHER_TRAVELLER_DOC } from "@/lib/identity";
 import { maskedOnFile } from "@/lib/kycPrefill";
 import type { KycValues } from "@/lib/kycValidation";
 import { canBeReused, compareFacts, isTripDoc, sameTrip, uploadAgainReason, type Facts, type SavedDetails, type SavedDoc, type Trip } from "@/lib/savedRules";
+import { verifiedEvent } from "@/lib/mobileVerified";
 import { keyedHash, sameHash } from "@/lib/tokens";
 
 export const savedDetailsEnabled = (v = process.env.SAVED_DETAILS) => !["off", "false", "0", "no"].includes((v ?? "").trim().toLowerCase());
@@ -37,7 +38,7 @@ export async function loadSaved(mobile: string, excludeOrderId?: string): Promis
         status: { in: status },
         submittedAt: { not: null },
         fullName: { not: null },
-        order: { mobile, events: { some: { type: "mobile.verified" } }, ...(excludeOrderId ? { id: { not: excludeOrderId } } : {}) },
+        order: { mobile, events: { some: verifiedEvent() }, ...(excludeOrderId ? { id: { not: excludeOrderId } } : {}) },
       },
       orderBy: { submittedAt: "desc" },
       include,
@@ -204,7 +205,7 @@ export type SavedForPayment = { /** whose PAN it is: never sent to the browser *
 /** Saved PAN and address for an order without KYC. The number was verified when the order was placed. */
 export async function savedForPayment(order: { id: string; mobile: string; kyc: { status: string } | null }): Promise<SavedForPayment | null> {
   if (!savedDetailsEnabled() || (order.kyc && order.kyc.status !== "NOT_SUBMITTED")) return null;
-  const verified = await prisma.orderEvent.findFirst({ where: { orderId: order.id, type: "mobile.verified" }, select: { id: true } });
+  const verified = await prisma.orderEvent.findFirst({ where: { orderId: order.id, ...verifiedEvent() }, select: { id: true } });
   const s = verified ? await loadSaved(order.mobile, order.id) : null;
   return s ? { name: s.details.fullName ?? "", pan: s.details.pan, address: s.details, ref: s.details.order.ref, version: savedVersion(order.mobile, s) } : null;
 }
