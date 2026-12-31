@@ -5,6 +5,7 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CounterKycEntry } from "@/components/admin/CounterKycEntry";
 import { DoorCheck } from "@/components/admin/DoorCheck";
 import { doorDocuments } from "@/components/admin/doorDocuments";
+import { CustomerLink } from "@/components/admin/CustomerLink";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { KycActions } from "@/components/admin/KycActions";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
@@ -101,6 +102,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
                 </div>
               ))}
             </dl>
+            <div className="mt-4 empty:hidden"><CustomerLink order={o} /></div>
             <ReuseNotice reuse={o.reuse} className="mt-4 text-sm" />
             {o.kyc?.rejectionReason && (
               <p className="mt-4 flex items-start gap-2 rounded-lg bg-danger/5 p-3 text-sm text-danger">

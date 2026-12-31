@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ExternalLink, Phone, RotateCw } from "lucide-react";
+import { CustomerLink } from "@/components/admin/CustomerLink";
 import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
@@ -135,6 +136,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
               ["Email", o.email],
             ]}
           />
+          <div className="mt-3 empty:hidden"><CustomerLink order={o} /></div>
         </Section>
         <Section title={o.fulfilment === "COURIER" ? "Trip & courier" : buy ? "Trip & pickup" : "Store visit"}>
           <Fields

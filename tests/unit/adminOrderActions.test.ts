@@ -107,7 +107,7 @@ describe("orderActions", () => {
     expect(orderActions(row({ totalInr: 52500.5 })).settle).toEqual({ kind: "COLLECT", amountInr: 2500.5 });
     expect(orderActions(row({ totalInr: 48000 })).settle).toEqual({ kind: "RETURN", amountInr: 2000 });
     expect(orderActions(row({ status: "PLACED", paymentStatus: "NOT_DUE" })).cancel).toEqual({ refundInr: 0, dispatched: false });
-    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, departurePassed: null, doorCheck: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null });
+    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, departurePassed: null, doorCheck: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null, customerLink: false });
   });
 
   it("offers the refund only on a cancelled, paid order until it is recorded as sent", () => {
@@ -116,6 +116,7 @@ describe("orderActions", () => {
     expect(orderActions(row({ ...cancelled, ...mismatch, totalInr: 52000 }))).toEqual({
       release: null, departurePassed: null, doorCheck: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null,
       refund: { amountInr: 50000, customer: "Asha Verma", payer: "Ravi Kumar" },
+      customerLink: true,
     });
     expect(orderActions(row(cancelled, { status: "NOT_SUBMITTED", fullName: null })).refund).toMatchObject({ customer: null, payer: "Asha Verma" });
     expect(orderActions(row({ ...cancelled, refundSentAt: new Date(), refundSentInr: 50000 })).refund).toBeNull();
