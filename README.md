@@ -93,6 +93,7 @@ npm run dev
 | `OTP_PROVIDER` | `demo` (default): the code is shown on screen, no SMS. `startmessaging`: real SMS; needs the next two |
 | `STARTMESSAGING_API_KEY` | Secret key of the SMS account. Missing with `startmessaging`: the build stops |
 | `OTP_DAILY_LIMIT` | Most SMS in any 24 hours over all customers (default 500) |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile before a code is sent at checkout: both or neither (then off) |
 | `SAVED_DETAILS` | `on` (default): returning customers can fill the KYC from their last order after an OTP. **Must be `off`, or real SMS connected, before real customers use the site** |
 | `TRACK_ORDER_DETAILS` | `on` (default): Track Order opens an order after a code. `off`: status only. **Use `off` with real customers while `OTP_PROVIDER` is `demo`** |
 
@@ -179,6 +180,14 @@ so a timeout never sends a second SMS; without any answer the code stays valid a
 it may take longer. A refused message uses up neither one of the customer's codes nor the daily total. What
 went wrong (account not approved, wrong key, empty wallet, limits) is in the server log under `[otp]`, without
 the code, the number or the key.
+
+**Bot check (Cloudflare Turnstile), when both keys are set.** The checkout page (placing the order, and "Fill in
+my saved details" there) solves a check before every code; `POST /api/otp/send` has the token confirmed by
+Cloudflare (`src/lib/turnstile.ts`: success, action `order-otp`, and the host name of our own request) before a
+code is made. The other pages show no check. They send `order_ref`, and the server skips the check only if that
+order exists with this very number, so a script cannot skip it by claiming another purpose. If Cloudflare does not
+answer our server, a request with a token is let through and `[turnstile] ... let through` is logged; the limits
+per number, per address and per day still hold. Without a token the answer is always no.
 
 **Track Order** (`POST /api/track`) returns the status only. The order's own pages need the token that
 `POST /api/track/open` returns for a proof of the order's mobile number; the links given right after ordering

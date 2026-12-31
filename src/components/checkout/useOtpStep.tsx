@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { StorePhones } from "@/components/ui/StorePhones";
+import { TurnstileCheck } from "./TurnstileCheck";
 
 type Challenge = { id: string; mobile: string; expiresAt: number; demoCode?: string; smsFrom?: string; unsure?: boolean };
 type Proof = { value: string; mobile: string; validUntil: number };
@@ -28,7 +29,11 @@ const post = async (url: string, body: unknown) => {
   return { ok: res.ok, body: await res.json().catch(() => null) };
 };
 
-export function useOtpStep() {
+/**
+ * `siteKey`: checkout only, and only while Turnstile is set up. Then every code needs a fresh bot check first.
+ * The other pages name an existing order instead (third argument of verify()).
+ */
+export function useOtpStep(siteKey?: string) {
   const [open, setOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [purpose, setPurpose] = useState<OtpPurpose>("order");
@@ -39,6 +44,10 @@ export function useOtpStep() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<"send" | "verify" | null>(null);
   const [now, setNow] = useState(0);
+  /** a bot check is running for this number; the count makes each one new */
+  const [check, setCheck] = useState<{ to: string; n: number } | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const orderRef = useRef<string | undefined>(undefined);
   const resolver = useRef<((proof: string | null) => void) | null>(null);
   const proof = useRef<Proof | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -55,17 +64,34 @@ export function useOtpStep() {
     if (challengeId) input.current?.focus();
   }, [challengeId]);
 
-  const send = async (to: string) => {
+  /** Ask for a code: straight away, or after a new bot check. */
+  const askCode = (to: string) => {
+    setErr(null);
+    setCheckFailed(false);
+    if (siteKey) setCheck((c) => ({ to, n: (c?.n ?? 0) + 1 }));
+    else void send(to);
+  };
+  /** No code was asked for, so one sent before still works. */
+  const checkProblem = (message: string) => {
+    setCheck(null);
+    setCheckFailed(true);
+    setErr(message);
+  };
+
+  const send = async (to: string, token?: string) => {
     setBusy("send");
+    setCheck(null);
     setErr(null);
     setCode("");
     try {
-      const { ok, body } = await post("/api/otp/send", { mobile: to });
+      const { ok, body } = await post("/api/otp/send", { mobile: to, order_ref: orderRef.current, turnstile_token: token });
       const at = Date.now();
       setNow(at);
       if (ok) {
         setChallenge({ id: body.challenge_id, mobile: to, expiresAt: at + body.expires_in * 1000, demoCode: body.demo_code, smsFrom: body.sms_from, unsure: body.unsure });
         setResendAt(at + body.resend_in * 1000);
+      } else if (String(body?.error?.code).startsWith("OTP_CHECK")) {
+        checkProblem(body.error.message);
       } else {
         setChallenge(null);
         if (body?.error?.retry_after) setResendAt(at + body.error.retry_after * 1000);
@@ -78,10 +104,12 @@ export function useOtpStep() {
     }
   };
 
-  /** Proof for this mobile, or null if cancelled. After it resolves with a proof, call finish(). */
-  const verify = (to: string, why: OtpPurpose = "order"): Promise<string | null> => {
+  /** Proof for this mobile, or null if cancelled. After it resolves with a proof, call finish(). `ref`: the order it is about, if there is one. */
+  const verify = (to: string, why: OtpPurpose = "order", ref?: string): Promise<string | null> => {
     const at = Date.now();
     setPurpose(why);
+    orderRef.current = ref;
+    if (challenge && challenge.mobile !== to) setChallenge(null);
     setMobile(to);
     setNow(at);
     setErr(null);
@@ -92,7 +120,7 @@ export function useOtpStep() {
       setPlacing(true);
       return Promise.resolve(p.value);
     }
-    if (!(challenge && challenge.mobile === to && challenge.expiresAt > at) && busy !== "send") void send(to);
+    if (!(challenge && challenge.mobile === to && challenge.expiresAt > at) && busy !== "send") askCode(to);
     return new Promise((resolve) => {
       resolver.current = resolve;
     });
@@ -108,6 +136,7 @@ export function useOtpStep() {
   const cancel = () => {
     if (placing || busy === "verify") return;
     setOpen(false);
+    setCheck(null);
     resolver.current?.(null);
     resolver.current = null;
   };
@@ -179,7 +208,9 @@ export function useOtpStep() {
                 </p>
               </div>
             )}
-            {busy === "send" ? (
+            {check ? (
+              <TurnstileCheck key={check.n} siteKey={siteKey!} onToken={(t) => void send(check.to, t)} onProblem={checkProblem} />
+            ) : busy === "send" ? (
               <p role="status" className="flex items-center gap-2 py-3 text-sm text-ink-muted">
                 <Loader2 className="h-4 w-4 animate-spin" /> Getting your code…
               </p>
@@ -211,7 +242,7 @@ export function useOtpStep() {
                 </Field>
               )
             )}
-            {challenge?.unsure && !expired && busy !== "send" && (
+            {challenge?.unsure && !expired && busy !== "send" && !check && (
               <p className="rounded-xl bg-warn-soft p-3 text-sm text-ink" data-testid="otp-unsure">
                 The SMS service is slow at the moment. Please wait a little for your code before you ask for a new one.
               </p>
@@ -221,21 +252,30 @@ export function useOtpStep() {
                 {err}
               </p>
             )}
-            {busy !== "send" && !challenge?.demoCode && (
+            {busy !== "send" && !check && !challenge?.demoCode && (
               <p className="text-sm text-ink-muted" data-testid="otp-help">
                 {challenge ? "No code?" : "Need help?"} Call the store:{" "}
                 <StorePhones />
               </p>
             )}
             <div className="flex flex-col gap-2">
-              {challenge && (
-                <Button type="submit" size="lg" disabled={!!busy || expired || code.length !== 6} data-testid="otp-verify">
-                  {busy === "verify" && <Loader2 className="h-4 w-4 animate-spin" />} {COPY[purpose].button}
+              {check ? (
+                // also needed by the keyboard: the dialog lets Tab into Cloudflare's box only if something follows it
+                <Button variant="ghost" onClick={() => (challenge ? setCheck(null) : cancel())} data-testid="otp-check-cancel">
+                  Cancel
                 </Button>
+              ) : (
+                <>
+                  {challenge && (
+                    <Button type="submit" size="lg" disabled={!!busy || expired || code.length !== 6} data-testid="otp-verify">
+                      {busy === "verify" && <Loader2 className="h-4 w-4 animate-spin" />} {COPY[purpose].button}
+                    </Button>
+                  )}
+                  <Button variant={challenge ? "ghost" : "secondary"} disabled={!!busy || wait > 0} onClick={() => askCode(mobile)} data-testid="otp-resend">
+                    {wait > 0 ? `New code in ${waitText}` : checkFailed && !challenge ? "Try again" : "Get a new code"}
+                  </Button>
+                </>
               )}
-              <Button variant={challenge ? "ghost" : "secondary"} disabled={!!busy || wait > 0} onClick={() => void send(mobile)} data-testid="otp-resend">
-                {wait > 0 ? `New code in ${waitText}` : "Get a new code"}
-              </Button>
             </div>
           </form>
         )}

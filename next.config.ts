@@ -2,21 +2,24 @@ import path from "node:path";
 import type { NextConfig } from "next";
 import { checkOtpEnv } from "./src/lib/otpEnv";
 import { checkStorageEnv } from "./src/lib/storageEnv";
+import { turnstileKeys } from "./src/lib/turnstileEnv";
 
-// wrong or missing SMS and storage settings stop the build (and `next dev`) here, instead of failing for customers
+// wrong or missing SMS, storage and bot check settings stop the build (and `next dev`) here, instead of failing for customers
 checkOtpEnv();
 checkStorageEnv();
+// Cloudflare names these two directives; needed site-wide, as the checkout is reached without a new page load
+const turnstile = turnstileKeys() ? " https://challenges.cloudflare.com" : "";
 
 const isDev = process.env.NODE_ENV !== "production";
 
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}${turnstile}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://lh3.googleusercontent.com https://flagcdn.com",
   "font-src 'self' data:",
   "connect-src 'self'" + (isDev ? " ws: wss:" : ""),
-  "frame-src 'self' https://www.google.com https://maps.google.com",
+  `frame-src 'self' https://www.google.com https://maps.google.com${turnstile}`,
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

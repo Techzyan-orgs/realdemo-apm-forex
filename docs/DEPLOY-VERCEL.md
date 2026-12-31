@@ -33,6 +33,7 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `OTP_PROVIDER` | `demo` (shows the code on screen, sends no SMS; also the default when unset) or `startmessaging` (real SMS, see "Switching to real SMS") |
    | `STARTMESSAGING_API_KEY` | only with `startmessaging`: the key from their dashboard, marked **Sensitive** |
    | `OTP_DAILY_LIMIT` | only with `startmessaging`: most SMS in 24 hours, over all customers. `500` when unset |
+   | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | empty, or both for the bot check at checkout (see "Bot check at checkout") |
    | `SAVED_DETAILS` | `on` for the demo with made-up customers. **`off` before real customers use the site, unless real SMS is connected** (see below) |
    | `TRACK_ORDER_DETAILS` | `on` (also when unset): Track Order opens an order after a code. **`off` with real customers while `OTP_PROVIDER` is `demo`**: status only |
    | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | empty, or all three for KYC documents on Cloudinary (see "KYC documents on Cloudinary") |
@@ -94,6 +95,35 @@ then redeploy. The key can stay.
 
 Limits: 30 seconds between codes, 5 codes per number and 20 per IP address in an hour, and the daily total.
 StartMessaging itself allows 3 codes to one number in 5 minutes.
+
+## Bot check at checkout (Cloudflare Turnstile)
+Stops scripts from asking for codes and using up the SMS money. Free, and the domain does **not** have to move to
+Cloudflare: no DNS or proxy change. Customers see it only on the checkout page, before a code is sent.
+
+**In Cloudflare:**
+1. https://dash.cloudflare.com: create an account or sign in, then open **Turnstile** → **Add widget**.
+2. Name `apb-forex-checkout`; region **Rest of World** (cannot be changed later); mode **Managed**; pre-clearance
+   off.
+3. Hostnames: every address customers really use, without `https://` and without a path: the site's own domain
+   (its subdomains such as `www` are included) and, if it is in use, the `....vercel.app` address of the project.
+   Not `localhost`, and not `vercel.app` alone.
+4. Create, then keep the page with the **site key** and the **secret key** open.
+
+**In Vercel** → Settings → Environment Variables, for **Production** only:
+1. `NEXT_PUBLIC_TURNSTILE_SITE_KEY` = the site key.
+2. `TURNSTILE_SECRET_KEY` = the secret key, marked **Sensitive**. Enter it only here, never in a chat or a file.
+3. Redeploy. With only one of the two the build stops with a message and the old version stays online.
+
+**Check it:** place a small order from a phone: "Quick security check…" shows for a moment, then the code comes.
+Cancel the order in the admin. In Cloudflare → Turnstile → the widget, the numbers for solved and validated go up.
+Then open Track Order: no check there. Leave Preview without the keys, as its addresses are not on the list.
+
+**Customers cannot get past it?** Message "code 110200": this address is missing in the widget's hostnames. "Code
+1101.." or "4000..": wrong or disabled site key. Vercel → Logs, search `[turnstile]`: `invalid-input-secret` wrong
+secret key; `another host name` the site was opened under another address; `let through` Cloudflare did not
+answer. An ad blocker can stop the check; the message says so and names the store's phone.
+
+**Switching off:** delete **both** variables and redeploy.
 
 ## KYC documents on Cloudinary
 Why: Vercel's free Blob storage allows about 2,000 uploads a month and 1 GB, then blocks access for 30 days.

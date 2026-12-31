@@ -119,6 +119,8 @@ export const COMPLIANCE = {
     track: { capacity: 5, windowMs: 10 * 60 * 1000 },
     /** opening an order after the OTP, which has its own limits in Postgres */
     trackOpen: { capacity: 10, windowMs: 10 * 60 * 1000 },
+    /** codes for the number of an existing order: how often an order ID may be tried */
+    otpForOrder: { capacity: 10, windowMs: 10 * 60 * 1000 },
     orders: { capacity: 10, windowMs: 10 * 60 * 1000 },
     /** opening saved details; the OTP before it has its own limits in Postgres */
     savedDetails: { capacity: 10, windowMs: 10 * 60 * 1000 },

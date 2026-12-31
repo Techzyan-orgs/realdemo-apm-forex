@@ -52,7 +52,7 @@ export function TrackOrderModal() {
   const openPage = async (page: "" | "/pay" | "/kyc") => {
     if (!res) return;
     setErr(null);
-    const proof = await otp.verify(`+91${res.mobile}`, "track");
+    const proof = await otp.verify(`+91${res.mobile}`, "track", res.order.ref);
     if (!proof) return;
     try {
       const r = await fetch("/api/track/open", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ref: res.order.ref, mobile: res.mobile, otp: proof }) });

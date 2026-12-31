@@ -48,7 +48,7 @@ function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialVal
   const router = useRouter();
   const otp = useOtpStep();
   const unlockSaved = async (): Promise<UnlockResult> => {
-    const proof = await otp.verify(order.mobile, "saved");
+    const proof = await otp.verify(order.mobile, "saved", orderRef);
     if (!proof) return null;
     const { result, proofUsable } = await loadSavedDetails(order.mobile, proof, { ref: orderRef, token });
     otp.finish({ usable: proofUsable });
@@ -66,7 +66,7 @@ function ResubmitForm({ orderRef, token, order, stores, existingDocs, initialVal
   const submit = async (fd: FormData): Promise<SubmitResult> => {
     fd.set("token", token);
     if (fd.has("saved")) {
-      const proof = await otp.verify(order.mobile, "kyc"); // the code entered a moment ago still counts
+      const proof = await otp.verify(order.mobile, "kyc", orderRef); // the code entered a moment ago still counts
       if (!proof) return { ok: false, message: "Your KYC has not been sent. Verify your mobile number to send it." };
       fd.set("otp", proof);
     }

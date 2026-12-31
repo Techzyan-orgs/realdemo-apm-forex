@@ -4,6 +4,7 @@ import { LegalPage } from "@/components/legal/LegalPage";
 import { otpProviderName } from "@/lib/otpEnv";
 import { SITE } from "@/lib/site";
 import { cloudinaryKeys } from "@/lib/storageEnv";
+import { turnstileKeys } from "@/lib/turnstileEnv";
 
 export const metadata: Metadata = { title: "Privacy Policy", alternates: { canonical: "/privacy" } };
 
@@ -49,6 +50,19 @@ export default function PrivacyPage() {
           <p>
             To verify your mobile number we send a code by SMS through our SMS provider, StartMessaging (startmessaging.com). They receive your mobile number and the
             code, and nothing else about you or your order.
+          </p>
+        </>
+      )}
+      {turnstileKeys() && (
+        <>
+          <h2>Security check</h2>
+          <p>
+            Before we send a code at checkout, Cloudflare Turnstile checks that the request comes from a person and not from a program. Cloudflare receives your IP
+            address and technical details of your browser, not your mobile number or your order. See Cloudflare&apos;s{" "}
+            <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" className="text-accent underline">
+              Turnstile privacy addendum
+            </a>
+            .
           </p>
         </>
       )}

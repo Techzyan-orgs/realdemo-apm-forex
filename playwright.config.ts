@@ -16,6 +16,8 @@ const env = {
   NEXT_DIST_DIR: `.next/e2e-${PORT}`,
   DISABLE_RATE_LIMIT: "false",
   OTP_PROVIDER: "demo", // the code is read from the screen (confirmOtp)
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: "", // no bot check
+  TURNSTILE_SECRET_KEY: "",
   // the dashboard polls; poll fast so "new order appears" assertions stay quick
   NEXT_PUBLIC_ADMIN_POLL_MS: "1000",
   // the existing suites drive /admin directly; owner login is covered by tests/unit/adminAuth.test.ts

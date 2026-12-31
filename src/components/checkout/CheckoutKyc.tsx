@@ -30,7 +30,7 @@ type Watched = Pick<
   | "address_differs_from_passport"
 >;
 
-export function CheckoutKyc({ stores, savedDetails }: { stores: StoreOpt[]; /** offer returning customers their saved details */ savedDetails: boolean }) {
+export function CheckoutKyc({ stores, savedDetails, turnstileSiteKey }: { stores: StoreOpt[]; /** offer returning customers their saved details */ savedDetails: boolean; /** bot check before a code is sent; undefined: off */ turnstileSiteKey?: string }) {
   const isClient = useIsClient();
   const router = useRouter();
   const draft = useOrderDraft();
@@ -43,7 +43,7 @@ export function CheckoutKyc({ stores, savedDetails }: { stores: StoreOpt[]; /** 
   const fromBanner = useRef(false);
   /** everything typed so far; kept in this tab if the customer skips KYC */
   const typedRef = useRef<KycValues>({});
-  const otp = useOtpStep();
+  const otp = useOtpStep(turnstileSiteKey);
 
   const fulfilment = draft.side === "SELL" ? "STORE_PICKUP" : (draft.fulfilment ?? "COURIER");
   const lines = draft.lines.filter((l) => l.amount && l.amount > 0).map((l) => ({ currency: l.currency, amount: l.amount as number }));

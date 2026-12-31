@@ -197,7 +197,13 @@ export const trackOpenSchema = trackSchema.extend({ otp: z.string().min(10).max(
 /** one answer for a wrong ID, a wrong number and bad input, so Track Order does not say which */
 export const ORDER_NOT_FOUND = "We couldn't find an order with that Order ID and mobile number.";
 
-export const otpSendSchema = z.object({ mobile: mobileSchema });
+export const otpSendSchema = z.object({
+  mobile: mobileSchema,
+  /** Track Order and late KYC: the order this number belongs to */
+  order_ref: z.string().trim().toUpperCase().max(40).optional(),
+  /** checkout: the answer of the bot check; its length is checked with it */
+  turnstile_token: z.string().optional(),
+});
 export const otpVerifySchema = z.object({
   challenge_id: z.string().min(10).max(64),
   mobile: mobileSchema,
