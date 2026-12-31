@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Rec = Record<string, unknown>;
 const h = vi.hoisted(() => ({ order: null as Record<string, unknown> | null, kyc: null as Record<string, unknown> | null, docs: [] as Record<string, unknown>[], events: [] as Record<string, unknown>[], audits: [] as Record<string, unknown>[] }));
 
+/** the picture itself is tested in documentImage.test.ts */
+vi.mock("@/lib/documentImage", () => ({ finishDocumentImage: async (data: Buffer) => ({ data, mime: "image/webp", ext: "webp" }) }));
 vi.mock("@/lib/db", () => {
   const read = async ({ where }: { where: { id: string } }) => (h.order?.id === where.id ? structuredClone({ ...h.order, lines: [], kyc: h.kyc && { ...h.kyc, documents: h.docs } }) : null);
   const tx = {
@@ -69,7 +71,7 @@ const values = {
 const kycForm = (extra: Rec = {}) => {
   const form = new FormData();
   form.set("kyc", JSON.stringify({ ...values, ...extra }));
-  for (const code of DOCS) form.append(`doc_${code}`, new File(["%PDF-1.4 test"], `${code}.pdf`));
+  for (const code of DOCS) form.append(`doc_${code}`, new File(["RIFF0000WEBP test"], `${code}.webp`));
   return new Request("http://localhost/api", { method: "POST", body: form });
 };
 

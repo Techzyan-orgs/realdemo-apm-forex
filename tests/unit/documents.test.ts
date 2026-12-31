@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 /** Several files per document type: limits on the server, and every file reaches the ZIP. */
@@ -13,13 +14,15 @@ const { readDocuments } = await import("@/lib/kycIntake");
 const { sanitizeFilename } = await import("@/lib/storage");
 const { DOCUMENT_CODES, documentLabel, maxFilesFor, shortDocumentLabel } = await import("@/lib/compliance");
 
-const pdf = (name: string, size = 20) => new File(["%PDF-1.4".padEnd(size, " ")], name);
+const jpg = await sharp({ create: { width: 60, height: 40, channels: 3, background: "#c84" } }).jpeg().toBuffer();
+/** a real picture; `size` adds bytes after it, as some phones do */
+const pic = (name: string, size = 0) => new File([new Uint8Array(Buffer.concat([jpg, Buffer.alloc(Math.max(0, size - jpg.length))]))], name);
 const form = (files: [string, File][]) => {
   const f = new FormData();
   for (const [code, file] of files) f.append(`doc_${code}`, file);
   return f;
 };
-const many = (code: string, n: number, size?: number) => form(Array.from({ length: n }, (_, i) => [code, pdf(`${i + 1}.pdf`, size)] as [string, File]));
+const many = (code: string, n: number, size?: number) => form(Array.from({ length: n }, (_, i) => [code, pic(`${i + 1}.jpg`, size)] as [string, File]));
 
 describe("files per document type", () => {
   it("five for tickets, address proof and other documents, one for the rest", () => {
@@ -27,7 +30,7 @@ describe("files per document type", () => {
     expect(DOCUMENT_CODES.filter((c) => maxFilesFor(c) === 1)).toHaveLength(DOCUMENT_CODES.length - 3);
   });
   it("the server accepts up to the limit, in order, and refuses one more with a clear message", async () => {
-    expect((await readDocuments(many("AIR_TICKET", 5))).map((f) => f.name)).toEqual(["1.pdf", "2.pdf", "3.pdf", "4.pdf", "5.pdf"]);
+    expect((await readDocuments(many("AIR_TICKET", 5))).map((f) => f.name)).toEqual(["1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg"]);
     await expect(readDocuments(many("ADDRESS_PROOF", 6))).rejects.toMatchObject({ status: 400, fields: { "doc.ADDRESS_PROOF": "Upload up to 5 files for Address proof" } });
     await expect(readDocuments(many("PASSPORT_FRONT", 2))).rejects.toMatchObject({ status: 400, fields: { "doc.PASSPORT_FRONT": "Upload one file only for Passport - photo page" } });
   });
@@ -37,8 +40,15 @@ describe("files per document type", () => {
     await expect(readDocuments(many("OTHER", 5, MB))).rejects.toMatchObject({ status: 413, message: expect.stringContaining("4 MB in total") });
   });
   it("names the file that is not acceptable", async () => {
-    const bad = form([["OTHER", pdf("ok.pdf")], ["OTHER", new File(["hello"], "note.pdf")]]);
+    const bad = form([["OTHER", pic("ok.jpg")], ["OTHER", new File(["hello"], "note.pdf")]]);
     await expect(readDocuments(bad)).rejects.toMatchObject({ fields: { "doc.OTHER": "note.pdf: Upload a JPG, PNG, WEBP or PDF file" } });
+  });
+  it("a PDF is not stored: the browser sends its pages as pictures", async () => {
+    await expect(readDocuments(form([["AIR_TICKET", new File(["%PDF-1.4\n"], "ticket.pdf")]]))).rejects.toMatchObject({ status: 400, fields: { "doc.AIR_TICKET": expect.stringContaining("take a photo") } });
+  });
+  it("a damaged or cut off picture is refused by name", async () => {
+    for (const bad of [Buffer.concat([jpg.subarray(0, 3), Buffer.from("rubbish")]), jpg.subarray(0, jpg.length - 60)])
+      await expect(readDocuments(form([["PAN_CARD", new File([new Uint8Array(bad)], "pan.jpg")]]))).rejects.toMatchObject({ status: 400, fields: { "doc.PAN_CARD": expect.stringContaining("pan.jpg: This picture is damaged") } });
   });
   it("labels: any ticket, and no 'masked'", () => {
     expect(documentLabel("AIR_TICKET")).toBe("Confirmed ticket - flight, train or ship (departure within 60 days)");

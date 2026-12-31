@@ -24,7 +24,7 @@ test("Courier order: optional-KYC banner, cannot submit without documents, then 
   await page.getByRole("button", { name: /^Remove transit\.jpg/ }).click();
   await expect(page.getByTestId("doc-AIR_TICKET")).toContainText("2 of 5 files");
   await page.getByTestId("doc-input-OTHER").setInputFiles([1, 2, 3, 4, 5].map((n) => file(`${n}.jpg`)));
-  await expect(page.getByTestId("doc-OTHER")).toContainText("Only 5 files can be added here; 1 left out.");
+  await expect(page.getByTestId("doc-OTHER")).toContainText("Only 5 files can be added here. The others were left out.");
   await expect(page.getByTestId("kyc-incomplete")).toHaveCount(0);
   await page.getByTestId("kyc-submit").click();
   await confirmOtp(page);

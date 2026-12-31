@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DOCUMENT_CODES, documentLabel, requiredDocuments, type KycContext } from "@/lib/compliance";
 import { parseKycDraft, typedDetails } from "@/lib/kycDraft";
 import { readDocuments } from "@/lib/kycIntake";
+
+/** the picture itself is tested in documentImage.test.ts */
+vi.mock("@/lib/documentImage", () => ({ finishDocumentImage: async (data: Buffer) => ({ data, mime: "image/webp", ext: "webp" }) }));
 
 describe("Other document", () => {
   it("is a known, labelled document that is never required", () => {
@@ -16,7 +19,7 @@ describe("Other document", () => {
   });
   it("is accepted by the server intake", async () => {
     const fd = new FormData();
-    fd.set("doc_OTHER", new File(["%PDF-1.4\n%%EOF\n"], "letter.pdf", { type: "application/pdf" }));
+    fd.set("doc_OTHER", new File(["RIFF0000WEBP test"], "letter.webp", { type: "image/webp" }));
     expect((await readDocuments(fd)).map((f) => f.code)).toEqual(["OTHER"]);
   });
 });

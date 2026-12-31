@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** submitKycForOrder against a fake database: what is written to the order, and what goes in its history. */
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({ order: {} as Row, kyc: {} as Row, orderWrites: [] as Row[], superseded: [] as Row[], created: [] as Row[], events: [] as Row[], lookups: [] as Row[] }));
+/** the picture itself is tested in documentImage.test.ts */
+vi.mock("@/lib/documentImage", () => ({ finishDocumentImage: async (data: Buffer) => ({ data, mime: "image/webp", ext: "webp" }) }));
 vi.mock("@/lib/db", () => {
   const read = async () => ({ ...db.order, kyc: { ...db.kyc, documents: DOCS } });
   const tx = {
@@ -56,7 +58,7 @@ const values = {
 };
 const submit = (extra: Row = {}, who = customer, files: [code: string, name: string][] = []) => {
   const form = new FormData();
-  for (const [code, name] of files) form.append(`doc_${code}`, new File(["%PDF-1.4 test"], name));
+  for (const [code, name] of files) form.append(`doc_${code}`, new File(["RIFF0000WEBP test"], name));
   form.set("kyc", JSON.stringify({ ...values, ...extra }));
   return submitKycForOrder("o1", form, who);
 };
@@ -216,7 +218,7 @@ describe("several files of one type", () => {
     Object.assign(db.order, { status: "KYC_REJECTED" });
     db.kyc.status = "REJECTED";
     await submit({}, customer, [["AIR_TICKET", "out.pdf"], ["AIR_TICKET", "back.pdf"], ["OTHER", "note.pdf"]]);
-    expect(db.created.map((d) => [d.type, d.originalFilename])).toEqual([["AIR_TICKET", "out.pdf"], ["AIR_TICKET", "back.pdf"], ["OTHER", "note.pdf"]]);
+    expect(db.created.map((d) => [d.type, d.originalFilename])).toEqual([["AIR_TICKET", "out.webp"], ["AIR_TICKET", "back.webp"], ["OTHER", "note.webp"]]);
     expect(db.superseded).toHaveLength(1);
     expect(new Set((db.superseded[0].type as { in: string[] }).in)).toEqual(new Set(["AIR_TICKET", "OTHER"]));
     expect(db.superseded[0].superseded).toBe(false);

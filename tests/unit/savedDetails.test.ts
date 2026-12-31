@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const db = vi.hoisted(() => ({ kycs: [] as Row[], orders: [] as Row[], stored: [] as string[], consumed: [] as string[], events: [] as Row[], audits: [] as Row[], otpOk: true }));
 
+/** the picture itself is tested in documentImage.test.ts */
+vi.mock("@/lib/documentImage", () => ({ finishDocumentImage: async (data: Buffer) => ({ data, mime: "image/webp", ext: "webp" }) }));
 vi.mock("@/lib/otp", async () => {
   const { IntakeError } = await import("@/lib/kycIntake");
   return {
@@ -245,7 +247,7 @@ describe("submitting a late KYC from saved details", () => {
     f.set("kyc", JSON.stringify({ ...typed, ...values }));
     f.set("saved", JSON.stringify({ version: o.version ?? S.savedVersion(M, (await S.loadSaved(M, "2"))!), reuse: o.reuse ?? REUSE }));
     if (o.otp !== null) f.set("otp", `proof-for-${M}`);
-    for (const [code, body] of o.files ?? []) f.append(`doc_${code}`, new File([body], `${code}.pdf`));
+    for (const [code, body] of o.files ?? []) f.append(`doc_${code}`, new File([body], `${code}.webp`));
     return submitKycForOrder("2", f, { staff: false, actorName: "customer", ip: "x", userAgent: "x" });
   };
   beforeEach(() => {
@@ -274,12 +276,12 @@ describe("submitting a late KYC from saved details", () => {
   it("new passport and address: only those documents are uploaded again", async () => {
     const values = { passport_number: "Y7654321", address_line1: "9 New Road" };
     await expect(submit(values)).rejects.toMatchObject({ fields: { "doc.PASSPORT_FRONT": expect.stringContaining("passport details"), "doc.ADDRESS_PROOF": expect.stringContaining("address") } });
-    await submit(values, { reuse: ["PAN_CARD", "PHOTO", "AIR_TICKET"], files: [["PASSPORT_FRONT", "%PDF-1 a"], ["PASSPORT_BACK", "%PDF-1 b"], ["VISA", "%PDF-1 c"], ["ADDRESS_PROOF", "%PDF-1 d"]] });
+    await submit(values, { reuse: ["PAN_CARD", "PHOTO", "AIR_TICKET"], files: [["PASSPORT_FRONT", "RIFF0000WEBP a"], ["PASSPORT_BACK", "RIFF0000WEBP b"], ["VISA", "RIFF0000WEBP c"], ["ADDRESS_PROOF", "RIFF0000WEBP d"]] });
     expect(second().passportNumber).toBe("Y7654321");
     expect(db.stored).toHaveLength(4);
     expect(second().documents.filter((d: Row) => d.reusedFromId).map((d: Row) => d.type)).toEqual(["PAN_CARD", "PHOTO", "AIR_TICKET"]);
   });
-  const NEW_FILES = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "PHOTO", "ADDRESS_PROOF", "AIR_TICKET", "VISA"].map((t) => [t, `%PDF-1 asha ${t}`]);
+  const NEW_FILES = ["PASSPORT_FRONT", "PASSPORT_BACK", "PAN_CARD", "PHOTO", "ADDRESS_PROOF", "AIR_TICKET", "VISA"].map((t) => [t, `RIFF0000WEBP asha ${t}`]);
   const other = { full_name: "Bina Roy", declaration_name: "Bina Roy" };
   it("another name, sent straight to the server: no saved number, no saved document, no link to the earlier order", async () => {
     // her own files, but the numbers left out as if they were still the masked ones

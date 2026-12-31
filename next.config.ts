@@ -56,6 +56,11 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // the version is in the folder name, so these never change
+        source: "/:dir(pdfjs-[\\d.]+)/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         source: "/(admin|order|checkout)/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },

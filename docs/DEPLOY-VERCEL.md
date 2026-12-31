@@ -107,7 +107,8 @@ StartMessaging itself allows 3 codes to one number in 5 minutes.
   site, set `SAVED_DETAILS=off` or connect a real SMS provider.
 - **Polling, not push:** the dashboard checks every 12 s (`NEXT_PUBLIC_ADMIN_POLL_MS`) and keeps
   Neon awake while the admin tab is open. Add Pusher/Ably later if instant updates are needed.
-- **Uploads:** Vercel caps a request at 4.5 MB. Photos are shrunk in the browser (~1600 px JPEG)
-  and again on the server; a KYC submission is limited to 4 MB of documents in total.
+- **Uploads:** Vercel caps a request at 4.5 MB. The browser turns photos and PDF
+  pages into WebP pictures of at most 1600 px, about 30-200 KB each; a KYC submission is limited to 4 MB of
+  documents in total. Documents of earlier orders stay as they are (JPEG, PDF).
 - **Preview deployments** use the same env vars, so they run migrations against the same Neon
   database. Use a separate Neon branch for previews if you start using them.

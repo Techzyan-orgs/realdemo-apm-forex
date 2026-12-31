@@ -182,6 +182,21 @@ the code, the number or the key.
 `POST /api/track/open` returns for a proof of the order's mobile number; the links given right after ordering
 keep working.
 
+## KYC files
+
+The **browser** makes the final file (`src/lib/prepareImage.ts`): one WebP per photo or PDF page, longest edge
+1600 px, quality 60, about 30-200 KB. Size rules are in `COMPLIANCE.uploads`. The **server**
+(`src/lib/documentImage.ts`) checks type and limits, decodes the picture to prove that it is complete, and cuts
+off all metadata (EXIF, GPS) without compressing again. Only what the browser could not finish, such as the
+JPEG that Safari sends, is compressed there, once. Small JPEGs (WhatsApp, up to 200 KB) are kept.
+
+**PDFs** never reach the server. `src/lib/pdfPages.ts` draws the pages with pdf.js, which is loaded only when a
+PDF is picked, from `public/pdfjs-<version>/`. Each page is a file of its own and counts towards the limit of
+the document type; with more pages than fit (at most 4 per PDF) the customer chooses. A password is asked and
+used in the browser only. **Updating pdfjs-dist:** copy `legacy/build/pdf.worker.min.mjs`, `standard_fonts/`,
+`wasm/*_nowasm_fallback.js` and the licences into a folder with the new version, and change `PDFJS_VERSION`.
+A unit test fails until they match.
+
 ## Saved details of returning customers
 
 After an OTP, `POST /api/saved-details` returns the latest KYC on that mobile number that was not rejected

@@ -71,8 +71,25 @@ export const COMPLIANCE = {
 
   /** Uploads (kyc.upload_rules / admin banners). */
   uploads: {
-    kycMaxBytes: 5 * 1024 * 1024,
-    /** files of one type in one submission (tickets, address proof, other); every other type takes one */
+    /** one document as stored; the storage provider's preset has the same limit */
+    finalMaxBytes: 2 * 1024 * 1024,
+    /** what a customer may pick: large phone photos and scans are made small in the browser */
+    pickedMaxBytes: 50 * 1024 * 1024,
+    /**
+     * Longest edge and WebP quality of a stored page. Chosen by tests with made-up documents: down to
+     * quality 30 the passport lines and the PAN stay readable, also from a distant, soft or dark photo.
+     * 60 leaves a margin, at about half the size of the former JPEG.
+     */
+    imageEdge: 1600,
+    webpQuality: 60,
+    /** already this small (and not larger than imageEdge): kept as it is, not compressed again */
+    keepWebpBytes: 1024 * 1024,
+    keepJpegBytes: 200 * 1024,
+    /** width x height that will still be opened */
+    maxPixels: 120_000_000,
+    /** pages taken from one PDF */
+    pdfMaxPages: 4,
+    /** files (a PDF page is one file) of one type in one submission (tickets, address proof, other); every other type takes one */
     kycMaxFilesPerType: 5,
     kycMimes: ["image/jpeg", "image/png", "image/webp", "application/pdf"] as readonly string[],
     bannerMaxBytes: 4 * 1024 * 1024,

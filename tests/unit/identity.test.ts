@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const db = vi.hoisted(() => ({ orders: [] as Row[], kycs: [] as Row[], events: [] as Row[], n: 0 }));
+/** the picture itself is tested in documentImage.test.ts */
+vi.mock("@/lib/documentImage", () => ({ finishDocumentImage: async (data: Buffer) => ({ data, mime: "image/webp", ext: "webp" }) }));
 vi.mock("@/lib/otp", () => ({ assertOtpVerified: async () => {}, consumeOtp: async () => {} }));
 vi.mock("@/lib/audit", () => ({ audit: async () => {} }));
 vi.mock("@/lib/quoteService", () => ({ aggregatePriorBuyInr: async () => 0 }));
@@ -250,7 +252,7 @@ class Page {
     return this.upload(p, docs);
   }
   upload(p: P, docs = DOCS) {
-    for (const d of docs) this.files[d] = `%PDF-1 ${p.name} ${d}`;
+    for (const d of docs) this.files[d] = `RIFF0000WEBP ${p.name} ${d}`;
     return this;
   }
   /** what the customer reads in the two boxes */
@@ -264,7 +266,7 @@ class Page {
     const values = Object.fromEntries(Object.entries({ ...F.sentValues(this.v), declaration_name: this.v.full_name }).filter(([, x]) => x !== "" && x !== undefined && x !== null));
     f.set("kyc", JSON.stringify(values));
     if (this.saved && !this.who.savedOther) f.set("saved", JSON.stringify({ version: this.saved.version, reuse: this.saved.docs.map((d) => d.type).filter((t) => !this.files[t]) }));
-    for (const [d, body] of Object.entries(this.files)) f.append(`doc_${d}`, new File([body], `${d}.pdf`));
+    for (const [d, body] of Object.entries(this.files)) f.append(`doc_${d}`, new File([body], `${d}.webp`));
     const shown = this.shown;
     try {
       await submitKycForOrder(this.id, f, { staff, actorName: "x", ip: "x", userAgent: "x" });

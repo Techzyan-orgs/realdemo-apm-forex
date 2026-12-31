@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import sharp from "sharp";
 
 export const HARNESS = "/dev/calculator-harness";
@@ -8,8 +9,12 @@ export async function jpegFixture() {
   jpeg ??= await sharp({ create: { width: 64, height: 40, channels: 3, background: { r: 15, g: 118, b: 110 } } }).jpeg().toBuffer();
   return jpeg;
 }
-export const pdfFixture = () =>
-  Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+/** One real page: the browser turns it into a picture. */
+export async function pdfFixture() {
+  const doc = await PDFDocument.create();
+  doc.addPage([300, 420]).drawText("SAMPLE TICKET", { x: 40, y: 360, size: 24, font: await doc.embedFont(StandardFonts.Helvetica) });
+  return Buffer.from(await doc.save());
+}
 
 /** YYYY-MM-DD n days from today (local). */
 export const day = (n: number) => {
@@ -87,8 +92,9 @@ export async function upload(page: Page, codes: string[]) {
     await page.getByTestId(`doc-input-${code}`).setInputFiles({
       name: pdf ? `${code}.pdf` : `${code}.jpg`,
       mimeType: pdf ? "application/pdf" : "image/jpeg",
-      buffer: pdf ? pdfFixture() : jpg,
+      buffer: pdf ? await pdfFixture() : jpg,
     });
+    await expect(page.getByTestId(`doc-${code}`).locator("li")).toHaveCount(1); // made small, PDF pages drawn
   }
 }
 

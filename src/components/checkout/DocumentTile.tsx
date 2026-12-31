@@ -1,18 +1,12 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import { CheckCircle2, FileText, Plus, RefreshCw, Trash2, UploadCloud } from "lucide-react";
+import { CheckCircle2, FileText, Loader2, Plus, RefreshCw, Trash2, UploadCloud } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { COMPLIANCE } from "@/config/compliance";
 import { cn, formatDate } from "@/lib/format";
-import { shrinkImage } from "@/lib/imageShrink";
+import { isPdf, pickedFileError, prepareImage, PrepareError } from "@/lib/prepareImage";
+import { usePdfPicker } from "./usePdfPicker";
 
 const ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf";
-
-export function clientFileError(f: File): string | null {
-  if (f.size > COMPLIANCE.uploads.kycMaxBytes) return "File is larger than 5 MB";
-  const okType = COMPLIANCE.uploads.kycMimes.includes(f.type) || /\.(jpe?g|png|webp|pdf)$/i.test(f.name);
-  return okType ? null : "Upload a JPG, PNG, WEBP or PDF file";
-}
 
 /** One picked file: preview, name (truncated, whatever its length), size and its own actions. */
 function FileRow({ file, label, onRemove, onReplace }: { file: File; label: string; onRemove: () => void; onReplace?: () => void }) {
@@ -91,40 +85,51 @@ export function DocumentTile({
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  /** files still being shrunk must be added to the newest list, not the one of this render */
+  /** files still being prepared must be added to the newest list, not the one of this render */
   const latest = useRef(files);
   useEffect(() => {
     latest.current = files;
   }, [files]);
   const [drag, setDrag] = useState(false);
   const [localErr, setLocalErr] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const pdf = usePdfPicker(label);
   const multi = maxFiles > 1;
   const full = multi && files.length >= maxFiles;
 
+  /** Photos are made small and PDFs become one picture per page, one file after the other to spare phones. */
   const take = async (picked: File[]) => {
-    if (!picked.length) return;
+    if (!picked.length || working) return;
+    setLocalErr(null);
+    setWorking(true);
     let problem: string | null = null;
-    const good: File[] = [];
-    for (const p of multi ? picked : picked.slice(0, 1)) {
-      const which = picked.length > 1 ? `${p.name}: ` : "";
-      // type check first, then shrink photos so the size limit applies to what is actually uploaded
-      const typeErr = clientFileError(new File([], p.name, { type: p.type }));
-      if (typeErr) {
-        problem ??= which + typeErr;
-        continue;
+    const list = multi ? picked : picked.slice(0, 1);
+    try {
+      for (const p of list) {
+        const which = list.length > 1 ? `${p.name}: ` : "";
+        const room = multi ? maxFiles - latest.current.length : 1;
+        if (room < 1) {
+          problem ??= `Only ${maxFiles} files can be added here. The others were left out.`;
+          break;
+        }
+        const refused = pickedFileError(p);
+        if (refused) {
+          problem ??= which + refused;
+          continue;
+        }
+        try {
+          const made = isPdf(p) ? await pdf.pick(p, room) : [await prepareImage(p)];
+          if (!made) continue;
+          latest.current = multi ? [...latest.current, ...made] : made;
+          onFiles(latest.current);
+        } catch (e) {
+          problem ??= which + (e instanceof PrepareError ? e.message : "This file could not be added. Take a photo of the page and add that.");
+        }
       }
-      const f = await shrinkImage(p);
-      const err = clientFileError(f);
-      if (err) problem ??= which + err;
-      else good.push(f);
+    } finally {
+      setWorking(false);
+      setLocalErr(problem);
     }
-    if (good.length) {
-      const next = multi ? [...latest.current, ...good] : good;
-      if (next.length > maxFiles) problem = `Only ${maxFiles} files can be added here; ${next.length - maxFiles} left out.`;
-      latest.current = next.slice(0, maxFiles);
-      onFiles(latest.current);
-    }
-    setLocalErr(problem);
   };
   const removeAt = (i: number) => {
     setLocalErr(null);
@@ -181,6 +186,11 @@ export function DocumentTile({
             e.target.value = "";
           }}
         />
+        {working && (
+          <p role="status" className="flex items-center gap-2 text-sm text-ink-muted" data-testid={`doc-working-${code}`}>
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Preparing your file…
+          </p>
+        )}
         {files.length > 0 ? (
           <>
             <ul className="min-w-0 space-y-3">
@@ -242,7 +252,7 @@ export function DocumentTile({
             </span>
             <span className="min-w-0">
               <span className="block text-sm font-medium text-ink">{onFileCount ? `${onFileText} - upload to replace` : "Drag & drop or browse"}</span>
-              <span className="block text-xs text-ink-muted">JPG, PNG, WEBP or PDF · {multi ? `up to ${maxFiles} files` : "max 5 MB"}</span>
+              <span className="block text-xs text-ink-muted">JPG, PNG, WEBP or PDF · {multi ? `up to ${maxFiles} pages` : "one page"}</span>
             </span>
           </button>
         )}
@@ -255,6 +265,7 @@ export function DocumentTile({
       <p id={`${id}-msg`} aria-live="polite" className={cn("mt-1 text-xs [overflow-wrap:anywhere]", shownError ? "text-danger" : "text-ink-muted", !shownError && !hint && "sr-only")}>
         {shownError ?? hint ?? ""}
       </p>
+      {pdf.dialog}
     </div>
   );
 }

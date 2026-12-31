@@ -11,7 +11,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import sharp from "sharp";
 
 /** Records of several orders can share one stored file, so there is deliberately no way to delete or replace one. */
 export interface StorageProvider {
@@ -88,25 +87,6 @@ export function sniffMime(b: Buffer): { mime: string; ext: string } | null {
     return { mime: "image/webp", ext: "webp" };
   if (b.length >= 5 && b.subarray(0, 5).toString("ascii") === "%PDF-") return { mime: "application/pdf", ext: "pdf" };
   return null;
-}
-
-/**
- * Normalise an uploaded document photo: auto-rotate, fit within 1600 px, JPEG quality 75, and drop
- * metadata (EXIF GPS etc.). PDFs and images that fail to decode are returned unchanged.
- */
-export async function compressDocumentImage(data: Buffer, mime: string): Promise<{ data: Buffer; mime: string; ext: string } | null> {
-  if (!/^image\/(jpeg|png|webp)$/.test(mime)) return null;
-  try {
-    const out = await sharp(data, { failOn: "none" })
-      .rotate()
-      .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-      .flatten({ background: "#ffffff" })
-      .jpeg({ quality: 75, mozjpeg: true })
-      .toBuffer();
-    return { data: out, mime: "image/jpeg", ext: "jpg" };
-  } catch {
-    return null;
-  }
 }
 
 /** At most 120 characters; a long name is cut before its extension. */

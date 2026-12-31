@@ -27,7 +27,7 @@ import { AmountLines } from "./AmountLines";
 import { DocumentTile } from "./DocumentTile";
 import { FormA2Declaration } from "./FormA2Declaration";
 import { SavedDetailsBox } from "./SavedDetailsBox";
-import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/imageShrink";
+import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/prepareImage";
 
 export type StoreOpt = { id: string; name: string; address: string; hours: string };
 export type KycFormOrder = {
@@ -230,7 +230,7 @@ export function KycForm({
       const total = shownFiles().flatMap(([, list]) => list).reduce((n, f) => n + f.size, 0);
       if (total > MAX_TOTAL_UPLOAD_BYTES)
         return setServerErr({
-          message: `Your documents add up to ${(total / 1048576).toFixed(1)} MB; the limit is 4 MB in total. Upload photos (they are shrunk automatically) instead of large PDFs.`,
+          message: `Your documents add up to ${(total / 1048576).toFixed(1)} MB; the limit is 4 MB in total. Please remove pages that are not needed.`,
           fields: {},
         });
     }
@@ -620,7 +620,7 @@ export function KycForm({
           Documents
         </h2>
         <p className="mt-1 text-sm text-ink-muted">
-          Upload clear copies, 4 MB in total. {staff ? courier ? "Scan the photocopies the courier collected at the door." : "Scan the originals presented at the counter." : "Originals are checked at hand-over."}
+          Upload clear photos or PDFs. We make the files small for you. {staff ? courier ? "Scan the photocopies the courier collected at the door." : "Scan the originals presented at the counter." : "Originals are checked at hand-over."}
         </p>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           {docsToShow.map((d) => (

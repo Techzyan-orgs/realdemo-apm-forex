@@ -9,8 +9,9 @@ import { DOCUMENT_CODES, maxFilesFor, shortDocumentLabel, type DocumentCode } fr
 import { hasErrors, validateKyc, validateSkip, type KycErrors, type KycOptions, type KycValues, type ValidationCtx } from "@/lib/kycValidation";
 import { declarationsSchema, kycFieldsSchema } from "@/lib/schemas";
 import { prisma } from "@/lib/db";
-import { compressDocumentImage, sanitizeFilename, sha256, sniffMime, storage } from "@/lib/storage";
-import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/imageShrink";
+import { finishDocumentImage } from "@/lib/documentImage";
+import { sanitizeFilename, sha256, sniffMime, storage } from "@/lib/storage";
+import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/prepareImage";
 
 export class IntakeError extends Error {
   constructor(
@@ -55,7 +56,10 @@ export function parseKycValues(raw: unknown): KycValues {
   return { ...f.data, ...d.data } as KycValues;
 }
 
-/** Read and verify uploaded documents (size + magic bytes). Does not store them. */
+/**
+ * Read and verify uploaded documents and make each one the small picture that will be stored. Does not store
+ * them. PDFs never get here: the browser sends their pages as pictures.
+ */
 export async function readDocuments(form: FormData): Promise<IncomingFile[]> {
   const out: IncomingFile[] = [];
   const errors: Record<string, string> = {};
@@ -68,14 +72,14 @@ export async function readDocuments(form: FormData): Promise<IncomingFile[]> {
     }
     for (const file of given) {
       const which = given.length > 1 ? `${file.name}: ` : "";
-      if (file.size > COMPLIANCE.uploads.kycMaxBytes) {
-        errors[`doc.${code}`] ??= `${which}File is larger than 5 MB`;
-        continue;
-      }
       const data = Buffer.from(await file.arrayBuffer());
       const sniff = sniffMime(data);
       if (!sniff || !COMPLIANCE.uploads.kycMimes.includes(sniff.mime)) {
         errors[`doc.${code}`] ??= `${which}Upload a JPG, PNG, WEBP or PDF file`;
+        continue;
+      }
+      if (sniff.mime === "application/pdf") {
+        errors[`doc.${code}`] ??= `${which}This PDF could not be turned into pictures. Reload the page and add it again, or take a photo of the page.`;
         continue;
       }
       out.push({ code, name: sanitizeFilename(file.name || `${code}.${sniff.ext}`), data, mime: sniff.mime, ext: sniff.ext });
@@ -83,7 +87,13 @@ export async function readDocuments(form: FormData): Promise<IncomingFile[]> {
   }
   if (Object.keys(errors).length) throw new IntakeError(400, "VALIDATION", "Some documents could not be accepted.", errors);
   if (out.reduce((n, f) => n + f.data.length, 0) > MAX_TOTAL_UPLOAD_BYTES)
-    throw new IntakeError(413, "VALIDATION", "Your documents are larger than 4 MB in total. Upload photos instead of large PDFs.");
+    throw new IntakeError(413, "VALIDATION", "Your documents are larger than 4 MB in total. Please remove pages that are not needed.");
+  for (const f of out) {
+    const final = await finishDocumentImage(f.data, f.mime);
+    if (!final) errors[`doc.${f.code}`] ??= `${f.name}: This picture is damaged or incomplete. Please take a new photo.`;
+    else Object.assign(f, final, { name: `${f.name.replace(/\.[^.]+$/, "")}.${final.ext}` });
+  }
+  if (Object.keys(errors).length) throw new IntakeError(400, "VALIDATION", "Some documents could not be accepted.", errors);
   return out;
 }
 
@@ -97,18 +107,13 @@ export async function storeDocuments(files: IncomingFile[], mobile: string): Pro
   const out: StoredDoc[] = [];
   const known = new Map<string, string>();
   for (const f of files) {
-    const small = await compressDocumentImage(f.data, f.mime);
-    const data = small?.data ?? f.data;
-    const mime = small?.mime ?? f.mime;
-    const ext = small?.ext ?? f.ext;
-    const name = small ? f.name.replace(/\.[^.]+$/, "") + ".jpg" : f.name;
-    const hash = sha256(data);
+    const hash = sha256(f.data);
     const key =
       known.get(hash) ??
       (await prisma.kycDocument.findFirst({ where: { sha256: hash, kyc: { order: { mobile } } }, orderBy: { createdAt: "asc" }, select: { storageKey: true } }))?.storageKey ??
-      (await s.put(data, ext, "kyc")).key;
+      (await s.put(f.data, f.ext, "kyc")).key;
     known.set(hash, key);
-    out.push({ type: f.code, originalFilename: name, mime, sizeBytes: data.length, storageKey: key, sha256: hash });
+    out.push({ type: f.code, originalFilename: f.name, mime: f.mime, sizeBytes: f.data.length, storageKey: key, sha256: hash });
   }
   return out;
 }
