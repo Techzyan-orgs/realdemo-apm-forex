@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { createDevOrder, gotoAdmin } from "./admin-helpers";
+import { orderKey } from "./checkout-helpers";
 
 /** Paid before KYC approval, name mismatch, open balance and cancellation, as staff handle them. */
 
@@ -122,7 +123,7 @@ test("cancelling a paid order makes it refund due; staff record the refund and t
   await expect(found.getByRole("button", { name: "Mark refund as sent" })).toHaveCount(0);
 
   const { mobile } = await prisma.order.findUniqueOrThrow({ where: { id: o.id } });
-  const { token } = await (await page.request.post("/api/track", { data: { ref: o.ref, mobile } })).json();
+  const token = await orderKey(page, o.ref, mobile);
   await page.goto(`/order/${o.ref}?t=${token}`);
   await expect(page.getByText(/^Refund sent: ₹/)).toBeVisible();
   await expect(page.getByTestId("refund-reference")).toContainText("UTR778899");

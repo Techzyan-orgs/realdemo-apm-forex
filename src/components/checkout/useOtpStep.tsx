@@ -1,7 +1,7 @@
 "use client";
 /**
- * Mobile verification: before an order is placed, before saved details are shown, and before a late
- * KYC filled from them is sent. `verify()` opens the dialog and resolves with a proof, or null if the
+ * Mobile verification: before an order is placed, before saved details are shown, before a late KYC
+ * filled from them is sent, and before Track Order opens an order. `verify()` opens the dialog and resolves with a proof, or null if the
  * customer closes it. A proof stays usable for a while, so the next step needs no second code. The KYC
  * form stays mounted underneath, so typed details and chosen files are untouched either way.
  */
@@ -10,15 +10,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
+import { SUPPORT_PHONES, telHref } from "@/lib/site";
 
-type Challenge = { id: string; mobile: string; expiresAt: number; demoCode?: string };
+type Challenge = { id: string; mobile: string; expiresAt: number; demoCode?: string; smsFrom?: string; unsure?: boolean };
 type Proof = { value: string; mobile: string; validUntil: number };
 
-export type OtpPurpose = "order" | "saved" | "kyc";
+export type OtpPurpose = "order" | "saved" | "kyc" | "track";
 const COPY: Record<OtpPurpose, { why: (number: string) => string; button: string; working: string }> = {
   order: { why: (n) => `Your order is placed only after ${n} is verified.`, button: "Verify and place order", working: "Number verified. Placing your order…" },
   saved: { why: (n) => `To protect your details, we show them only after ${n} is verified.`, button: "Verify", working: "Number verified. Looking for your details…" },
   kyc: { why: (n) => `Your form uses saved details, so ${n} must be verified before you send it.`, button: "Verify and submit", working: "Number verified. Sending your KYC…" },
+  track: { why: (n) => `To protect your details, we open the order only after ${n} is verified.`, button: "Verify and open order", working: "Number verified. Opening your order…" },
 };
 
 const post = async (url: string, body: unknown) => {
@@ -62,7 +64,7 @@ export function useOtpStep() {
       const at = Date.now();
       setNow(at);
       if (ok) {
-        setChallenge({ id: body.challenge_id, mobile: to, expiresAt: at + body.expires_in * 1000, demoCode: body.demo_code });
+        setChallenge({ id: body.challenge_id, mobile: to, expiresAt: at + body.expires_in * 1000, demoCode: body.demo_code, smsFrom: body.sms_from, unsure: body.unsure });
         setResendAt(at + body.resend_in * 1000);
       } else {
         setChallenge(null);
@@ -187,7 +189,7 @@ export function useOtpStep() {
                   label="6-digit code"
                   required
                   error={expired ? "This code has expired. Please ask for a new one." : (err ?? undefined)}
-                  hint={challenge.demoCode ? "Enter the code shown above. It is valid for 5 minutes." : `Sent by SMS to ${number}. It is valid for 5 minutes.`}
+                  hint={challenge.demoCode ? "Enter the code shown above. It is valid for 5 minutes." : `${challenge.unsure ? "Your code should arrive by SMS on" : "Sent by SMS to"} ${number}.${challenge.smsFrom ? ` It says “Powered by ${challenge.smsFrom}”.` : ""} It is valid for 5 minutes.`}
                 >
                   {({ id, describedBy, invalid }) => (
                     <Input
@@ -209,9 +211,27 @@ export function useOtpStep() {
                 </Field>
               )
             )}
+            {challenge?.unsure && !expired && busy !== "send" && (
+              <p className="rounded-xl bg-warn-soft p-3 text-sm text-ink" data-testid="otp-unsure">
+                The SMS service is slow at the moment. Please wait a little for your code before you ask for a new one.
+              </p>
+            )}
             {!challenge && err && (
               <p role="alert" className="text-sm text-danger" data-testid="otp-error">
                 {err}
+              </p>
+            )}
+            {busy !== "send" && !challenge?.demoCode && (
+              <p className="text-sm text-ink-muted" data-testid="otp-help">
+                {challenge ? "No code?" : "Need help?"} Call the store:{" "}
+                {SUPPORT_PHONES.map((p, i) => (
+                  <span key={p} className="whitespace-nowrap">
+                    {i > 0 && " or "}
+                    <a href={telHref(p)} className="font-medium text-accent underline">
+                      {p}
+                    </a>
+                  </span>
+                ))}
               </p>
             )}
             <div className="flex flex-col gap-2">

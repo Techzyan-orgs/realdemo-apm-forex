@@ -1,3 +1,5 @@
+export const officerName = (v: string | undefined): string | null => (v?.trim() && !/placeholder/i.test(v) ? v.trim() : null);
+
 /**
  * Public business details. Contact values can be overridden from env. The RBI licence no., CIN and
  * GSTIN are edited from /admin/business (see src/lib/business.ts), not here.
@@ -14,7 +16,8 @@ export const SITE = {
   phone2: process.env.NEXT_PUBLIC_SUPPORT_PHONE_2 ?? "+91 74396 28490",
   email: process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "contact@apbforex.com",
   hours: process.env.NEXT_PUBLIC_STORE_HOURS ?? "Mon-Sun 09:00-23:00",
-  grievanceOfficer: process.env.NEXT_PUBLIC_GRIEVANCE_OFFICER ?? "Grievance Officer (placeholder)",
+  /** null until the client names one; an old "(placeholder)" setting counts as not named */
+  grievanceOfficer: officerName(process.env.NEXT_PUBLIC_GRIEVANCE_OFFICER),
   licenceType: process.env.NEXT_PUBLIC_RBI_LICENCE_TYPE ?? "FFMC",
   ratesDisclaimer: "Rates are indicative and are locked only on payment / at the counter.",
 };

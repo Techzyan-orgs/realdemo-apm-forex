@@ -98,7 +98,7 @@ test.describe("landing page", () => {
 });
 
 test.describe("inner pages", () => {
-  test("buy and sell pages render rate tables; legal pages are marked draft", async ({ page }) => {
+  test("buy and sell pages render rate tables; legal pages name the store as contact and hold no placeholder text", async ({ page }) => {
     await page.goto("/buy-forex");
     await expect(page.getByRole("heading", { name: "Today's rates to buy" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Buy US Dollar" })).toBeVisible();
@@ -106,7 +106,8 @@ test.describe("inner pages", () => {
     await expect(page.getByRole("heading", { name: "Today's buy-back rates" })).toBeVisible();
     for (const p of ["/privacy", "/terms", "/grievance"]) {
       await page.goto(p);
-      await expect(page.getByText("Draft - to be reviewed.")).toBeVisible();
+      await expect(page.getByTestId("legal-contact")).toBeVisible();
+      await expect(page.locator("body")).not.toContainText(/placeholder|to be confirmed|draft/i);
     }
   });
 

@@ -1,5 +1,9 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { checkOtpEnv } from "./src/lib/otpEnv";
+
+// wrong or missing SMS settings stop the build (and `next dev`) here, instead of failing for customers
+checkOtpEnv();
 
 const isDev = process.env.NODE_ENV !== "production";
 

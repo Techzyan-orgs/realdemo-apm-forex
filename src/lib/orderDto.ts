@@ -243,3 +243,25 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     notices,
   };
 }
+
+/** Track Order before the OTP: how far the order is, and nothing anybody else should read. */
+export type TrackStatus = Pick<PublicOrderStatus, "ref" | "nextStep" | "canPay" | "needsKyc" | "kycRejected" | "needsAddress"> & {
+  timeline: TimelineStep[];
+  /** a reason or a money matter is waiting on the order page */
+  hasMessage: boolean;
+};
+
+export function toTrackStatus(o: OrderWithLive): TrackStatus {
+  const s = toPublicStatus(o);
+  return {
+    ref: s.ref,
+    nextStep: s.nextStep,
+    canPay: s.canPay,
+    needsKyc: s.needsKyc,
+    kycRejected: s.kycRejected,
+    needsAddress: s.needsAddress,
+    // no details: they hold the rejection reason and the courier's AWB, which leads to the address
+    timeline: s.timeline.map(({ key, label, state, at }) => ({ key, label, state, at })),
+    hasMessage: s.notices.length > 0 || !!s.rejectionReason,
+  };
+}

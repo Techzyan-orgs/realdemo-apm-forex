@@ -1,22 +1,25 @@
 "use client";
 import { ArrowRight, CreditCard, Loader2, MapPin, Upload } from "lucide-react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Timeline } from "@/components/checkout/Timeline";
-import { Button, buttonClass } from "@/components/ui/Button";
+import { useOtpStep } from "@/components/checkout/useOtpStep";
+import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
-import type { PublicOrderStatus } from "@/lib/orderDto";
+import type { TrackStatus } from "@/lib/orderDto";
 import { useUi } from "@/stores/ui";
 
-/** Track Order: Order ID + mobile -> status timeline (never shows KYC data). */
+/** Track Order: Order ID + mobile -> status only. The order's own pages open after a code sent to that mobile. */
 export function TrackOrderModal() {
   const { trackOpen, closeTrack } = useUi();
   const [ref, setRef] = useState("");
   const [mobile, setMobile] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [res, setRes] = useState<{ order: PublicOrderStatus; token: string } | null>(null);
+  const [res, setRes] = useState<{ order: TrackStatus; mobile: string } | null>(null);
+  const otp = useOtpStep();
+  const router = useRouter();
 
   const close = () => {
     closeTrack();
@@ -36,7 +39,7 @@ export function TrackOrderModal() {
       const r = await fetch("/api/track", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ref: ref.trim(), mobile }) });
       const j = await r.json().catch(() => null);
       if (!r.ok) setErr(j?.error?.message ?? "We couldn't find that order.");
-      else setRes(j);
+      else setRes({ order: j.order, mobile });
     } catch {
       setErr("Network error - please try again.");
     } finally {
@@ -44,7 +47,24 @@ export function TrackOrderModal() {
     }
   };
 
-  const q = res ? `?t=${encodeURIComponent(res.token)}` : "";
+  /** Verify the number, get the order's key and go to the page. */
+  const openPage = async (page: "" | "/pay" | "/kyc") => {
+    if (!res) return;
+    setErr(null);
+    const proof = await otp.verify(`+91${res.mobile}`, "track");
+    if (!proof) return;
+    try {
+      const r = await fetch("/api/track/open", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ref: res.order.ref, mobile: res.mobile, otp: proof }) });
+      const j = await r.json().catch(() => null);
+      otp.finish({ usable: false }); // each proof opens one order
+      if (!r.ok) return setErr(j?.error?.message ?? "We could not open the order. Please try again.");
+      router.push(`/order/${res.order.ref}${page}?t=${encodeURIComponent(j.token)}`);
+      close();
+    } catch {
+      otp.finish({ usable: true });
+      setErr("Network error - please try again.");
+    }
+  };
 
   return (
     <Modal open={trackOpen} onOpenChange={(o) => !o && close()} title="Track your order" description={res ? `Order ${res.order.ref}` : "Enter your Order ID and mobile number."} size="md">
@@ -83,38 +103,47 @@ export function TrackOrderModal() {
         ) : (
           <div className="space-y-5" data-testid="track-result">
             <p className="rounded-xl bg-accent-soft p-3 text-sm text-ink">{res.order.nextStep}</p>
-            {res.order.notices.map((n) => (
-              <p key={n} className="rounded-xl bg-warn-soft p-3 text-sm text-ink" data-testid="track-notice">
-                {n}
+            {res.order.hasMessage && (
+              <p className="rounded-xl bg-warn-soft p-3 text-sm text-ink" data-testid="track-message">
+                There is a message about this order. Open the order details to read it.
               </p>
-            ))}
+            )}
             <Timeline steps={res.order.timeline} />
             <div className="flex flex-wrap gap-2">
               {res.order.canPay && (
-                <Link href={`/order/${res.order.ref}/pay${q}`} onClick={close} className={buttonClass("primary", "md")} data-testid="track-pay-now">
+                <Button onClick={() => void openPage("/pay")} data-testid="track-pay-now">
                   <CreditCard className="h-4 w-4" /> Pay now
-                </Link>
+                </Button>
               )}
               {res.order.needsAddress && (
-                <Link href={`/order/${res.order.ref}${q}`} onClick={close} className={buttonClass("primary", "md")} data-testid="track-add-address">
+                <Button onClick={() => void openPage("")} data-testid="track-add-address">
                   <MapPin className="h-4 w-4" /> Add delivery address
-                </Link>
+                </Button>
               )}
               {res.order.needsKyc && (
-                <Link href={`/order/${res.order.ref}/kyc${q}`} onClick={close} className={buttonClass("secondary", "md")}>
+                <Button variant="secondary" onClick={() => void openPage("/kyc")} data-testid="track-upload">
                   <Upload className="h-4 w-4" /> {res.order.kycRejected ? "Upload again" : "Upload documents"}
-                </Link>
+                </Button>
               )}
-              <Link href={`/order/${res.order.ref}${q}`} onClick={close} className={buttonClass("ghost", "md")}>
+              <Button variant="ghost" onClick={() => void openPage("")} data-testid="track-details">
                 Order details <ArrowRight className="h-4 w-4" />
-              </Link>
+              </Button>
             </div>
-            <button type="button" className="text-sm text-ink-muted underline" onClick={() => setRes(null)}>
+            <p className="text-xs text-ink-muted">To protect your details, we ask for a code sent to your mobile number before we open the order.</p>
+            <p aria-live="assertive" role="alert" className={err ? "text-sm text-danger" : "sr-only"} data-testid="track-open-error">
+              {err ?? ""}
+            </p>
+            <button type="button" className="text-sm text-ink-muted underline" onClick={() => {
+                setRes(null);
+                setErr(null);
+              }}
+            >
               Track another order
             </button>
           </div>
         )}
       </div>
+      {otp.dialog}
     </Modal>
   );
 }

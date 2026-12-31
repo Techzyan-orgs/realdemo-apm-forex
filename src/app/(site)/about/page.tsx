@@ -1,4 +1,4 @@
-import { Camera, HeartHandshake, Scale, ShieldCheck } from "lucide-react";
+import { HeartHandshake, Scale, ShieldCheck, Store } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
@@ -45,13 +45,11 @@ export default async function AboutPage() {
           </div>
         </div>
         <div
-          role="img"
-          aria-label="Store photo placeholder"
           className="grid aspect-[4/3] place-items-center rounded-[20px] border border-dashed border-line bg-gradient-to-br from-accent-soft to-surface text-ink-muted"
         >
           <div className="flex flex-col items-center gap-2 text-sm">
-            <Camera className="h-8 w-8" aria-hidden="true" />
-            Store photo placeholder
+            <Store className="h-8 w-8" aria-hidden="true" />
+            <p className="max-w-64 text-center">{SITE.address}</p>
           </div>
         </div>
       </div>

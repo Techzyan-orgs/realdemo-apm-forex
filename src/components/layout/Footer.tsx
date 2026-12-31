@@ -113,7 +113,7 @@ export async function Footer() {
             </li>
           </ul>
           <p className="mt-6 text-sm text-ink-muted">
-            <span className="font-medium text-ink">{SITE.grievanceOfficer}</span>
+            <span className="font-medium text-ink">{SITE.grievanceOfficer ?? "Grievance Officer"}</span>
             <br />
             {mailHref() ? (
               <a href={mailHref()} className="underline-offset-2 hover:underline">

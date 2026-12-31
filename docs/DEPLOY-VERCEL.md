@@ -30,7 +30,9 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `NEXT_PUBLIC_*` contact values | as in `.env.example` |
    | `SHOW_SAMPLE_REVIEWS` | `true` (otherwise the reviews section is empty) |
    | `PAYMENT_PROVIDER` | `mock` |
-   | `OTP_PROVIDER` | `demo` (shows the code on screen, sends no SMS; also the default when unset) |
+   | `OTP_PROVIDER` | `demo` (shows the code on screen, sends no SMS; also the default when unset) or `startmessaging` (real SMS, see "Real SMS codes") |
+   | `STARTMESSAGING_API_KEY` | only with `startmessaging`: the key from their dashboard, marked **Sensitive** |
+   | `OTP_DAILY_LIMIT` | only with `startmessaging`: most SMS in 24 hours, over all customers. `500` when unset |
    | `SAVED_DETAILS` | `on` for the demo with made-up customers. **`off` before real customers use the site, unless real SMS is connected** (see below) |
 
    `NEXT_PUBLIC_*` values are baked in at build time: redeploy after changing them.
@@ -57,12 +59,32 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 6. Admin → Business details: change and save a value → footer shows it; change it back.
 7. Download the KYC dossier PDF and the CSV export from Order History.
 
+## Real SMS codes (StartMessaging)
+1. At https://app.startmessaging.com: create the account, verify the mobile number and submit the business
+   details. **Their API refuses every message until the account is approved (they say 1-2 business days),
+   and no order can be placed without a code, so do not switch over before that.**
+2. Add money to the wallet (Rs 0.25 per delivered code) and create an API key. It is shown once.
+3. In Vercel → Settings → Environment Variables, for **Production**: `OTP_PROVIDER` = `startmessaging`,
+   `STARTMESSAGING_API_KEY` = the key (Sensitive), `OTP_DAILY_LIMIT` = `500`. Enter the key only here, never
+   in a chat or a file. If the key has an IP allow list, leave it empty: Vercel's addresses change.
+4. Redeploy. The build stops with a message if the key is missing. Preview deployments: leave
+   `OTP_PROVIDER` as `demo` there, or they spend money too.
+5. Test with your own phone: Track Order or a small order. The SMS reads "Your OTP is … Powered by Start
+   Messaging"; the text cannot be changed.
+6. If codes do not arrive, look for `[otp]` in Vercel → Logs: `403` account not approved, `401` wrong key,
+   `INSUFFICIENT_BALANCE` empty wallet, `OTP_DAILY_LIMIT reached`. To go back, set `OTP_PROVIDER` = `demo` and
+   `SAVED_DETAILS` = `off`, then redeploy.
+
+Limits: 30 seconds between codes, 5 codes per number and 20 per IP address in an hour, and the daily total.
+StartMessaging itself allows 3 codes to one number in 5 minutes.
+
 ## Known demo limitations
 - **Login lockout and rate limits are kept in memory per server instance.** On Vercel, several
   instances can run at once, so the "5 failed logins → 15 min lock" is weaker than locally.
   Fine for a demo; move to a shared store (e.g. Upstash Redis) before production.
-- **Mobile verification is a demo:** with `OTP_PROVIDER=demo` the code is shown on screen, so it does
-  not prove who owns the number. Add a real SMS provider in `src/lib/otpProvider.ts` before going live.
+- **Mobile verification in demo mode:** with `OTP_PROVIDER=demo` the code is shown on screen, so it does
+  not prove who owns the number: anyone who knows an order ID and its number can open that order (name,
+  delivery address, payment). Connect real SMS (above) before real customers use the site.
   (Codes, attempts and send limits are kept in Postgres, so they do hold across instances.)
 - **Saved details of returning customers (`SAVED_DETAILS`):** after an OTP, the KYC form can be filled from
   the last order on that number, and the payment page offers the saved address and masked PAN. In demo

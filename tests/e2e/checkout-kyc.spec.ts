@@ -175,6 +175,11 @@ test("Track Order: wrong mobile -> generic not-found; correct mobile -> timeline
   await page.getByTestId("track-submit").click();
   await expect(page.getByTestId("track-result")).toBeVisible();
   await expect(page.getByTestId("timeline")).toContainText("Order placed");
+
+  await page.getByTestId("track-details").click();
+  await expect(page.getByTestId("otp-dialog")).toBeVisible(); // nothing opens before the code
+  await confirmOtp(page);
+  await page.waitForURL(new RegExp(`/order/${ref}\\?t=`));
 });
 
 test("order page requires the signed token", async ({ page, request }) => {

@@ -88,7 +88,9 @@ npm run dev
 | `CRON_SECRET` | If set, required as a bearer token by the reviews cron route |
 | `RATES_FEED_URL` | Reference rate feed (default `https://open.er-api.com/v6/latest/INR`) |
 | `PAYMENT_PROVIDER` | `mock` (dev) or `razorpay` (stub) |
-| `OTP_PROVIDER` | `demo` (default): the code is shown on screen, no SMS. Real providers go in `src/lib/otpProvider.ts` |
+| `OTP_PROVIDER` | `demo` (default): the code is shown on screen, no SMS. `startmessaging`: real SMS; needs the next two |
+| `STARTMESSAGING_API_KEY` | Secret key of the SMS account. Missing with `startmessaging`: the build stops |
+| `OTP_DAILY_LIMIT` | Most SMS in any 24 hours over all customers (default 500) |
 | `SAVED_DETAILS` | `on` (default): returning customers can fill the KYC from their last order after an OTP. **Must be `off`, or real SMS connected, before real customers use the site** |
 
 ## Architecture notes
@@ -165,8 +167,19 @@ PAY-2 reconciliation, and set `PAYMENT_PROVIDER=razorpay`. The webhook endpoint 
 An order is created only after its mobile number is verified: `POST /api/otp/send` -> `POST /api/otp/verify`
 -> `POST /api/orders` with the returned proof, which is used up in the same transaction as the order.
 Rules are in `src/lib/otpRules.ts` (limits in `COMPLIANCE.otp`), storage in the `otp_challenges` table.
-To go live: implement `OtpProvider` with an SMS gateway in `src/lib/otpProvider.ts` and set `OTP_PROVIDER`
-to its name. Only the `demo` provider ever returns the code to the browser.
+`src/lib/otpProvider.ts` delivers it: `demo` (shown on screen) or `startmessaging` (SMS). A provider only
+delivers our own code; hashing, expiry, attempts, limits and the single-use proof are the same for both, and
+only `demo` ever returns the code to the browser. There is no fall back from SMS to demo.
+
+StartMessaging: one request is tried up to three times with the same `X-Idempotency-Key` (the challenge id),
+so a timeout never sends a second SMS; without any answer the code stays valid and the customer is told that
+it may take longer. A refused message uses up neither one of the customer's codes nor the daily total. What
+went wrong (account not approved, wrong key, empty wallet, limits) is in the server log under `[otp]`, without
+the code, the number or the key.
+
+**Track Order** (`POST /api/track`) returns the status only. The order's own pages need the token that
+`POST /api/track/open` returns for a proof of the order's mobile number; the links given right after ordering
+keep working.
 
 ## Saved details of returning customers
 

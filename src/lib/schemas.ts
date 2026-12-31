@@ -193,6 +193,9 @@ export const declarationsSchema = z.object({
 export const documentTypeSchema = z.enum(DOCUMENT_CODES);
 
 export const trackSchema = z.object({ ref: z.string().trim().toUpperCase().min(5).max(40), mobile: mobileSchema });
+export const trackOpenSchema = trackSchema.extend({ otp: z.string().min(10).max(200) });
+/** one answer for a wrong ID, a wrong number and bad input, so Track Order does not say which */
+export const ORDER_NOT_FOUND = "We couldn't find an order with that Order ID and mobile number.";
 
 export const otpSendSchema = z.object({ mobile: mobileSchema });
 export const otpVerifySchema = z.object({

@@ -1,7 +1,7 @@
 import { COMPLIANCE } from "@/config/compliance";
 import { purposeLabel } from "@/data/purposes";
 
-/** DECL-1: Form A2 cum LRS declaration (rendered as a scrollable declaration). Draft wording - to be reviewed. */
+/** DECL-1: Form A2 cum LRS declaration (rendered as a scrollable declaration). Wording to be signed off by the compliance officer: see COMPLIANCE_TODO.md. */
 export function FormA2Declaration({ purposeCode }: { purposeCode: string }) {
   return (
     <div
@@ -40,7 +40,6 @@ export function FormA2Declaration({ purposeCode }: { purposeCode: string }) {
       <p className="mt-3">
         I certify that the information given is correct. I understand that a false declaration may lead to action under FEMA, 1999.
       </p>
-      <p className="mt-3 text-xs italic">Draft wording - to be reviewed by the compliance officer before go-live.</p>
     </div>
   );
 }
