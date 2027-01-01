@@ -1,14 +1,14 @@
 /**
- * Reviews: real ones come from Google Places API (New) Place Details and are never edited.
- * PLACEHOLDER rows are sample reviews (src/data/sampleReviews.ts) for development and demos; they are
- * labelled as samples and never rendered in production unless SHOW_SAMPLE_REVIEWS="true".
+ * Reviews: the landing page shows the real Google reviews kept in src/data/googleReviews.ts.
+ * The Places API sync below still writes to the Review table, but its rows are not displayed.
  */
+import { GOOGLE_REVIEWS } from "@/data/googleReviews";
 import { prisma, num } from "@/lib/db";
 import { SITE } from "@/lib/site";
 
 export type ReviewDTO = {
   id: string;
-  source: "GOOGLE" | "PLACEHOLDER";
+  source: "GOOGLE";
   authorName: string;
   authorPhotoUrl: string | null;
   authorUri: string | null;
@@ -29,36 +29,31 @@ export function splitRows(reviews: ReviewDTO[]): [ReviewDTO[], ReviewDTO[]] {
   return [reviews.filter((_, i) => i % 2 === 0), reviews.filter((_, i) => i % 2 === 1)];
 }
 
+/** Google-style age ("3 weeks ago") of a YYYY-MM-DD date. */
+export function reviewAge(postedAround: string, now = new Date()): string {
+  const posted = new Date(`${postedAround}T00:00:00Z`);
+  const ago = (n: number, unit: string) => (n === 1 ? `a ${unit} ago` : `${n} ${unit}s ago`);
+  const months =
+    (now.getUTCFullYear() - posted.getUTCFullYear()) * 12 +
+    (now.getUTCMonth() - posted.getUTCMonth()) -
+    (now.getUTCDate() < posted.getUTCDate() ? 1 : 0);
+  if (months >= 12) return ago(Math.floor(months / 12), "year");
+  if (months >= 1) return ago(months, "month");
+  const weeks = Math.floor((now.getTime() - posted.getTime()) / (7 * 86_400_000));
+  return weeks >= 1 ? ago(weeks, "week") : "this week";
+}
+
 export async function getReviewsForDisplay(): Promise<ReviewsPayload> {
-  // Real Google reviews replace the samples as soon as any exist. Samples never show in production
-  // unless SHOW_SAMPLE_REVIEWS="true" (e.g. a pitch / demo deployment).
-  const samplesAllowed =
-    process.env.NODE_ENV !== "production" || process.env.SHOW_SAMPLE_REVIEWS === "true";
-  const realOnly =
-    !samplesAllowed ||
-    (await prisma.review.count({ where: { source: "GOOGLE", visible: true } })) > 0;
-  const [summaryRow, rows] = await Promise.all([
-    prisma.reviewSummary.findUnique({ where: { id: 1 } }),
-    prisma.review.findMany({
-      where: {
-        visible: true,
-        rating: { gte: 4 },
-        text: { not: "" },
-        ...(realOnly ? { source: "GOOGLE" } : {}),
-      },
-      orderBy: [{ publishedAt: "desc" }, { createdAt: "asc" }],
-      take: 40,
-    }),
-  ]);
-  const reviews: ReviewDTO[] = rows.map((r) => ({
-    id: r.id,
-    source: r.source === "GOOGLE" ? "GOOGLE" : "PLACEHOLDER",
+  const summaryRow = await prisma.reviewSummary.findUnique({ where: { id: 1 } });
+  const reviews: ReviewDTO[] = GOOGLE_REVIEWS.map((r, i) => ({
+    id: `google-${i + 1}`,
+    source: "GOOGLE",
     authorName: r.authorName,
-    authorPhotoUrl: r.authorPhotoUrl,
-    authorUri: r.authorUri,
+    authorPhotoUrl: null,
+    authorUri: null,
     rating: r.rating,
     text: r.text,
-    relativeTime: r.relativeTime,
+    relativeTime: reviewAge(r.postedAround),
   }));
   const summary =
     summaryRow && summaryRow.totalRatings > 0

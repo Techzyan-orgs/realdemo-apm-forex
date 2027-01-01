@@ -28,7 +28,6 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | the demo owner login (strong password) |
    | `NEXT_PUBLIC_SITE_URL` | the Vercel URL, e.g. `https://apb-forex-demo.vercel.app` |
    | `NEXT_PUBLIC_*` contact values | as in `.env.example` |
-   | `SHOW_SAMPLE_REVIEWS` | `true` (otherwise the reviews section is empty) |
    | `PAYMENT_PROVIDER` | `upi`, or leave it as it is: on Vercel `mock` and an empty value also mean `upi` (see "Payment by UPI") |
    | `OTP_PROVIDER` | `off`, or leave it as it is: on Vercel `demo` and an empty value also mean `off` (no codes, see "Real customers before real SMS"). `startmessaging` sends real SMS (see "Switching to real SMS") |
    | `STARTMESSAGING_API_KEY` | only with `startmessaging`: the key from their dashboard, marked **Sensitive** |

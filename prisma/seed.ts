@@ -7,7 +7,6 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_SETTINGS } from "../src/config/compliance";
 import { CURRENCY_META } from "../src/data/currencies";
-import { SAMPLE_REVIEWS } from "../src/data/sampleReviews";
 import { countriesForCurrency } from "../src/data/countries";
 import { computeQuote, deriveRates } from "../src/lib/pricing";
 import { amlFlags, effectiveCashCapUsd } from "../src/lib/compliance";
@@ -144,11 +143,8 @@ async function main() {
     console.log("✓ banners");
   }
 
-  // sample reviews (demo / dev only): refreshed on every seed so edits to src/data/sampleReviews.ts apply.
-  // Only PLACEHOLDER rows are touched - synced Google reviews are never modified here.
+  // the landing page reads its reviews from src/data/googleReviews.ts; clear old sample rows
   await prisma.review.deleteMany({ where: { source: "PLACEHOLDER" } });
-  for (const r of SAMPLE_REVIEWS)
-    await prisma.review.create({ data: { source: "PLACEHOLDER", ...r, visible: true } });
   await prisma.reviewSummary.upsert({
     where: { id: 1 },
     update: {},
@@ -160,7 +156,6 @@ async function main() {
       fetchedAt: new Date(0),
     },
   });
-  console.log(`✓ ${SAMPLE_REVIEWS.length} sample reviews`);
 
   if (demo) await seedDemoOrders();
 }

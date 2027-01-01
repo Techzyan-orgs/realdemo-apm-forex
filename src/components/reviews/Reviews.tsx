@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { ExternalLink } from "lucide-react";
 import { GoogleG, Stars } from "@/components/icons";
+import { buttonClass } from "@/components/ui/Button";
 import { cn } from "@/lib/format";
 import { getReviewsForDisplay, type ReviewDTO } from "@/lib/reviews";
 import { SITE } from "@/lib/site";
@@ -71,8 +72,7 @@ function ReviewCard({ r, tone }: { r: ReviewDTO; tone: "soft" | "surface" }) {
             <span>{r.relativeTime}</span>
           </div>
         </div>
-        {/* only genuine Google reviews carry the Google mark */}
-        {r.source === "GOOGLE" && <GoogleG className="h-4 w-4 shrink-0" />}
+        <GoogleG className="h-4 w-4 shrink-0" />
       </figcaption>
       <blockquote className="mt-3 line-clamp-5 text-sm leading-6 text-ink/85">{r.text}</blockquote>
     </figure>
@@ -110,6 +110,8 @@ function MarqueeRow({
     >
       <ul
         data-testid={`reviews-row-${direction}`}
+        // same scroll speed however many cards the row holds
+        style={{ animationDuration: `${reviews.length * 10}s` }}
         className={cn(
           "flex w-max gap-4 py-1 pr-4 group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused] motion-reduce:animate-none",
           direction === "rtl" ? "animate-marquee-rtl" : "animate-marquee-ltr",
@@ -122,11 +124,10 @@ function MarqueeRow({
   );
 }
 
-/** "What travellers say": Google rating header + two opposite-direction marquee rows. Samples are labelled. */
+/** "What travellers say": Google rating header + two opposite-direction marquee rows. */
 export async function Reviews() {
   const { summary, reviews, rows } = await getReviewsForDisplay();
   const mapsUri = summary?.mapsUri ?? SITE.mapsUrl;
-  const hasPlaceholders = reviews.some((r) => r.source === "PLACEHOLDER");
 
   return (
     <section id="reviews" aria-labelledby="reviews-title" className="pt-20 sm:pt-28">
@@ -174,14 +175,17 @@ export async function Reviews() {
           <MarqueeRow reviews={rows[1]} direction="ltr" label="Reviews, row 2" />
         </div>
       )}
-      {hasPlaceholders && (
-        <p
-          className="mx-auto mt-4 max-w-7xl px-4 text-[11px] text-ink-muted/80 sm:px-6"
-          data-testid="sample-reviews-note"
+      <div className="mt-8 flex justify-center px-4">
+        <a
+          href={mapsUri}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonClass("secondary", "md", "gap-2")}
+          data-testid="more-reviews"
         >
-          Sample reviews shown for demonstration.
-        </p>
-      )}
+          More reviews <ExternalLink className="h-4 w-4" aria-hidden="true" />
+        </a>
+      </div>
     </section>
   );
 }
