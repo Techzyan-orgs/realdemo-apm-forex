@@ -379,6 +379,11 @@ describe("payment page of an order without KYC", () => {
     expect(await paid("2")).toEqual({ pan: "ABCDE1234F", name: "Asha Verma", fromSaved: true });
     expect(await paid("1")).toBeNull(); // its KYC was submitted
   });
+  it("a PAN given with the order has no name, whoever pays later", async () => {
+    Object.assign(db.kycs[1], { pan: "ABCDE1234F" });
+    db.events.push({ orderId: "2", type: "kyc.pan_added", createdAt: new Date(), meta: { withOrder: true } });
+    expect(await S.paidPan({ id: "2", payerName: "Ravi Kumar", kyc: db.kycs[1] as never })).toEqual({ pan: "ABCDE1234F", name: null, fromSaved: false });
+  });
   it("a PAN typed after 'Change' wins", async () => {
     const saved = (await S.savedForPayment({ id: "2", mobile: M, kyc: null }))!;
     expect((await pay({ saved_pan: saved.version, pan: "PQRST5678K" })).status).toBe(200);

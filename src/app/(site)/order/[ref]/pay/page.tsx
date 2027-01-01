@@ -11,7 +11,7 @@ import { formatDateTime, formatInr } from "@/lib/format";
 import { loadOrderForCustomer } from "@/lib/orderAccess";
 import { toPublicStatus } from "@/lib/orderDto";
 import { maskPan, panStep } from "@/lib/payIdentity";
-import { paymentFacts } from "@/lib/paymentFacts";
+import { paymentFacts, reportTotalChanged } from "@/lib/paymentFacts";
 import { paymentProviderName } from "@/lib/payments";
 import { qrShape } from "@/lib/qr";
 import { savedForPayment } from "@/lib/savedDetails";
@@ -27,8 +27,8 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   const [{ ref }, { t, edit }] = await Promise.all([params, searchParams]);
   const access = await loadOrderForCustomer(ref, t);
   if (!access) return <OrderAccessDenied />;
-  const { order, token } = access;
-  const s = toPublicStatus(order);
+  const { order, token, reportTotalInr } = access;
+  const s = toPublicStatus(order, reportTotalInr);
   // the full PAN stays on the server: PayForm only gets the masked form
   const kyc = s.canPay ? await prisma.kycRecord.findUnique({ where: { orderId: order.id }, select: { pan: true, residentialStatus: true } }) : null;
   const kycSent = !!order.kyc && order.kyc.status !== "NOT_SUBMITTED";
@@ -39,12 +39,12 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   const amountInr = num(order.totalInr);
   const provider = paymentProviderName();
   const { paymentReport: report, unverifiedPayment } = paymentFacts(order);
-  const shownReport = report && { state: report.state, reportedAt: formatDateTime(report.reportedAt), amountInr: report.amountInr, differenceInr: report.differenceInr, reference: report.reference };
+  const shownReport = report && { state: report.state, reportedAt: formatDateTime(report.reportedAt), amountInr: report.amountInr, totalChanged: reportTotalChanged(report, amountInr, reportTotalInr), reference: report.reference };
   // the details are on file, so a reload or the way back from the UPI app opens the QR code again
   const ready = s.canPay && provider === "upi" && !!order.paymentReportName && travel.kind === "ON_FILE" && !askAddress && pan.kind !== "ASK" && edit !== "1";
   // money may be on its way even if the order was cancelled or its KYC rejected after the QR code was shown
   const showUpi = ready || (!s.paid && (report?.state === "CHECKING" || (!!order.paymentReportName && !s.canPay)));
-  const link = ready ? upiLink({ orderRef: order.ref, amountInr, attempt: order.paymentAttempt }) : null;
+  const link = ready ? upiLink({ orderRef: order.ref, attempt: order.paymentAttempt }) : null;
   const here = `/order/${order.ref}/pay?t=${encodeURIComponent(token)}`;
   const closedNote = s.status === "KYC_REJECTED" ? "Please correct your documents and upload them again. You can pay as soon as they are sent." : s.status === "CANCELLED" ? "This order was cancelled. Please do not pay for it." : unverifiedPayment ? "We need to check the payment of this order with you first. Please do not pay again. Our team will contact you." : "This order cannot be paid online.";
   const back = `/order/${order.ref}?t=${encodeURIComponent(token)}`;

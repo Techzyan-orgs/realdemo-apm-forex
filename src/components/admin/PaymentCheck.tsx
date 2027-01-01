@@ -103,7 +103,7 @@ export function PaymentReportPanel({ order, check, className }: { order: Order; 
   const difference = differenceText(r, formatMoney);
   const settle = order.actions.settle;
   const rows: [string, React.ReactNode][] = [
-    ["Amount reported", <strong key="a" className="text-base num">{formatMoney(r.amountInr)}</strong>],
+    ["Amount reported", r.amountInr === null ? "Not stated" : <strong key="a" className="text-base num">{formatMoney(r.amountInr)}</strong>],
     another
       ? ["Already recorded", <span key="o" className="num">{formatMoney(another.own.amountInr)}{another.own.reference && ` · ${another.own.reference}`}</span>]
       : ["Order total", <span key="t" className="num">{formatMoney(data.totalInr)}{difference && <strong className="text-danger"> · differs</strong>}</span>],
@@ -122,7 +122,7 @@ export function PaymentReportPanel({ order, check, className }: { order: Order; 
             ? <><strong>This order is already paid.</strong> The customer now reports a second payment. Look in the shop&apos;s UPI app for another entry with its own reference number, then answer here. The order itself does not change.</>
             : "You did not find this other payment. The order's own payment is not affected. If the money turns up, record it as another payment."
           : waiting(r)
-          ? "The customer says they paid by UPI. Look for it in the shop's UPI app, then answer here. The order is not paid until you do."
+          ? `The customer says they paid by UPI${r.amountInr === null ? "; amount not stated" : ""}. Look for it in the shop's UPI app, then answer here with the amount that really arrived. The order is not paid until you do.`
           : "You did not find this payment. The customer sees that on their order page and can report it again. If the money turns up, press Payment received."}
         {!another && data.afterCancel && <strong> This order is cancelled: money that arrived has to be returned.</strong>}
       </p>
@@ -183,8 +183,8 @@ function ReceivedDialog({ order, data, onClose }: { order: Order; data: Received
   const own = data.another ? null : data;
   const afterCancel = !!own?.afterCancel;
   const difference = report && differenceText(report, formatMoney);
-  // the customer's page showed another amount than the total: staff must look up which one arrived
-  const [amountText, setAmountText] = useState(difference ? "" : String(report?.amountInr ?? own?.totalInr ?? ""));
+  // always empty: staff must type what really arrived, not confirm the total
+  const [amountText, setAmountText] = useState("");
   const [reference, setReference] = useState(report?.reference ?? "");
   const [sender, setSender] = useState("");
   const [seen, setSeen] = useState(false);
@@ -251,7 +251,7 @@ function ReceivedDialog({ order, data, onClose }: { order: Order; data: Received
           error={error?.field === "amount" ? error.message : undefined}
           hint={[
             own && `Order total ${formatMoney(own.totalInr)}`,
-            report && `${own ? "customer" : "Customer"} reported ${formatMoney(report.amountInr)} on ${formatDateTime(report.reportedAt)}`,
+            report && `${own ? "customer" : "Customer"} ${report.amountInr === null ? `says they paid on ${formatDateTime(report.reportedAt)}, amount not stated` : `reported ${formatMoney(report.amountInr)} on ${formatDateTime(report.reportedAt)}`}`,
           ].filter(Boolean).join(" · ") || "The amount of this second payment in the UPI app."}
         >
           {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} inputMode="decimal" autoComplete="off" className="num" value={amountText} onChange={(e) => setAmountText(e.target.value)} required />}
@@ -352,7 +352,7 @@ function NotReceivedDialog({ order, report, onClose }: { order: Order; report: P
         <form onSubmit={submit} className="flex flex-col gap-4 p-5">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-xl border border-line bg-bg p-3 text-sm">
             <dt className="text-ink-muted">Reported</dt>
-            <dd className="font-semibold num">{formatMoney(report.amountInr)} · {formatDateTime(report.reportedAt)}</dd>
+            <dd className="font-semibold num">{report.amountInr === null ? "Amount not stated" : formatMoney(report.amountInr)} · {formatDateTime(report.reportedAt)}</dd>
             <dt className="text-ink-muted">Reference</dt>
             <dd className="font-semibold break-words num">{report.reference ?? "Not given"}</dd>
             <dt className="text-ink-muted">Name given</dt>

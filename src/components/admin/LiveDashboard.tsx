@@ -89,7 +89,7 @@ export function LiveDashboard({
     const reports = newReports(announced, [...openReports(orders), ...(late ?? [])]);
     for (const r of reports) {
       if (!dinged.has(r.id)) sound.notifyOrder(r, thresholdRef.current);
-      toast({ title: `${r.extra ? "Another payment" : "Payment"} reported - ${r.ref}`, description: `${formatMoney(r.amountInr)} by UPI${r.extra ? ", though the order is already paid" : ""}. Look for it in the shop's UPI app.` });
+      toast({ title: `${r.extra ? "Another payment" : "Payment"} reported - ${r.ref}`, description: `${r.amountInr === null ? `Customer says they paid by UPI, amount not stated${r.extra ? "" : ` (order total ${formatMoney(r.totalInr)})`}` : `${formatMoney(r.amountInr)} by UPI`}${r.extra ? ", though the order is already paid" : ""}. Look for it in the shop's UPI app.` });
     }
     const answer = { rows: orders, closed, full };
     for (const id of applyChanges<Row>(rowsRef.current.filter((x) => !x._leaving), answer).removed) removeLater(id);

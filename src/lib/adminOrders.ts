@@ -199,7 +199,7 @@ export async function listHistory(f: HistoryFilters) {
 export type LiveAnswer = { orders: AdminLiveOrder[]; closed: string[]; full: boolean; cursor: string; /** null = nothing closed changed, so as before */ closedReports: ClosedReport[] | null };
 
 /** A closed order on which the customer reported a payment: nobody would see it in the live list. */
-export type ClosedReport = { id: string; ref: string; totalInr: number; isHighValue: boolean; reportedAt: string; amountInr: number; /** PaymentReport.extra */ extra: boolean };
+export type ClosedReport = { id: string; ref: string; totalInr: number; isHighValue: boolean; reportedAt: string; /** null: not stated */ amountInr: number | null; /** PaymentReport.extra */ extra: boolean };
 async function closedReports(): Promise<ClosedReport[]> {
   const rows = await prisma.order.findMany({
     where: { ...PAYMENT_TO_CHECK, status: { in: LIVE_EXCLUDED } },

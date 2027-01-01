@@ -7,8 +7,8 @@ import type { KycValues } from "@/lib/kycValidation";
 
 const key = (ref: string) => `apm-kyc-draft:${ref.toUpperCase()}`;
 
-/** Declarations and consent must be given afresh; the mobile always comes from the order. */
-const NOT_KEPT: (keyof KycValues)[] = ["lrs_declaration", "self_use", "privacy_consent", "declaration_name", "mobile"];
+/** Declarations and consent must be given afresh; the mobile and the PAN are stored with the order. */
+const NOT_KEPT: (keyof KycValues)[] = ["lrs_declaration", "self_use", "privacy_consent", "declaration_name", "mobile", "pan"];
 
 export function typedDetails(v: KycValues): Partial<KycValues> {
   return Object.fromEntries(

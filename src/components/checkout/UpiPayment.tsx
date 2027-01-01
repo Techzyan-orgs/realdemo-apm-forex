@@ -2,7 +2,7 @@
 import { CheckCheck, Clock, Download, Loader2, Smartphone, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Field, Input } from "@/components/ui/Field";
@@ -32,11 +32,21 @@ type Props = {
   /** what the customer told us; reportedAt is already formatted for display */
   report: Report | null;
 };
-/** differenceInr: amountInr minus the order total now */
-type Report = { state: "CHECKING" | "NOT_FOUND"; reportedAt: string; amountInr: number; differenceInr: number; reference: string | null };
+/** amountInr: null unless the customer stated it. totalChanged: the order total is not what it was when they told us */
+type Report = { state: "CHECKING" | "NOT_FOUND"; reportedAt: string; amountInr: number | null; totalChanged: boolean; reference: string | null };
+
+/** " of ₹47,604", or nothing if the customer did not say how much */
+const Of = ({ amountInr }: { amountInr: number | null }) =>
+  amountInr === null ? null : (
+    <>
+      {" "}
+      of <strong className="num">{formatInr(amountInr, 0)}</strong>
+    </>
+  );
 
 /**
- * Paying by UPI: the QR code of this order, then "Done". The site cannot see the money, so "Done" only tells the
+ * Paying by UPI: the QR code of this order, then "Done". The QR code has no amount: the customer types it, and "Done"
+ * does not ask how much it was, so this page never says that an amount was paid. The site cannot see the money, so "Done" only tells the
  * staff to look. While they do, the page shows no QR code, so that nobody pays twice.
  */
 export function UpiPayment(p: Props) {
@@ -67,19 +77,19 @@ export function UpiPayment(p: Props) {
             <Clock className="h-5 w-5 shrink-0 text-accent" /> We are checking your payment
           </h2>
           <p className="mt-2 text-sm text-ink">
-            You told us on <span data-testid="upi-reported-at">{p.report!.reportedAt}</span> that you paid <strong className="num">{formatInr(p.report!.amountInr, 0)}</strong>.
+            You told us on <span data-testid="upi-reported-at">{p.report!.reportedAt}</span> that you paid{p.report!.amountInr !== null && <strong className="num"> {formatInr(p.report!.amountInr, 0)}</strong>} by UPI.
           </p>
           <p className="mt-2 text-sm font-semibold text-ink">Please do not pay again.</p>
-          {p.report!.differenceInr !== 0 && (
+          {p.report!.totalChanged && (
             <p className="mt-2 text-sm text-ink" data-testid="upi-total-changed">
-              The order total is now <strong className="num">{formatInr(p.amountInr, 0)}</strong>. Our team will contact you about the difference.
+              The order total is now <strong className="num">{formatInr(p.amountInr, 0)}</strong>. It was different when you told us. Our team will contact you about any difference.
             </p>
           )}
           <p className="mt-2 text-sm text-ink">
             Our team looks for the payment in our bank account. Your order page shows &quot;Payment received&quot; once we have found it. Open it again later to see the result.
           </p>
         </div>
-        <ReportForm key={p.report!.reference ?? ""} {...p} mode="REFERENCE" amountInr={p.report!.amountInr} />
+        <ReportForm key={p.report!.reference ?? ""} {...p} mode="REFERENCE" />
         <p className="text-sm text-ink-muted">
           Pressed Done by mistake, or have a question? Call us on <StorePhones />.
         </p>
@@ -95,7 +105,7 @@ export function UpiPayment(p: Props) {
       )}
       {p.report && (
         <div className="rounded-2xl bg-warn-soft p-4 text-sm text-ink" role="status" data-testid="upi-not-found">
-          <p className="font-semibold">We could not find your payment of {formatInr(p.report.amountInr, 0)}</p>
+          <p className="font-semibold">We could not find your payment<Of amountInr={p.report.amountInr} /></p>
           <p className="mt-1">
             If the money left your account, <strong>do not pay again</strong>. Enter the UPI reference number below and press Done, or call us on <StorePhones />.
           </p>
@@ -108,7 +118,7 @@ export function UpiPayment(p: Props) {
             The amount of this order has changed to <span className="num">{formatInr(p.amountInr, 0)}</span>
           </p>
           <p className="mt-1">
-            This page showed <span className="num">{earlier.map((a) => formatInr(a, 0)).join(" and ")}</span> before. If you have already paid that, <strong>do not pay again</strong>: choose that amount below and press Done. If not, use the new QR code.
+            This page showed <span className="num">{earlier.map((a) => formatInr(a, 0)).join(" and ")}</span> before. If you have already paid that, <strong>do not pay again</strong>: press Done below, and our team will contact you about the difference. If not, pay the new amount.
           </p>
         </div>
       )}
@@ -122,8 +132,6 @@ export function UpiPayment(p: Props) {
           <ReportForm
             {...p}
             mode="DONE"
-            amountInr={p.upi ? p.amountInr : (p.report?.amountInr ?? earlier.at(-1) ?? p.amountInr)}
-            amounts={p.upi && earlier.length ? [p.amountInr, ...earlier] : undefined}
           />
         </div>
       </section>
@@ -153,7 +161,7 @@ function PayByUpi({ orderRef, amountInr, payerName, kycName, editHref, upi }: Pr
       <h2 id="upi-pay" className="font-display text-base font-semibold text-ink">
         1. Pay with any UPI app
       </h2>
-      <p className="mt-1 text-sm text-ink-muted">The amount and the order ID are filled in. Check that your app shows the name below before you pay.</p>
+      <p className="mt-1 text-sm text-ink-muted">The order ID is filled in, the amount is not: type <strong className="num font-semibold text-ink" data-testid="upi-type-amount">{formatInr(amountInr, 0)}</strong> in your UPI app. Check that it shows the name below before you pay.</p>
 
       <div role="note" aria-labelledby="own-account" className="mt-4 rounded-xl border-2 border-warn bg-warn-soft p-4 text-sm text-ink" data-testid="upi-own-account">
         <h3 id="own-account" className="flex items-start gap-2 text-base font-bold leading-snug">
@@ -171,7 +179,7 @@ function PayByUpi({ orderRef, amountInr, payerName, kycName, editHref, upi }: Pr
       </div>
 
       {/* always black on white, so that every camera can read it */}
-      <svg viewBox={`0 0 ${upi.qr.size} ${upi.qr.size}`} role="img" aria-label={`UPI QR code to pay ${formatInr(amountInr, 0)} for order ${orderRef}`} shapeRendering="crispEdges" className="mx-auto mt-4 w-full max-w-64 rounded-xl border border-line" data-testid="upi-qr">
+      <svg viewBox={`0 0 ${upi.qr.size} ${upi.qr.size}`} role="img" aria-label={`UPI QR code to pay for order ${orderRef}`} shapeRendering="crispEdges" className="mx-auto mt-4 w-full max-w-64 rounded-xl border border-line" data-testid="upi-qr">
         <rect width="100%" height="100%" fill="#fff" />
         <path d={upi.qr.path} fill="#000" />
       </svg>
@@ -183,7 +191,7 @@ function PayByUpi({ orderRef, amountInr, payerName, kycName, editHref, upi }: Pr
             <Smartphone className="h-4 w-4" /> Open UPI app
           </a>
         </div>
-        <Button variant="secondary" onClick={() => void saveQr(upi.qr, [`${formatInr(amountInr, 0)} · ${orderRef}`, upi.payeeName, upi.upiId], `${orderRef}-UPI.png`).then((ok) => setSaveFailed(!ok))} data-testid="upi-save-qr">
+        <Button variant="secondary" onClick={() => void saveQr(upi.qr, [orderRef, upi.payeeName, upi.upiId], `${orderRef}-UPI.png`).then((ok) => setSaveFailed(!ok))} data-testid="upi-save-qr">
           <Download className="h-4 w-4" /> Save QR code
         </Button>
         <p aria-live="polite" className={saveFailed ? "text-xs text-danger" : "sr-only"}>
@@ -221,18 +229,18 @@ export function AnotherPayment({ report, ...p }: Pick<Props, "orderRef" | "token
       <p className="mt-1 text-sm text-ink">
         {checking ? (
           <>
-            You told us on {report.reportedAt} that you also paid <strong className="num">{formatInr(report.amountInr, 0)}</strong>. Our team is looking for it in our bank account.
+            You told us on {report.reportedAt} about another payment<Of amountInr={report.amountInr} />. Our team is looking for it in our bank account.
           </>
         ) : report ? (
           <>
-            You told us on {report.reportedAt} about another payment of <strong className="num">{formatInr(report.amountInr, 0)}</strong>. If that money left your account as well, check its UPI reference number and send it again, or call us on <StorePhones />.
+            You told us on {report.reportedAt} about another payment<Of amountInr={report.amountInr} />. If that money left your account as well, check its UPI reference number and send it again, or call us on <StorePhones />.
           </>
         ) : (
           "If your UPI app shows a second payment for this order, tell us here and we will check it."
         )}
       </p>
       <div className="mt-4">
-        <ReportForm key={`${report?.state}${report?.reference}`} {...p} report={report} mode={checking ? "REFERENCE" : "EXTRA"} amountInr={report?.amountInr ?? 0} />
+        <ReportForm key={`${report?.state}${report?.reference}`} {...p} report={report} mode={checking ? "REFERENCE" : "EXTRA"} />
       </div>
     </section>
   );
@@ -241,40 +249,38 @@ export function AnotherPayment({ report, ...p }: Pick<Props, "orderRef" | "token
 const parseInr = (t: string) => (/^\d+(\.\d{1,2})?$/.test(t.replace(/[\s,₹]/g, "")) ? Number(t.replace(/[\s,₹]/g, "")) : 0);
 
 /**
- * DONE: reports the payment, with the reference if given. REFERENCE: adds or corrects it while we check.
- * EXTRA: another payment on a paid order; amount and reference are both needed to tell it from the first.
- * `amounts`: all amounts this page has shown, if there is more than one. The customer says which one they paid.
+ * DONE: reports the payment, with the reference if given; it does not ask how much was paid. REFERENCE: adds or
+ * corrects it while we check. EXTRA: another payment on a paid order; amount and reference are both needed to tell
+ * it from the first.
  */
-function ReportForm({ orderRef, token, attempt, report, mode, amountInr, amounts }: Pick<Props, "orderRef" | "token" | "attempt" | "report"> & { mode: "DONE" | "REFERENCE" | "EXTRA"; amountInr: number; amounts?: number[] }) {
+function ReportForm({ orderRef, token, attempt, report, mode }: Pick<Props, "orderRef" | "token" | "attempt" | "report"> & { mode: "DONE" | "REFERENCE" | "EXTRA" }) {
   const router = useRouter();
   const known = report?.reference ?? "";
   const [reference, setReference] = useState(known);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [chosen, setChosen] = useState<number | null>(null);
-  const [typed, setTyped] = useState(amountInr ? String(amountInr) : "");
+  const [typed, setTyped] = useState(report?.amountInr ? String(report.amountInr) : "");
   const [pressed, setPressed] = useState(false);
   const [alreadyHave, setAlreadyHave] = useState(false);
-  const group = useId();
   const extra = mode === "EXTRA";
   const referenceError = (v: string) => (extra && !cleanUpiReference(v) ? "Enter the UPI reference number of this payment." : upiReferenceError(v));
   const fieldErr = touched ? referenceError(reference) : null;
-  const paid = extra ? parseInr(typed) : amounts ? (chosen !== null && amounts.includes(chosen) ? chosen : 0) : amountInr;
+  const paid = extra ? parseInr(typed) : null;
   const changed = cleanUpiReference(reference) !== known;
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     setTouched(true);
     setPressed(true);
-    if (busy || referenceError(reference) || !paid) return;
+    if (busy || referenceError(reference) || paid === 0) return;
     setBusy(true);
     setErr(null);
     try {
       const res = await fetch(`/api/orders/${orderRef}/pay/report`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, amount_inr: paid, attempt, reference: cleanUpiReference(reference) || undefined }),
+        body: JSON.stringify({ token, amount_inr: paid ?? undefined, attempt, reference: cleanUpiReference(reference) || undefined }),
       });
       const j = await res.json().catch(() => null);
       if (!res.ok) return setErr(j?.error?.fields?.reference ?? j?.error?.message ?? "This could not be sent. Please try again. Do not pay again.");
@@ -289,28 +295,8 @@ function ReportForm({ orderRef, token, attempt, report, mode, amountInr, amounts
 
   return (
     <form onSubmit={send} noValidate className="space-y-4" data-testid="upi-report-form">
-      {amounts && (
-        <fieldset data-testid="upi-amount-choice" aria-describedby={pressed && !paid ? `${group}-error` : undefined}>
-          <legend className="text-sm font-medium text-ink">Which amount did you pay?</legend>
-          <div className="mt-2 space-y-2">
-            {amounts.map((a, i) => (
-              <label key={a} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm text-ink has-checked:border-accent">
-                <input type="radio" name={group} checked={chosen === a} onChange={() => setChosen(a)} className="h-4 w-4 accent-accent" />
-                <span>
-                  <span className="num font-semibold">{formatInr(a, 0)}</span> {i === 0 ? "(the amount now)" : "(shown here before)"}
-                </span>
-              </label>
-            ))}
-          </div>
-          {pressed && !paid && (
-            <p id={`${group}-error`} role="alert" className="mt-1 text-sm text-danger">
-              Choose the amount you paid.
-            </p>
-          )}
-        </fieldset>
-      )}
       {extra && (
-        <Field label="Amount of that payment (₹)" required error={pressed && !paid ? "Enter the amount, for example 47604." : undefined}>
+        <Field label="Amount of that payment (₹)" required error={pressed && paid === 0 ? "Enter the amount, for example 47604." : undefined}>
           {({ id, describedBy, invalid }) => (
             <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} inputMode="decimal" autoComplete="off" maxLength={14} value={typed} onChange={(e) => setTyped(e.target.value)} className="num" data-testid="extra-amount" />
           )}
@@ -366,7 +352,7 @@ function ReportForm({ orderRef, token, attempt, report, mode, amountInr, amounts
   );
 }
 
-/** The QR code as a PNG with the amount, name and UPI ID under it. False if this browser cannot do it. */
+/** The QR code as a PNG with the order ID, name and UPI ID under it. False if this browser cannot do it. */
 async function saveQr(qr: QrShape, lines: string[], filename: string): Promise<boolean> {
   try {
     const scale = 16;

@@ -9,6 +9,7 @@ import { countryName } from "@/data/countries";
 import { formatInr } from "@/lib/format";
 import { getCurrencies } from "@/lib/rates";
 import { getSettings } from "@/lib/settings";
+import { SUPPORT_PHONES } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,10 @@ export default async function BuyForexPage() {
   const full = cap.fullEntitlementCountries.map((c) => countryName(c)).filter(Boolean);
 
   const faq = [
+    {
+      q: "Do I need a PAN?",
+      a: `Yes. Every order on this website needs the traveller's PAN, also if you send your documents later. If you do not have a PAN, for example as an NRI or foreign national, you cannot order online: please call the store on ${SUPPORT_PHONES.join(" or ")}.`,
+    },
     {
       q: "When are rates locked?",
       a: "Rates shown are indicative. Your rate is locked when you pay online or when you pay at the counter.",

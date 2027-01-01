@@ -59,8 +59,8 @@ export function explainRefusal(e: Refusal | undefined): Shown {
 export type ReportedOrder = ClosedReport;
 
 /** What the order says about a page that showed another amount (PaymentReport.differenceInr). */
-export const differenceText = (r: { amountInr: number; differenceInr: number }, format: (n: number) => string) =>
-  r.differenceInr === 0 ? null : `The customer's page showed ${format(r.amountInr)}. That is ${format(Math.abs(r.differenceInr))} ${r.differenceInr < 0 ? "less" : "more"} than the order total now.`;
+export const differenceText = (r: { amountInr: number | null; differenceInr: number }, format: (n: number) => string) =>
+  r.amountInr === null || r.differenceInr === 0 ? null : `The customer's page showed ${format(r.amountInr)}. That is ${format(Math.abs(r.differenceInr))} ${r.differenceInr < 0 ? "less" : "more"} than the order total now.`;
 
 /** Open orders whose reported payment waits to be checked. */
 export const openReports = (orders: AdminLiveOrder[]): ReportedOrder[] =>

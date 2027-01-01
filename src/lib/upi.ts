@@ -16,14 +16,17 @@ export const upiOrderReference = (orderRef: string, attempt = 1) =>
 // %20 and a plain "@", not "+" and "%40": some UPI apps read those literally
 const enc = (v: string) => encodeURIComponent(v).replace(/%40/g, "@");
 
-export function upiLink({ orderRef, amountInr, attempt }: { orderRef: string; amountInr: number; attempt?: number }, payee = UPI): string {
-  if (!(amountInr > 0) || !Number.isFinite(amountInr)) throw new Error("A UPI payment needs an amount.");
+/**
+ * No amount (`am`, `mam`): the customer types it in their UPI app. NPCI's linking specification lets the customer
+ * edit the amount only if `am` is missing. Some apps may still refuse a link with `tr` or `mc` but no amount:
+ * src/config/upi.ts can switch either of them off.
+ */
+export function upiLink({ orderRef, attempt }: { orderRef: string; attempt?: number }, payee = UPI): string {
   const parts: [string, string | null][] = [
     ["pa", payee.upiId],
     ["pn", payee.payeeName],
     ["mc", payee.merchantCode],
     ["tr", payee.sendReference ? upiOrderReference(orderRef, attempt) : null],
-    ["am", amountInr.toFixed(2)],
     ["cu", "INR"],
     ["tn", orderRef],
   ];

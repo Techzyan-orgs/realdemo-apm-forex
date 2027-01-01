@@ -113,7 +113,9 @@ npm run dev
   unconfirmed payer-name mismatch and no open balance. A paid courier order whose KYC was never
   submitted may also be dispatched (`documentsAtDoor`): the courier checks the documents at the door,
   staff record them with the staff KYC entry and approve it. From dispatch on, `status` stays
-  `DISPATCHED` and only `kyc.status` moves. An order placed with "Skip" gives its travel details on the
+  `DISPATCHED` and only `kyc.status` moves. Every order has a PAN, checked before anything is stored
+  (`orderPanError`), also with "Skip"; older orders without one still give it at payment. An order placed with "Skip"
+  gives its travel details on the
   payment page (`src/lib/travelDetails.ts`), and for Courier the delivery address
   (`src/lib/deliveryAddress.ts`), without which an order cannot be dispatched. An order already paid
   without one takes it on the order page. `src/lib/paymentFacts.ts` derives the
@@ -159,9 +161,12 @@ A single owner account protects `/admin` and `/api/admin/*`.
 
 ## Payment by UPI
 
-`/order/[ref]/pay` first asks what is missing (travel, address, PAN, payer name), then shows a QR code made for this
-order: the payee in `src/config/upi.ts`, the exact amount and the order ID. The site cannot see the bank account, so
-**"Done" never marks an order paid**. It only records the customer's word.
+`/order/[ref]/pay` first asks what is missing (travel, address, payer name, and the PAN on older orders), then shows a QR code made for this
+order: the payee in `src/config/upi.ts` and the order ID, **without an amount**: the page shows the total and the customer types it
+in their UPI app. The site cannot see the bank account, so
+**"Done" never marks an order paid**. It only records the customer's word. It does not ask how much they paid, so
+`paymentReport.amountInr` is null ("amount not stated") and nothing may show an amount as paid until staff have typed what
+arrived. Reports from before this change, and "Done" from tabs opened before it, still carry the amount their page showed.
 
 - `POST /api/orders/[ref]/pay` saves the payer name (`paymentReportName`) and answers `SHOW_UPI`.
 - `POST /api/orders/[ref]/pay/report` ("Done", with an optional 12-digit UPI reference) runs `REPORT_PAYMENT`. Pressing

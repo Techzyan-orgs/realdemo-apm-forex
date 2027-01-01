@@ -48,7 +48,7 @@ model Order {
   refundReference       String?   @map("refund_reference")
   refundSentBy          String?   @map("refund_sent_by")
   // UPI: what the customer told us, never proof of payment. The name is given before they pay; "Done" sets
-  // the time, the amount they saw and the reference. Kept after staff record the payment (lib/paymentFacts.ts).
+  // the time and the reference. The amount is null if not stated ("Done" does not ask it). Kept after staff record the payment (lib/paymentFacts.ts).
   paymentReportName     String?   @map("payment_report_name")
   paymentReportedAt     DateTime? @map("payment_reported_at")
   paymentReportedInr    Decimal?  @map("payment_reported_inr")

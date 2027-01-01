@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, NativeSelect } from "@/components/ui/Field";
+import { StorePhones } from "@/components/ui/StorePhones";
 import { COMPLIANCE } from "@/config/compliance";
 import { COUNTRIES } from "@/data/countries";
 import { cashPayoutAllowed, cashPayoutLimitUsd, DOCUMENTS, istDateKey, maxFilesFor, residencyFromLabel, type DocumentCode } from "@/lib/compliance";
@@ -143,12 +144,15 @@ export function KycForm({
   // whose KYC is this? src/lib/kycFormState.ts, with the same rules as the server (src/lib/identity.ts)
   const { savedOther, again, ownMasks, masks, wantOut } = formIdentity({ values, saved, onFile, own, panFromSaved, panReleased });
   const ownOther = again === "OTHER";
-  const kycOptions = { staff, onFile: Object.keys(masks), bookedPickupDate: order.pickupDate };
+  /** the PAN is asked first, whether or not the KYC follows now */
+  const placesOrder = mode === "checkout";
+  const kycOptions = { staff, placesOrder, onFile: Object.keys(masks), bookedPickupDate: order.pickupDate };
   const [changing, setChanging] = useState<Partial<Record<keyof MaskedOnFile, boolean>>>({});
   const buy = order.side === "BUY";
   const courier = order.fulfilment === "COURIER";
   const store = order.fulfilment === "STORE_PICKUP";
   const required = requiredFieldsFor(values, ctx);
+  if (placesOrder) required.add("pan");
   for (const k of Object.keys(masks)) required.delete(k); // empty keeps the one on file
   const reqDocs = requiredDocsFor(values, ctx);
   /** personal details on this form that came from a stored KYC, and not from the customer's typing */
@@ -224,6 +228,8 @@ export function KycForm({
     } else {
       setAttempt("skip");
       const e = validateSkip(values, ctx);
+      // "Skip" sends no saved details, so a masked PAN has to be typed: open its box
+      if (e.pan && masks.pan) setChanging((c) => ({ ...c, pan: true }));
       if (Object.keys(e).length) return setTimeout(() => focusFirstError(Object.keys(e)), 0);
     }
     if (kind === "FULL") {
@@ -242,7 +248,7 @@ export function KycForm({
     } else {
       fd.set(
         "kyc",
-        JSON.stringify(clean({ store_id: v.store_id, pickup_date: v.pickup_date, destination_country: v.destination_country })),
+        JSON.stringify(clean({ pan: v.pan?.trim().toUpperCase(), store_id: v.store_id, pickup_date: v.pickup_date, destination_country: v.destination_country })),
       );
     }
     setBusy(kind);
@@ -429,6 +435,24 @@ export function KycForm({
       {unlockSaved && (
         <SavedDetailsBox unlock={unlockSaved} saved={saved} nameChanged={savedOther} onFill={applySaved} onClear={clearSaved} className={SECTION} />
       )}
+      {placesOrder && (
+        <section className={SECTION} aria-labelledby="sec-pan" data-testid="order-pan">
+          <h2 id="sec-pan" className={H2}>
+            Your PAN
+          </h2>
+          <p className="mt-1 text-sm text-ink-muted">
+            Needed for every order, also if you skip the documents now. We keep it with your order and use it for your KYC. See our{" "}
+            <Link href="/privacy" target="_blank" className="font-medium text-accent underline underline-offset-2">
+              Privacy Policy
+            </Link>
+            .
+          </p>
+          <div className="mt-4 sm:max-w-sm">{stored("pan", "PAN", { upper: true, placeholder: "ABCDE1234F" })}</div>
+          <p className="mt-3 text-sm text-ink-muted" data-testid="order-no-pan">
+            No PAN, for example as an NRI or foreign national? We are sorry, you cannot order online without one. Please call our store: <StorePhones />.
+          </p>
+        </section>
+      )}
       {store && (
         <section className={SECTION} aria-labelledby="sec-pickup">
           <h2 id="sec-pickup" className={H2}>
@@ -539,7 +563,7 @@ export function KycForm({
           Identity
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {stored("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` }, panLocked ? "Given at payment. Contact us if it is wrong." : undefined)}
+          {!placesOrder && stored("pan", "PAN", { upper: true, placeholder: "ABCDE1234F", hint: buy ? "Required for resident Indians (LRS)." : `Required at INR ${COMPLIANCE.kyc.sellPanThresholdInr.toLocaleString("en-IN")} and above.` }, panLocked ? "Given earlier for this order. Contact us if it is wrong." : undefined)}
           {stored("passport_number", "Passport number", { upper: true, placeholder: "A1234567" })}
           {text("passport_issue_date", "Passport issue date", { type: "date", max: today })}
           {text("passport_expiry_date", "Passport expiry date", { type: "date", min: today, hint: buy ? "Must be valid beyond your travel date." : undefined })}

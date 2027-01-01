@@ -82,11 +82,12 @@ Limits: 5 orders per number and 30 per internet address in an hour. Use the bot 
 it is what stops scripts from placing orders.
 
 ## Payment by UPI
-Nothing to set: on Vercel, `PAYMENT_PROVIDER` = `mock` (or empty) means **UPI**. The customer sees a QR code with the
-exact amount and the order ID, pays in their UPI app and presses **Done**. **Done does not mark the order paid.** Staff
+Nothing to set: on Vercel, `PAYMENT_PROVIDER` = `mock` (or empty) means **UPI**. The customer sees the order
+total and a QR code with the order ID but **no amount**, types the amount in their UPI app, pays and presses **Done**. **Done does not mark the order paid.** Staff
 look for the payment in the shop's UPI app and then record it as received (amount and reference as shown there), or as
-not received. Check the amount that arrived, not only that something arrived: the amount on the order is what the
-customer was shown.
+not received. Done does not ask how much they paid, so staff see "amount not stated" beside the order total. Type the
+amount that really arrived; the box is never filled in. Less than the total leaves a balance due, which blocks the
+hand-over; more leaves an excess to return.
 
 - **Release it together with the admin buttons** for "payment received" and "not received". Without them nobody can
   mark a UPI order paid.
@@ -94,8 +95,10 @@ customer was shown.
   before it keeps working with them.
 - **Before customers use it, make one small real payment.** Place a small order, pay from a phone in the way customers
   will (scan the code from a computer, and use "Open UPI app" and a saved QR code on the phone), press Done and record
-  it in the admin. Check that the payee name and the amount are right and that the order ID can be seen in the shop's
-  app. If the payment is refused, or needs a different payee, change `src/config/upi.ts`: `merchantCode: null` leaves
+  it in the admin. Check that the payee name is right, that the app lets you type the amount, and that the order ID can be
+  seen in the shop's app. Test the three ways in more than one app (for example Google Pay, PhonePe, Paytm, BHIM): the
+  UPI linking specification allows a link without an amount, but apps do not all follow it, and some may refuse one that
+  has `tr` or `mc`. If the payment is refused, or needs a different payee, change `src/config/upi.ts`: `merchantCode: null` leaves
   out `mc`, `sendReference: false` leaves out `tr`. Then test again.
 - **Banks and apps limit UPI amounts**, and the limits differ. The page tells customers to call or to pay at the store
   if their app refuses. They should not split a payment.
@@ -120,11 +123,18 @@ customer was shown.
 - **Payment ID:** each try after "not received" has a new one in the QR code (`tr`: APB2701010001, then
   APB2701010001T2), because some UPI apps refuse one they have seen. The order ID in the note stays the same, so search
   the UPI app by the note.
-- **If a total changes while the customer pays**, the page shows the new amount with a warning and asks which amount they
-  paid. Staff see the amount the customer saw and the difference; record what really arrived.
+- **If a total changes while the customer pays**, the page shows the new amount with a warning. The order's history says
+  what the total was when the customer pressed Done; record what really arrived.
 - **A missing balance paid by UPI:** record it with **Settle balance**. If the customer reported that payment, tick that it
   is the one, which also closes the report. Otherwise the report stays open. A balance can also be settled after the
   hand-over; on a cancelled order only the refund settles money.
+
+## A PAN for every order
+Nothing to set. Every order, Buy or Sell, needs a PAN before it is placed, also with "Skip and place order" and also from
+NRIs and foreign nationals; those without one are asked to call the store. Orders placed before this release without a PAN
+give it at payment as before. A customer who has the checkout open during the release, and presses Skip, is asked to
+reload the page. The PAN is now also known before the KYC, so repeat orders by the same PAN are flagged at once and skipped
+orders count towards the cash limit per PAN.
 
 ## Switching to real SMS (StartMessaging)
 1. **Approval received.** At https://app.startmessaging.com: create the account, verify the mobile number and

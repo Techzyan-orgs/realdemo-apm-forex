@@ -64,7 +64,7 @@ const order = async (extra: Record<string, string | Blob> = {}, from = `10.7.0.$
   const f = new FormData();
   f.set("mode", "SKIP");
   f.set("draft", JSON.stringify({ side: "BUY", purpose: "LEISURE", destination_country: "US", mobile: M, fulfilment: "COURIER", lines: [{ currency: "USD", forex_amount: 10 }] }));
-  f.set("kyc", JSON.stringify({ destination_country: "US" }));
+  f.set("kyc", JSON.stringify({ destination_country: "US", pan: "ABCDE1234F" }));
   for (const [k, v] of Object.entries(extra)) f.set(k, v);
   const r = await place(new Request("http://x/api/orders", { method: "POST", headers: { host: "shop.example", "x-forwarded-for": from }, body: f }));
   return { status: r.status, body: await r.json() };
@@ -157,7 +157,7 @@ describe("placing an order", () => {
   const types = () => h.orders[0].events.create.map((e: Row) => e.type);
   it("codes off, no keys: placed at once, and the history says that the number was not verified", async () => {
     expect((await order()).status).toBe(201);
-    expect(types()).toEqual(["order.created", "mobile.not_verified"]);
+    expect(types()).toEqual(["order.created", "mobile.not_verified", "kyc.pan_added"]);
     expect(h.asked).toEqual(["quote"]);
     expect(cloudflare).toEqual([]);
   });
@@ -204,6 +204,28 @@ describe("placing an order", () => {
       expect(await order({ turnstile_token: TOKEN })).toMatchObject({ status: 403, body: { error: { code: "OTP_REQUIRED" } } });
     }
     expect([cloudflare, h.orders]).toEqual([[], []]);
+  });
+});
+
+describe("a PAN with every order", () => {
+  const draft = (side: string, fulfilment: string) => JSON.stringify({ side, purpose: "LEISURE", destination_country: "US", mobile: M, fulfilment, lines: [{ currency: "USD", forex_amount: 10 }] });
+  const all = ["SKIP", "FULL"].flatMap((mode) => [["BUY", "COURIER"], ["BUY", "STORE_PICKUP"], ["SELL", "STORE_PICKUP"]].flatMap(([side, f]) => ["Resident Indian", "NRI / PIO / OCI", "Foreign national"].map((r) => [mode, side, f, r])));
+  it.each(all)("%s %s %s %s: without one nothing is stored, and the store's phone is given", async (mode, side, fulfilment, residential_status) => {
+    for (const pan of [undefined, "", "ABCDE12345"]) {
+      const r = await order({ mode, draft: draft(side, fulfilment), kyc: JSON.stringify({ destination_country: "US", residential_status, pan }), doc_PASSPORT_FRONT: new File(["RIFF0000WEBP"], "a.webp", { type: "image/webp" }) });
+      expect(r.status).toBe(400);
+      expect(JSON.stringify(r.body)).toMatch(/PAN/);
+      if (!pan) expect(r.body.error).toMatchObject({ message: expect.stringContaining("+91"), fields: { pan: expect.stringMatching(/Enter your PAN/) } });
+      expect([h.orders, h.stored]).toEqual([[], []]);
+    }
+  });
+  it("skipped: kept in capitals on the order and its KYC, noted without the number, and never sent back", async () => {
+    const r = await order({ kyc: JSON.stringify({ destination_country: "US", pan: " abcde1234f " }) });
+    expect(r.status).toBe(201);
+    expect(h.orders[0]).toMatchObject({ pan: "ABCDE1234F", kyc: { create: { pan: "ABCDE1234F" } } });
+    const note = h.orders[0].events.create.at(-1);
+    expect(note).toMatchObject({ type: "kyc.pan_added", meta: { withOrder: true } });
+    expect(JSON.stringify([note, r.body])).not.toMatch(/ABCDE1234F/i);
   });
 });
 

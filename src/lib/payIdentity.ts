@@ -1,7 +1,8 @@
 /**
  * Who is paying: PAN and name rules for the payment page. Pure and shared by PayForm (client)
  * and POST /api/orders/[ref]/pay (server), which has the final say.
- * PAN: one already on file always wins. Otherwise residents must give one, and so must everyone who
+ * PAN: one already on file always wins, and every order placed since the PAN became part of the order has one.
+ * The rest is for older orders: residents must give one, and so must everyone who
  * pays before KYC (residency is not known yet); an NRI or foreign national without a PAN completes
  * KYC first and is then not asked.
  */

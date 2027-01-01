@@ -19,7 +19,8 @@ export default function PrivacyPage() {
       <h2>What we collect</h2>
       <ul>
         <li>Identity and contact details: name, date of birth, nationality, mobile, email, address.</li>
-        <li>KYC data required by RBI rules: passport details, PAN, travel details, declarations, document copies and photograph.</li>
+        <li>Your PAN, with every order, also if you send your KYC documents later.</li>
+        <li>KYC data required by RBI rules: passport details, travel details, declarations, document copies and photograph.</li>
         <li>Transaction data: currencies, amounts, payments and payout details.</li>
         <li>Technical data: IP address and browser user agent recorded with your declarations.</li>
       </ul>
@@ -32,7 +33,7 @@ export default function PrivacyPage() {
         <li>To respond to callback and enquiry requests you make.</li>
       </ul>
       <h2>Consent</h2>
-      <p>We process KYC data on the basis of your consent given on the KYC page and to meet legal obligations. You may withdraw consent for future processing; records we must retain by law are kept as described below.</p>
+      <p>We process the PAN you give with your order to handle that order and to meet legal obligations. We process KYC data on the basis of your consent given on the KYC page and to meet legal obligations. You may withdraw consent for future processing; records we must retain by law are kept as described below.</p>
       <h2>Retention</h2>
       <p>Transaction and identification records are preserved for at least {COMPLIANCE.aml.retentionYears} years as required by anti-money-laundering rules.</p>
       <h2>Security</h2>

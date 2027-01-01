@@ -97,7 +97,7 @@ export type Action =
    * The customer pressed "Done" after paying by UPI, or gives (or corrects) the reference of that payment.
    * It never marks the order paid. On a paid order it reports another payment.
    */
-  | { type: "REPORT_PAYMENT"; /** what the page asked them to pay */ amountInr: number; reference: string | null; /** the try to pay that the page showed (MachineOrder.paymentAttempt); undefined: a page from before this existed */ attempt?: number }
+  | { type: "REPORT_PAYMENT"; /** null: "Done" does not ask how much they paid */ amountInr: number | null; reference: string | null; /** the try to pay that the page showed (MachineOrder.paymentAttempt); undefined: a page from before this existed */ attempt?: number }
   /** staff saw the money in the shop's UPI app, whether or not the customer reported it. Also replaces a simulated payment */
   | { type: "PAYMENT_RECEIVED"; /** what really arrived */ amountInr: number; reference: string; /** the sender in the UPI app; without it, the name the customer gave */ payerName?: string | null }
   /** staff saw ANOTHER payment for an order that is already paid: kept beside the order's own payment, to be returned */
@@ -184,17 +184,20 @@ function upiStep(o: MachineOrder, a: UpiAction): TransitionResult {
   switch (a.type) {
     case "REPORT_PAYMENT": {
       if (!o.paymentStarted) return fail("PAYMENT_NOT_STARTED", "Please open the payment page of this order and fill in your details first.");
-      if (!(a.amountInr > 0)) return fail("AMOUNT_REQUIRED", "The amount is missing. Please reload the page.");
+      if (a.amountInr !== null && !(a.amountInr > 0)) return fail("AMOUNT_REQUIRED", "The amount is missing. Please reload the page.");
       const ref = a.reference ? ` (UPI reference ${a.reference})` : "";
       if (!open) {
         if (marked && !o.unverifiedPayment) {
           if (a.reference && o.references.includes(refKey(a.reference))) return fail("ALREADY_PAID", "This payment is already recorded.");
           // "Done" pressed again, in another tab or much later, for a payment that staff have answered
           if (!a.reference && (a.attempt === undefined ? o.paymentAttempt > 1 : a.attempt < o.paymentAttempt)) return fail("ALREADY_PAID", "The payment for this order is already recorded.");
-          return { ...same, eventType: "payment.reported", message: `The order is already paid. Customer reports another payment of ${inr(a.amountInr)} by UPI${ref}. Not checked yet` };
+          return { ...same, eventType: "payment.reported", message: `The order is already paid. Customer reports another payment ${a.amountInr === null ? "by UPI (amount not stated)" : `of ${inr(a.amountInr)} by UPI`}${ref}. Not checked yet` };
         }
         const again = o.paymentReport ? " again" : "";
         const late = o.status === "CANCELLED" ? ", after the order was cancelled" : "";
+        if (a.amountInr === null)
+          return { ...same, eventType: "payment.reported", message: `Customer reports${again} that they paid by UPI (amount not stated)${ref}${late}. The order total is ${inr(o.totalInr)}. Not checked yet` };
+        // from a page opened before "Done" stopped sending the amount that it showed
         const old = a.amountInr !== o.totalInr ? `. Their page showed that amount; the order total is ${inr(o.totalInr)}` : "";
         return { ...same, eventType: "payment.reported", message: `Customer reports${again} that they paid ${inr(a.amountInr)} by UPI${ref}${late}${old}. Not checked yet` };
       }

@@ -8,6 +8,7 @@ import { RateTable } from "@/components/rates/RateTable";
 import { formatInr } from "@/lib/format";
 import { getCurrencies } from "@/lib/rates";
 import { getSettings } from "@/lib/settings";
+import { SUPPORT_PHONES } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,10 @@ export default async function SellForexPage() {
     {
       q: "Do I get a receipt?",
       a: "Yes. An encashment certificate is issued for every purchase of foreign currency from you.",
+    },
+    {
+      q: "Do I need a PAN?",
+      a: `Yes. Every order on this website needs your PAN, whatever the amount. If you do not have a PAN, for example as an NRI or foreign national, you cannot order online: please call the store on ${SUPPORT_PHONES.join(" or ")}.`,
     },
     {
       q: "How will I be paid?",

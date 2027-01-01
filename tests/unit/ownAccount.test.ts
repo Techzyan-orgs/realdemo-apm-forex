@@ -20,7 +20,7 @@ it("the own-account rule stands above the QR code and the UPI link, and names th
   expect(html).toMatch(/upi-traveller">Asha Verma</);
   expect(html).not.toContain("upi-name-differs");
   // still there after "not received", when the customer may pay again
-  expect(render({ report: { state: "NOT_FOUND", reportedAt: "x", amountInr: 47000, differenceInr: 0, reference: null } })).toContain(OWN_ACCOUNT.heading);
+  expect(render({ report: { state: "NOT_FOUND", reportedAt: "x", amountInr: null, totalChanged: false, reference: null } })).toContain(OWN_ACCOUNT.heading);
 });
 
 it("the KYC name wins, and another payer name gets a warning instead of a block", () => {
@@ -29,6 +29,21 @@ it("the KYC name wins, and another payer name gets a warning instead of a block"
   expect(html).toMatch(/upi-traveller">Ravi Kumar</);
   expect(html).toContain(OWN_ACCOUNT.nameDiffers);
   expect(html).toContain("upi-qr");
+});
+
+it("shows the total to type, asks for no amount, and never claims one that the customer did not state", () => {
+  const html = render({});
+  expect(html).toMatch(/upi-type-amount">₹47,000</);
+  expect(html).toContain('data-testid="upi-copy-amount"');
+  expect(html).not.toMatch(/amount and the order ID are filled in|Which amount|extra-amount/);
+  const report = (r: object) => render({ report: { reportedAt: "1 January", amountInr: null, totalChanged: false, reference: null, ...r } });
+  const checking = report({ state: "CHECKING" });
+  expect(checking).toContain("that you paid by UPI.");
+  expect(checking).not.toMatch(/₹|upi-total-changed/);
+  expect(report({ state: "CHECKING", totalChanged: true })).toMatch(/upi-total-changed[^]*₹47,000/);
+  expect(report({ state: "NOT_FOUND" })).toContain("We could not find your payment</p>");
+  // reported before this change: that amount was stated
+  expect(report({ state: "CHECKING", amountInr: 46000 })).toMatch(/you paid<strong class="num"> ₹46,000<\/strong> by UPI/);
 });
 
 it("promises nothing about a refund, and never says that somebody else can pay", () => {

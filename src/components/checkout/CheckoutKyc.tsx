@@ -189,7 +189,7 @@ export function CheckoutKyc({ stores, otpOn, savedDetails, turnstileSiteKey }: {
         <div className="space-y-4">
           <div>
             <h1 className="font-display text-2xl font-semibold sm:text-3xl">Complete your KYC</h1>
-            <p className="mt-1 text-sm text-ink-muted">RBI rules ask us to check the documents of every customer. You can upload them now, or skip this step.</p>
+            <p className="mt-1 text-sm text-ink-muted">RBI rules ask us to check the documents of every customer. You can upload them now, or skip this step. Your PAN is needed either way.</p>
           </div>
           <div className="inline-flex w-full rounded-2xl border border-line bg-surface p-1 sm:w-auto" role="radiogroup" aria-label="Fulfilment">
             {(

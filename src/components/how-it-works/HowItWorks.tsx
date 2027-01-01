@@ -8,7 +8,7 @@ type Icon = typeof Truck;
 type Lane = { name: string; color: string; soft: string; steps: { label: string[]; icon: Icon }[] };
 
 const TRUNK: { label: string[]; icon: Icon }[] = [
-  { label: ["Place your order"], icon: ShoppingBag },
+  { label: ["Place your order", "(your PAN is needed)"], icon: ShoppingBag },
   { label: ["Choose Courier", "or Store Pickup"], icon: Split },
 ];
 
@@ -112,7 +112,7 @@ export function HowItWorks() {
         <svg viewBox="0 0 1160 540" className="hidden h-auto w-full md:block" role="img" aria-labelledby="how-svg-title how-svg-desc">
           <title id="how-svg-title">How it works</title>
           <desc id="how-svg-desc">
-            Step 1 place your order, step 2 choose Courier or Store Pickup. Then three lanes: doorstep delivery with online payment, and documents uploaded
+            Step 1 place your order, for which your PAN is needed, step 2 choose Courier or Store Pickup. Then three lanes: doorstep delivery with online payment, and documents uploaded
             online or checked at your door; store pickup express with documents and payment online; store pickup walk in with documents and payment at the store.
           </desc>
           <g fontFamily="var(--font-inter), system-ui, sans-serif">

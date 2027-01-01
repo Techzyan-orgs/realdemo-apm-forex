@@ -25,7 +25,7 @@ describe("Other document", () => {
 });
 
 describe("details typed before skipping KYC", () => {
-  it("keeps typed details but never declarations, consent or the mobile", () => {
+  it("keeps typed details but never declarations, consent, the mobile or the PAN (both are on the order)", () => {
     const kept = typedDetails({
       full_name: "Asha Verma",
       pan: "ABCDE1234F",
@@ -37,7 +37,7 @@ describe("details typed before skipping KYC", () => {
       privacy_consent: true,
       declaration_name: "Asha Verma",
     });
-    expect(kept).toEqual({ full_name: "Asha Verma", pan: "ABCDE1234F" });
+    expect(kept).toEqual({ full_name: "Asha Verma" });
   });
   it("ignores missing or malformed storage", () => {
     expect(parseKycDraft(null)).toBeNull();

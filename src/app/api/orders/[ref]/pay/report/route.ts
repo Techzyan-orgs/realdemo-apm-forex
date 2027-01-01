@@ -10,10 +10,10 @@ import { verifyOrderToken } from "@/lib/tokens";
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/orders/[ref]/pay/report {token, amount_inr, reference?, attempt?} - the customer says they paid by UPI, or
+ * POST /api/orders/[ref]/pay/report {token, amount_inr?, reference?, attempt?} - the customer says they paid by UPI, or
  * adds or corrects the reference while we check. Only their word: staff mark the order paid. Sending it again is harmless.
- * amount_inr is what their page showed, kept as it is even if the total changed since. On a paid order this reports
- * another payment: CHECKING, or PAID if it is one we have already.
+ * "Done" does not say how much was paid, so it has no amount_inr (a page opened before that change still sends what it
+ * showed). On a paid order this reports another payment, with its amount: CHECKING, or PAID if it is one we have already.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ ref: string }> }) {
   const { ref } = await params;
@@ -25,7 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
   if (!rateLimit(`pay-report:${order.id}`, COMPLIANCE.rateLimits.paymentReport).ok)
     return apiError(429, "RATE_LIMITED", "You sent this several times already. Please wait a few minutes, or call us. Please do not pay again.");
   try {
-    const { result } = await applyTransition(order.id, { type: "REPORT_PAYMENT", amountInr: amount_inr, reference, attempt }, { kind: "CUSTOMER", name: "customer", ip: clientIp(req) });
+    const { result } = await applyTransition(order.id, { type: "REPORT_PAYMENT", amountInr: amount_inr ?? null, reference, attempt }, { kind: "CUSTOMER", name: "customer", ip: clientIp(req) });
     return json({ status: result.ok && result.reportSettled ? "PAID" : "CHECKING" });
   } catch (e) {
     // pressed twice, in a second tab, or after staff already found the money: nothing is left to do

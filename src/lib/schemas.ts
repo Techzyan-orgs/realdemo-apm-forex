@@ -290,10 +290,11 @@ export const payStartSchema = z.object({
   payer_confirmed: z.literal(true, { message: OWN_ACCOUNT.checkboxMissing }),
 });
 
-/** "Done" on the payment page, or a UPI reference added later. The amount is what the page asked the customer to pay. */
+/** "Done" on the payment page, or a UPI reference added later. */
 export const payReportSchema = z.object({
   token: z.string().min(10),
-  amount_inr: z.number().positive().max(100_000_000),
+  /** only for another payment on a paid order, and from a page opened before "Done" stopped sending it */
+  amount_inr: z.number().positive().max(100_000_000).optional(),
   /** the try to pay that the page showed; missing from a page opened before this existed */
   attempt: z.number().int().min(1).max(10_000).optional(),
   reference: z

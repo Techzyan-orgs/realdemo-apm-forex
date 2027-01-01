@@ -213,12 +213,12 @@ export async function savedForPayment(order: { id: string; mobile: string; kyc: 
   return s ? { name: s.details.fullName ?? "", pan: s.details.pan, address: s.details, ref: s.details.order.ref, version: savedVersion(order.mobile, s) } : null;
 }
 
-/** The PAN given at payment and the name it was given with; null once a KYC was submitted, or without a PAN. */
+/** The PAN given before any KYC, and the name it was given with (null if it came with the order); null once a KYC was submitted, or without a PAN. */
 export async function paidPan(order: { id: string; payerName: string | null; kyc: { pan: string | null; submittedAt: Date | null } | null }): Promise<{ name: string | null; pan: string; fromSaved: boolean } | null> {
   if (!order.kyc?.pan || order.kyc.submittedAt) return null;
   const e = await prisma.orderEvent.findFirst({ where: { orderId: order.id, type: "kyc.pan_added" }, orderBy: { createdAt: "desc" }, select: { meta: true } });
-  const meta = (e?.meta ?? {}) as { panName?: unknown; savedFrom?: unknown };
-  return { pan: order.kyc.pan, name: typeof meta.panName === "string" ? meta.panName : order.payerName, fromSaved: !!meta.savedFrom };
+  const meta = (e?.meta ?? {}) as { panName?: unknown; savedFrom?: unknown; withOrder?: unknown };
+  return { pan: order.kyc.pan, name: typeof meta.panName === "string" ? meta.panName : meta.withOrder ? null : order.payerName, fromSaved: !!meta.savedFrom };
 }
 
 /* ---------------- for the admin pages ---------------- */

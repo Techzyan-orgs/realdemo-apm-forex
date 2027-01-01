@@ -24,6 +24,8 @@ import { otpOn } from "@/lib/otpEnv";
 import { buildQuote } from "@/lib/quoteService";
 import { decideIdentity } from "@/lib/identity";
 import { reuseDocuments, savedForSubmit, savedPerson, savedUseEvent } from "@/lib/savedDetails";
+import { SUPPORT_PHONES } from "@/lib/site";
+import { orderPanError } from "@/lib/kycValidation";
 import { orderDraftSchema } from "@/lib/schemas";
 import { keyedHash, orderToken } from "@/lib/tokens";
 import { zodFields } from "@/lib/api";
@@ -92,6 +94,13 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   });
   if (!who.ok) throw new IntakeError(409, who.code, who.message, who.fields);
   Object.assign(v, { pan: who.pan, passport_number: who.passport, payout_account_number: who.payout });
+  // every order, skipped KYC and NRIs included. A page opened before this rule sends no PAN with "Skip"
+  const noPan = orderPanError(v.pan);
+  if (noPan) {
+    const message = `${noPan}.${v.pan ? "" : " If there is no box for it above, reload this page."}`;
+    throw new IntakeError(400, "VALIDATION", `${message} No PAN? You cannot order online; please call the store: ${SUPPORT_PHONES.join(" or ")}.`, { pan: message });
+  }
+  const pan = v.pan!.trim().toUpperCase();
 
   const { quote, compliance, settings } = await buildQuote({
     side: draft.side,
@@ -100,7 +109,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
     destination_country: v.destination_country ?? null,
     prior_lrs_inr: draft.side === "BUY" ? Number(v.prior_lrs_inr ?? 0) || 0 : 0,
     funded_by_education_loan: draft.purpose === "EDUCATION" && !!v.funded_by_education_loan,
-    pan: v.pan,
+    pan,
     passport_number: v.passport_number,
   });
   const fail = compliance.results.find((r) => r.status === "fail");
@@ -121,7 +130,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   }
 
   const full = mode === "FULL";
-  const repeat = await hasRecentRelatedOrder({ pan: full ? v.pan : null, passport: full ? v.passport_number : null, mobile: draft.mobile });
+  const repeat = await hasRecentRelatedOrder({ pan, passport: full ? v.passport_number : null, mobile: draft.mobile });
   const flags = amlFlags({
     totalInr: quote.totalInr,
     usdEquivalent: quote.usdEquivalent,
@@ -163,7 +172,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         kycSubmittedAt: full ? now : null,
         isHighValue: quote.totalInr > settings.highValueThresholdInr,
         flags,
-        pan: full ? v.pan?.toUpperCase() ?? null : null,
+        pan,
         passportNumber: full ? v.passport_number?.toUpperCase() ?? null : null,
         customerName: full ? v.full_name ?? null : null,
         storeId,
@@ -174,13 +183,13 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         kyc: {
           create: full
             ? { ...kycData!, status: "SUBMITTED", savedFromOrderId: returning?.source.details.order.id ?? null, documents: { create: [...stored, ...(reuse ?? [])] } }
-            : { status: "NOT_SUBMITTED", mobile: draft.mobile, destinationCountry: v.destination_country ?? null },
+            : { status: "NOT_SUBMITTED", pan, mobile: draft.mobile, destinationCountry: v.destination_country ?? null },
         },
         events: {
           create: [
             { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - documents online or at the door" : "Order placed - documents online or at the store", actor: "CUSTOMER", meta: { mode, from: addressHash(meta.ip) } },
             { ...mobileEvent(), actor: "CUSTOMER", meta: {} },
-            ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length + (reuse?.length ?? 0) } }] : []),
+            ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length + (reuse?.length ?? 0) } }] : [{ type: "kyc.pan_added", message: "PAN provided with the order", actor: "CUSTOMER", meta: { withOrder: true } }]),
             ...(returning && reuse ? [savedUseEvent(returning, reuse)] : []),
           ],
         },

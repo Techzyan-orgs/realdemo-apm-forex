@@ -26,7 +26,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const access = await loadOrderForCustomer(ref, t);
   if (!access) return <OrderAccessDenied />;
   const { order, token } = access;
-  const s = toPublicStatus(order);
+  const s = toPublicStatus(order, access.reportTotalInr);
   const refund = paymentFacts(order); // the reference is shown here only, never in Track Order
   const deliverTo = s.fulfilment === "COURIER" ? formatAddress(order.kyc) : null; // like the refund reference: not in Track Order
   const q = `?t=${encodeURIComponent(token)}`;

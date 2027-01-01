@@ -57,7 +57,7 @@ export function MoneyBadges({ money: m }: { money: PaymentFacts & { documentsAtD
         <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5" data-testid="payment-to-check">
           <Badge tone="danger" className="!bg-danger !text-white">Payment to check</Badge>
           <span className="text-[11px] text-ink-muted num">
-            {r.extra && <><strong className="text-danger">Another payment</strong>, order is already paid: </>}<strong className="text-ink">{formatMoney(r.amountInr)}</strong> reported {formatDateTime(r.reportedAt)}
+            {r.extra && <><strong className="text-danger">Another payment</strong>, order is already paid: </>}{r.amountInr === null ? <>customer says they paid, amount not stated,</> : <><strong className="text-ink">{formatMoney(r.amountInr)}</strong> reported</>} {formatDateTime(r.reportedAt)}
           </span>
         </span>
       )}
@@ -112,7 +112,7 @@ export function ExtraMoneyNotice({ money: m }: { money: Pick<PaymentFacts, "paym
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
       <div className="min-w-0">
         {m.extraToReturnInr > 0 && <p><strong>Extra payment of <span className="num">{formatMoney(m.extraToReturnInr)}</span> still to return.</strong></p>}
-        {open && <p><strong>The customer reported another payment of <span className="num">{formatMoney(open.amountInr)}</span></strong> that nobody has checked yet.</p>}
+        {open && <p><strong>The customer reported another payment{open.amountInr !== null && <> of <span className="num">{formatMoney(open.amountInr)}</span></>}</strong> that nobody has checked yet.</p>}
         <p className="mt-0.5">This order itself is paid, so you can go on. The extra money stays listed on the order.</p>
       </div>
     </div>

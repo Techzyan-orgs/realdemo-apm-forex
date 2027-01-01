@@ -19,6 +19,7 @@ export default async function TermsPage() {
       <h2>Eligibility and KYC</h2>
       <ul>
         <li>Forex is sold only to the traveller, for their own use, against their own identification.</li>
+        <li>A PAN is needed to place any order on this website, also by NRIs and foreign nationals. If you do not have one, please call the store: {SUPPORT_PHONES.join(" or ")}.</li>
         <li>Orders are subject to KYC and the limits prescribed by RBI. You can pay online before or after sending your documents.</li>
         <li>Everyone can upload documents for online KYC. For Store Pickup you may instead bring the originals and photocopies to the store. For Courier you may instead keep the originals and photocopies ready: the courier checks them at your door and collects the photocopies before handing over the order.</li>
         <li>Original documents must be shown at hand-over; forex is handed only to the applicant in person. If the documents are missing or do not match, the order is not handed over.</li>

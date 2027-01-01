@@ -161,7 +161,7 @@ function SettleDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
         {report && (
           <div className="rounded-xl border border-danger/30 bg-danger/5 p-3 text-sm" data-testid="settle-report">
             <p>
-              The customer reported a payment of <strong className="num">{formatMoney(report.amountInr)}</strong> on {formatDateTime(report.reportedAt)} (UPI reference: <span className="num">{report.reference ?? "not given"}</span>).
+              The customer reported a payment {report.amountInr === null ? "(amount not stated)" : <>of <strong className="num">{formatMoney(report.amountInr)}</strong></>} on {formatDateTime(report.reportedAt)} (UPI reference: <span className="num">{report.reference ?? "not given"}</span>).
             </p>
             <label className="mt-2 flex items-start gap-2 font-medium">
               <input type="checkbox" className="mt-0.5" checked={answers} onChange={(e) => setAnswers(e.target.checked)} />
@@ -303,7 +303,7 @@ function CancelDialog({ order, data, onClose }: DialogProps<CancelData>) {
           <div className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
             <div>
-              <p><strong className="text-danger">Money may have arrived.</strong> The customer says they {data.report?.extra ? "made another payment" : "paid"}{data.report && <>{data.report.extra ? " of" : ""} <strong className="num">{formatMoney(data.report.amountInr)}</strong> by UPI on {formatDateTime(data.report.reportedAt)}</>}, and nobody has checked it yet.</p>
+              <p><strong className="text-danger">Money may have arrived.</strong> The customer says they {data.report?.extra ? "made another payment" : "paid"}{data.report && <>{data.report.amountInr !== null && <>{data.report.extra ? " of" : ""} <strong className="num">{formatMoney(data.report.amountInr)}</strong></>} by UPI on {formatDateTime(data.report.reportedAt)}{data.report.amountInr === null && " (amount not stated)"}</>}, and nobody has checked it yet.</p>
               <p className="mt-1">Best: keep the order, look in the UPI app and answer the report first. If you cancel now, the report stays open under <strong>Payment to check</strong> in Order History.</p>
             </div>
           </div>

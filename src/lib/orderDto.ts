@@ -7,7 +7,7 @@ import { formatDate, formatDateTime, formatInr, maskId } from "@/lib/format";
 import { formatAddress, needsAddress } from "@/lib/deliveryAddress";
 import { documentsHowTo } from "@/lib/documentsCopy";
 import { canPayOnline, canSubmitKyc, documentsAtDoor } from "@/lib/orderMachine";
-import { paymentFacts, type PaymentFacts } from "@/lib/paymentFacts";
+import { paymentFacts, reportTotalChanged, type PaymentFacts, type PaymentReport } from "@/lib/paymentFacts";
 import type { KycStatus, OrderStatus } from "@/lib/schemas";
 import { SUPPORT_PHONES } from "@/lib/site";
 
@@ -144,7 +144,8 @@ export type PublicOrderStatus = {
   notices: string[];
 };
 
-export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
+/** `reportTotalInr`: the order total when the customer reported their payment without saying how much (lib/orderAccess.ts) */
+export function toPublicStatus(o: OrderWithLive, reportTotalInr: number | null = null): PublicOrderStatus {
   const m = machineFields(o);
   const { side, status, fulfilment, kycStatus: kyc } = m;
   const money = paymentFacts(o);
@@ -251,12 +252,16 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     (o.quoteSnapshot as { compliance?: { cashAtStoreAllowed?: boolean } } | null)?.compliance?.cashAtStoreAllowed === false;
 
   const alreadyPaid = status === "CANCELLED" ? "Your payment for this order is already recorded." : "This order is already paid.";
+  // only an amount that the customer stated
+  const amount = (r: PaymentReport) => (r.amountInr === null ? "" : ` ${formatInr(r.amountInr, 0)}`);
+  const of = (r: PaymentReport) => (r.amountInr === null ? "" : ` of${amount(r)}`);
+  const totalChanged = reportTotalChanged(report, num(o.totalInr), reportTotalInr);
   const notices = [
-    ...(checking ? [`You told us on ${formatDateTime(report!.reportedAt)} that you paid ${formatInr(report!.amountInr, 0)} by UPI. Our team is checking it in our bank account. Please do not pay again.${report!.differenceInr ? ` The order total is now ${formatInr(num(o.totalInr), 0)}: our team will contact you about the difference.` : ""}`] : []),
-    ...(notFound ? [`We could not find your UPI payment of ${formatInr(report!.amountInr, 0)}. If the money left your account, do not pay again: send us the UPI reference number on the payment page, or ${call}.`] : []),
+    ...(checking ? [`You told us on ${formatDateTime(report!.reportedAt)} that you paid${amount(report!)} by UPI. Our team is checking it in our bank account. Please do not pay again.${totalChanged ? ` The order total is now ${formatInr(num(o.totalInr), 0)}: our team will contact you about the difference.` : ""}`] : []),
+    ...(notFound ? [`We could not find your UPI payment${of(report!)}. If the money left your account, do not pay again: send us the UPI reference number on the payment page, or ${call}.`] : []),
     ...(unproven && !checking && !notFound && status !== "CANCELLED" && status !== "HANDED_OVER" ? [`We have not confirmed a payment for this order yet, and can hand over the forex only after that. If you have already paid, please ${call}.`] : []),
-    ...(extra?.state === "CHECKING" ? [`${alreadyPaid} You told us on ${formatDateTime(extra.reportedAt)} about another UPI payment of ${formatInr(extra.amountInr, 0)}. Our team is checking it. Please do not pay again.`] : []),
-    ...(extra?.state === "NOT_FOUND" ? [`${alreadyPaid} We could not find another UPI payment of ${formatInr(extra.amountInr, 0)}. Please do not pay again. If that money left your account as well, send us its UPI reference number on the payment page, or ${call}.`] : []),
+    ...(extra?.state === "CHECKING" ? [`${alreadyPaid} You told us on ${formatDateTime(extra.reportedAt)} about another UPI payment${of(extra)}. Our team is checking it. Please do not pay again.`] : []),
+    ...(extra?.state === "NOT_FOUND" ? [`${alreadyPaid} We could not find another UPI payment${of(extra)}. Please do not pay again. If that money left your account as well, send us its UPI reference number on the payment page, or ${call}.`] : []),
     ...(money.extraToReturnInr ? [`${alreadyPaid} We received another ${formatInr(money.extraToReturnInr, 0)} for it. Our team will contact you about this money. Please do not pay again.`] : []),
     ...money.extraPayments.filter((e) => e.returnedAt).map((e) => `Extra payment returned: ${formatInr(e.amountInr, 0)} on ${formatDate(e.returnedAt!)}.`),
     ...(noCash ? [`Cash cannot be accepted for this order: the limit is ${formatInr(COMPLIANCE.pay.cashAcceptanceLimitInr, 0)} in total over ${COMPLIANCE.pay.aggregationWindowDays} days. Pay online, or by card, UPI or cheque/DD at the store.`] : []),

@@ -49,7 +49,7 @@ export type IdentityInput = {
   staff: boolean;
   /** this order's own KYC, once one has been submitted (then a rejection brought it back) */
   own?: (Person & { payout: string | null }) | null;
-  /** PAN given at payment before any KYC, and the name it was given with */
+  /** PAN given before any KYC, with the order (no name) or at payment (with the name it was given with) */
   paid?: { name: string | null; pan: string } | null;
   /** an earlier order's details, opened with an OTP for this form */
   saved?: (Person & { payout: string | null; passportExpired: boolean }) | null;
@@ -112,7 +112,7 @@ export function decideIdentity(i: IdentityInput): Identity {
     if (who.is === "SAME") {
       // the payer's own PAN: a customer cannot swap it here, staff can correct it in the open
       if (pan && !same(pan, i.paid.pan) && !i.staff) {
-        const message = `The PAN given at payment was ${maskPan(id(i.paid.pan))}. It cannot be replaced here; please contact us if it is wrong.`;
+        const message = `The PAN given earlier for this order was ${maskPan(id(i.paid.pan))}. It cannot be replaced here; please contact us if it is wrong.`;
         return { ok: false, code: "PAN_ON_FILE", message, fields: { pan: message } };
       }
       panOnFile = given(i.paid.pan);

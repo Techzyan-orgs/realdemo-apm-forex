@@ -81,15 +81,31 @@ describe("validateKyc", () => {
     // SELL-2: below INR 50,000 the ID copy is optional
     expect(requiredDocsFor(base, { ...sell, grossInr: 40000, usdEquivalent: 450 })).toEqual([]);
   });
-  it("skip: never asks for travel details, only for the pickup slot", () => {
+  it("skip: never asks for travel details, only for the PAN and the pickup slot", () => {
     const pickup: ValidationCtx = { ...buyCourier, fulfilment: "STORE_PICKUP" };
-    expect(validateSkip({ destination_country: "US" }, buyCourier)).toEqual({});
-    expect(Object.keys(validateSkip({}, pickup)).sort()).toEqual(["destination_country", "pickup_date", "store_id"]);
-    const slot = { store_id: "s", destination_country: "US", pickup_date: istKey(3) };
+    expect(validateSkip({ destination_country: "US", pan: "abcde1234f" }, buyCourier)).toEqual({});
+    expect(Object.keys(validateSkip({}, pickup)).sort()).toEqual(["destination_country", "pan", "pickup_date", "store_id"]);
+    const slot = { pan: "ABCDE1234F", store_id: "s", destination_country: "US", pickup_date: istKey(3) };
     // a departure date typed in the form is not judged here, however wrong
     for (const travel_date of [undefined, istKey(-5), istKey(1), istKey(400)]) expect(validateSkip({ ...slot, travel_date }, pickup)).toEqual({});
     expect(validateSkip({ ...slot, pickup_date: istKey(-1) }, pickup).pickup_date).toMatch(/past/);
     expect(validateSkip({ ...slot, pickup_date: istKey(61) }, pickup).pickup_date).toMatch(/within 60 days/);
+  });
+});
+
+describe("a PAN to place an order", () => {
+  const sell: ValidationCtx = { side: "SELL", fulfilment: "STORE_PICKUP", purpose: "LEISURE", grossInr: 1000, usdEquivalent: 10, now };
+  it.each(["Resident Indian", "NRI / PIO / OCI", "Foreign national", undefined])("is needed for Buy and Sell, skipped or not: %s", (residential_status) => {
+    for (const ctx of [buyCourier, sell])
+      for (const [pan, text] of [[undefined, /Enter your PAN/], ["", /Enter your PAN/], ["ABCDE12345", /look like/]] as const) {
+        expect(validateSkip({ pan, residential_status }, ctx).pan).toMatch(text);
+        expect(validateKyc({ ...valid, pan, residential_status }, ctx, new Set(), { placesOrder: true }).fields.pan).toMatch(text);
+      }
+  });
+  it("only there: a later KYC of a foreign national needs none, and a saved one counts", () => {
+    const v = { ...valid, pan: undefined };
+    expect(validateKyc({ ...v, residential_status: "Foreign national" }, buyCourier, new Set()).fields.pan).toBeUndefined();
+    expect(validateKyc(v, buyCourier, new Set(), { placesOrder: true, onFile: ["pan"] }).fields.pan).toBeUndefined();
   });
 });
 

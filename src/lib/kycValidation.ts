@@ -18,7 +18,7 @@ import {
 } from "@/lib/compliance";
 import type { Side } from "@/lib/pricing";
 import { looksMasked } from "@/lib/payIdentity";
-import { INDIAN_PASSPORT_RE, PINCODE_RE } from "@/lib/schemas";
+import { INDIAN_PASSPORT_RE, PAN_RE, PINCODE_RE } from "@/lib/schemas";
 
 export type KycValues = {
   full_name?: string;
@@ -104,6 +104,14 @@ export const FIELD_LABELS: Record<string, string> = {
 
 export const pincodeError = (v: string) => (PINCODE_RE.test(v) ? null : "Enter a valid 6-digit PIN code");
 
+/** Every order needs one, also from an NRI or a foreign national. */
+export const PAN_TO_ORDER = "Enter your PAN to place the order";
+const PAN_FORMAT = "PAN must look like ABCDE1234F";
+const panFormatOk = (pan: string) => PAN_RE.test(pan.trim().toUpperCase());
+
+/** The PAN rule for placing an order, in every mode. */
+export const orderPanError = (pan: string | undefined): string | null => (blank(pan) ? PAN_TO_ORDER : panFormatOk(pan!) ? null : PAN_FORMAT);
+
 const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
 const norm = (s: string | undefined) => (s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -165,12 +173,14 @@ function validateSlot(v: KycValues, c: ValidationCtx, out: Record<string, string
 }
 
 /**
- * "Skip and place order": only the destination, and for Store Pickup the store and pickup date. The
+ * "Skip and place order": only the PAN, the destination, and for Store Pickup the store and pickup date. The
  * travel details are asked on the payment page (lib/travelDetails.ts) or in the KYC, so a departure
  * date already typed in the form plays no part here.
  */
 export function validateSkip(v: KycValues, c: ValidationCtx): Record<string, string> {
   const out: Record<string, string> = {};
+  const pan = orderPanError(v.pan);
+  if (pan) out.pan = pan;
   validateDestination(v, c, out);
   validateSlot({ ...v, travel_date: undefined }, c, out);
   // no departure date to compare with yet, but it can be at most this far away
@@ -181,6 +191,8 @@ export function validateSkip(v: KycValues, c: ValidationCtx): Record<string, str
 
 export type KycOptions = {
   staff?: boolean;
+  /** this form places the order: a PAN is needed whoever it is for */
+  placesOrder?: boolean;
   /** fields with a value on file (shown masked), so an empty one means "keep it" */
   onFile?: readonly string[];
   /** staff only: the order's own pickup date (YYYY-MM-DD), accepted unchanged even if it has passed */
@@ -208,7 +220,8 @@ export function validateKyc(v: KycValues, c: ValidationCtx, docsPresent: Set<str
   }
   if (v.mobile && !/^(\+91)?[6-9]\d{9}$/.test(v.mobile.replace(/\s/g, ""))) fields.mobile = "Enter a valid Indian mobile number";
   if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) fields.email = "Enter a valid email";
-  if (v.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v.pan.toUpperCase())) fields.pan = "PAN must look like ABCDE1234F";
+  if (v.pan && !panFormatOk(v.pan)) fields.pan = PAN_FORMAT;
+  else if (opts.placesOrder && blank(v.pan) && !opts.onFile?.includes("pan")) fields.pan = PAN_TO_ORDER;
   if (v.passport_number && /^indian?$/i.test((v.nationality ?? "").trim()) && !INDIAN_PASSPORT_RE.test(v.passport_number.toUpperCase()))
     fields.passport_number = "Indian passport numbers look like A1234567";
   for (const k of ["passport_number", "payout_account_number"] as const) if (looksMasked(v[k])) fields[k] = `Type the full ${FIELD_LABELS[k].toLowerCase()}`;

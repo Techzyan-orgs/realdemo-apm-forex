@@ -43,7 +43,9 @@ const post = async (route: typeof payRoute, body: Row) => {
   return { status: res.status, body: await res.json() };
 };
 const start = (extra: Row = {}) => post(payRoute, { payer_name: "Asha Verma", payer_confirmed: true, pan: "ABCDE1234F", ...extra });
-const done = (extra: Row = {}) => post(reportRoute, { amount_inr: 47000, ...extra });
+const done = (extra: Row = {}) => post(reportRoute, extra);
+/** from a tab opened before "Done" stopped sending the amount */
+const oldDone = (extra: Row = {}) => done({ amount_inr: 47000, ...extra });
 const staff = { kind: "ADMIN" as const, name: "Owner" };
 const received = (extra: Row = {}) => applyTransition("o1", { type: "PAYMENT_RECEIVED", amountInr: 47000, reference: UTR, ...extra }, staff);
 const notReceived = (report = facts().paymentReport!.version, reason?: string) => applyTransition("o1", { type: "PAYMENT_NOT_RECEIVED", report, reason }, staff);
@@ -71,17 +73,17 @@ afterEach(() => {
 });
 
 describe("UPI link and QR code", () => {
-  const order = { orderRef: "APB-270101-0001", amountInr: 47604 };
-  it("has the shop's details, the exact amount, and the order in tr and the note", () => {
-    expect(upiLink(order)).toBe("upi://pay?pa=8335842778@cnrb&pn=APB%20FOREX%20PRIVATE%20LIMITED&mc=2842&tr=APB2701010001&am=47604.00&cu=INR&tn=APB-270101-0001");
+  const order = { orderRef: "APB-270101-0001" };
+  it("has the shop's details and the order in tr and the note, and no amount", () => {
+    expect(upiLink(order)).toBe("upi://pay?pa=8335842778@cnrb&pn=APB%20FOREX%20PRIVATE%20LIMITED&mc=2842&tr=APB2701010001&cu=INR&tn=APB-270101-0001");
+    expect(upiLink(order)).not.toMatch(/[?&]m?am=/);
   });
   it("mc and tr can each be left out in the config", () => {
     expect(upiLink(order, { ...UPI, merchantCode: null })).not.toContain("mc=");
     const bare = upiLink(order, { ...UPI, merchantCode: null, sendReference: false });
-    expect(bare).toBe("upi://pay?pa=8335842778@cnrb&pn=APB%20FOREX%20PRIVATE%20LIMITED&am=47604.00&cu=INR&tn=APB-270101-0001");
+    expect(bare).toBe("upi://pay?pa=8335842778@cnrb&pn=APB%20FOREX%20PRIVATE%20LIMITED&cu=INR&tn=APB-270101-0001");
   });
-  it("never without an amount (the customer could then type any), and a different tr for each order", () => {
-    for (const amountInr of [0, -1, NaN, Infinity]) expect(() => upiLink({ ...order, amountInr })).toThrow();
+  it("a different tr for each order", () => {
     expect(upiOrderReference("APB-270101-0001")).not.toBe(upiOrderReference("APB-270101-0002"));
   });
   it("draws a QR code inside its quiet zone", () => {
@@ -126,10 +128,27 @@ describe("the customer pays by UPI", () => {
     expect((await done({ reference: "4123 4567 8901" })).body).toEqual({ status: "CHECKING" });
     expect(db.order).toMatchObject({ paymentStatus: "NOT_DUE", status: "PLACED", amountPaidInr: null });
     expect(db.order.paidAt).toBeUndefined();
-    expect(facts().paymentReport).toMatchObject({ state: "CHECKING", amountInr: 47000, payerName: "Asha Verma", reference: UTR, notFoundAt: null });
+    expect(facts().paymentReport).toMatchObject({ state: "CHECKING", amountInr: null, differenceInr: 0, payerName: "Asha Verma", reference: UTR, notFoundAt: null });
     expect(page()).toMatchObject({ canPay: false, paid: false, paymentReported: "CHECKING", nextStep: expect.stringMatching(/checking your payment\. Please do not pay again/) });
-    expect(page().notices[0]).toMatch(/you paid ₹47,000 by UPI.*do not pay again/);
+    expect(page().notices[0]).toMatch(/that you paid by UPI\. .*do not pay again/);
+    expect(page().notices.join()).not.toMatch(/₹/);
+    expect(db.events.at(-1)).toMatchObject({ message: expect.stringMatching(/paid by UPI \(amount not stated\).*order total is INR 47,000/), meta: { amountInr: null, totalInr: 47000 } });
     expect(db.audits.at(-1)).toMatchObject({ action: "order.report_payment", actor: "customer" });
+  });
+  it("Done in a tab opened before this release: its amount is kept, as a stated one", async () => {
+    await start();
+    expect((await oldDone({ amount_inr: 46000 })).body).toEqual({ status: "CHECKING" });
+    expect(facts().paymentReport).toMatchObject({ amountInr: 46000, differenceInr: -1000 });
+    expect(page().notices[0]).toMatch(/you paid ₹46,000 by UPI.*total is now ₹47,000/);
+  });
+  it("the total changed since Done: the customer is told, still without an amount they paid", async () => {
+    await start();
+    await done();
+    expect(toPublicStatus(row(), 47000).notices[0]).not.toMatch(/₹/);
+    db.order.totalInr = 48000;
+    const [notice] = toPublicStatus(row(), 47000).notices;
+    expect(notice).toMatch(/total is now ₹48,000/);
+    expect(notice).not.toMatch(/47,000/);
   });
   it("Done twice, or from a second tab without the number, changes nothing", async () => {
     await start();
@@ -155,7 +174,7 @@ describe("the customer pays by UPI", () => {
     await start();
     expect(await done({ reference: "123" })).toMatchObject({ status: 400, body: { error: { fields: { reference: expect.stringMatching(/12 digits/) } } } });
     expect((await done({ token: "wrong-token" })).status).toBe(404);
-    for (const amount_inr of [0, -5, "47000", undefined]) expect((await done({ amount_inr })).status).toBe(400);
+    for (const amount_inr of [0, -5, "47000"]) expect((await done({ amount_inr })).status).toBe(400);
     expect(facts().paymentReport).toBeNull();
     await done();
     expect(await start()).toMatchObject({ status: 409, body: { error: { code: "PAYMENT_REPORTED" } } });
@@ -230,7 +249,7 @@ describe("staff check the payment", () => {
     expect([facts().balanceDueInr, types()]).toEqual([999.5, ["payment.received", "payment.balance_due"]]);
     expect(db.events[1].message).toMatch(/Amount received differs/);
     Object.assign(db.order, { paymentStatus: "NOT_DUE", amountPaidInr: null, totalInr: 45000 }); // KYC lowered the total after the report
-    expect(facts().paymentReport).toMatchObject({ amountInr: 47000 });
+    expect(facts().paymentReport).toMatchObject({ amountInr: null });
     await received();
     expect(facts()).toMatchObject({ excessPaidInr: 2000, balanceDueInr: 0 });
   });
@@ -313,7 +332,7 @@ it("a customer's report never pays, releases or reopens an order, in any state",
       for (const paymentStatus of ["NOT_DUE", "PENDING", "PAID"])
         for (const extra of [{}, { paymentReportedAt: new Date() }, { paymentReportedAt: new Date(), paymentNotFoundAt: new Date() }]) {
           const m = toMachineOrder({ ...db.order, paymentReportName: "Asha", side, status, paymentStatus, ...extra, kyc: db.kyc } as never);
-          const r = transition(m, { type: "REPORT_PAYMENT", amountInr: 1, reference: UTR });
+          const r = transition(m, { type: "REPORT_PAYMENT", amountInr: null, reference: UTR });
           if (r.ok) expect([r.status, r.paymentStatus, r.paymentMode, r.refundDue]).toEqual([status, paymentStatus, undefined, undefined]);
           else expect(side === "SELL" || paymentStatus === "PAID" || status === "HANDED_OVER").toBe(true);
         }

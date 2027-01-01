@@ -178,11 +178,11 @@ describe("the payment ID and the amount", () => {
   it("has its own ID for each try, and keeps the order ID in the note", () => {
     expect([1, 2, 12].map((n) => upiOrderReference("APB-270102-0001", n))).toEqual(["APB2701020001", "APB2701020001T2", "APB2701020001T12"]);
     expect(upiOrderReference("A".repeat(80), 9999)).toMatch(/^[A-Z0-9]{1,35}$/);
-    const tr = (attempt: number) => new URL(upiLink({ orderRef: "APB-270102-0001", amountInr: 47000, attempt })).searchParams;
+    const tr = (attempt: number) => new URL(upiLink({ orderRef: "APB-270102-0001", attempt })).searchParams;
     expect([tr(2).get("tr"), tr(2).get("tn")]).toEqual(["APB2701020001T2", tr(1).get("tn")]);
-    expect(tr(1).get("tr")).toBe(new URL(upiLink({ orderRef: "APB-270102-0001", amountInr: 47000 })).searchParams.get("tr"));
+    expect(tr(1).get("tr")).toBe(new URL(upiLink({ orderRef: "APB-270102-0001" })).searchParams.get("tr"));
   });
-  it("keeps the amount the customer saw and tells staff the difference", () => {
+  it("a report from an older page: keeps the amount the customer saw and tells staff the difference", () => {
     const open = { status: "PLACED", paymentStatus: "NOT_DUE", paymentReference: null, amountPaidInr: null, totalInr: 50000, paymentAttempt: 1 };
     expect(run(open, report(null, 1))).toMatchObject({ ok: true, message: expect.stringMatching(/47,000.*order total is INR 50,000/) });
     const o = { ...open, paymentReportedAt: T, paymentReportedInr: 47000 };
@@ -190,9 +190,16 @@ describe("the payment ID and the amount", () => {
     expect(texts(o)).toMatch(/paid ₹\s?47,000[\s\S]*total is now ₹\s?50,000/);
     expect(paymentFacts(order({ ...o, totalInr: 47000 })).paymentReport!.differenceInr).toBe(0);
   });
-  it("accepts a report with or without the try, from an old page", () => {
+  it("Done on a page whose order staff recorded meanwhile: another payment, without an amount", () => {
+    const r = run({ paymentAttempt: 2 }, { type: "REPORT_PAYMENT", amountInr: null, reference: "512345678901", attempt: 1 });
+    expect(r).toMatchObject({ ok: true, message: expect.stringMatching(/another payment by UPI \(amount not stated\)/) });
+    const shown = texts({ paymentReportedAt: T, paymentReportedInr: null, paymentLateReport: "CHECKING" });
+    expect(shown).toMatch(/about another UPI payment\. Our team/);
+  });
+  it("accepts a report with or without the amount and the try", () => {
     const b = { token: "a-valid-token", amount_inr: 47000 };
     expect(payReportSchema.safeParse(b).success).toBe(true);
+    expect(payReportSchema.safeParse({ token: b.token, attempt: 1 }).data).toEqual({ token: b.token, attempt: 1, reference: null });
     expect(payReportSchema.safeParse({ ...b, attempt: 2 }).data?.attempt).toBe(2);
     for (const attempt of [0, -1, 1.5, "2"]) expect(payReportSchema.safeParse({ ...b, attempt }).success).toBe(false);
   });

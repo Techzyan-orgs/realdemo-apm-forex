@@ -71,9 +71,12 @@ export type PaymentReport = {
   state: "CHECKING" | "NOT_FOUND";
   /** ISO time of the last "Done" */
   reportedAt: string;
-  /** the amount the customer saw and was asked to pay; the order total can have changed since */
-  amountInr: number;
-  /** amountInr minus the order total now: not 0 if the page showed an older amount, or the total changed since. Always 0 for an extra payment. */
+  /**
+   * null: not stated ("Done" does not ask), so never show an amount as paid. A number on another payment of a paid
+   * order, and on a report from before this change: what the page asked them to pay.
+   */
+  amountInr: number | null;
+  /** amountInr minus the order total now: not 0 if the page showed an older amount, or the total changed since. 0 if not stated, and for an extra payment. */
   differenceInr: number;
   /** the name given on the payment page */
   payerName: string | null;
@@ -155,13 +158,13 @@ function paymentReport(o: PaymentRow, unverified: boolean): PaymentReport | null
   const late = o.paymentStatus === "PAID";
   const extra = late && !unverified;
   if (o.side !== "BUY" || !o.paymentReportedAt || (late && !o.paymentLateReport)) return null;
-  const amountInr = Number(o.paymentReportedInr ?? o.totalInr);
+  const amountInr = o.paymentReportedInr == null ? null : Number(o.paymentReportedInr);
   return {
     extra,
     state: (late ? o.paymentLateReport === "NOT_FOUND" : o.paymentNotFoundAt) ? "NOT_FOUND" : "CHECKING",
     reportedAt: o.paymentReportedAt.toISOString(),
     amountInr,
-    differenceInr: extra ? 0 : round2(amountInr - Number(o.totalInr)),
+    differenceInr: extra || amountInr === null ? 0 : round2(amountInr - Number(o.totalInr)),
     payerName: o.paymentReportName ?? null,
     reference: o.paymentReportRef ?? null,
     notFoundAt: o.paymentNotFoundAt?.toISOString() ?? null,
@@ -169,6 +172,10 @@ function paymentReport(o: PaymentRow, unverified: boolean): PaymentReport | null
     version: `${o.paymentReportedAt.getTime()}.${o.paymentReportRef ?? ""}`,
   };
 }
+
+/** Has the order total changed since the customer reported their payment? `reportTotalInr`: what it was then, if they did not say how much they paid. */
+export const reportTotalChanged = (r: Pick<PaymentReport, "amountInr" | "differenceInr"> | null, totalInr: number, reportTotalInr: number | null) =>
+  !!r && (r.amountInr === null ? reportTotalInr !== null && reportTotalInr !== totalInr : r.differenceInr !== 0);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 

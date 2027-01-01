@@ -57,9 +57,12 @@ test("Store pickup: Optional notice, fulfilment switch toggles notices/markers, 
   await expect(page.locator('[name="full_name"]')).toHaveValue("Ravi Kumar");
   await expect(page.getByTestId("notice-store")).toBeVisible();
 
-  // skip needs the pickup slot, but no travel details
+  // skip needs the PAN and the pickup slot, but no travel details
   await page.getByTestId("skip-banner").click();
   await expect(page).toHaveURL(/\/checkout\/kyc/);
+  await expect(page.getByTestId("order-pan")).toContainText("Enter your PAN to place the order");
+  await expect(page.getByTestId("order-no-pan")).toContainText("you cannot order online without one");
+  await page.locator('[name="pan"]').fill("ABCDE1234F");
   await page.locator('[name="pickup_date"]').fill(day(3));
   await page.getByTestId("skip-banner").click();
   await confirmOtp(page);
@@ -80,6 +83,7 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
   await expect(page.getByTestId("documents-later-list")).toContainText("Address proof");
   await page.locator('[name="travel_date"]').fill(day(12));
   await page.locator('[name="full_name"]').fill("Asha Verma");
+  await page.locator('[name="pan"]').fill("abcde1234f");
   await page.getByTestId("skip-banner").click();
   await confirmOtp(page);
   await page.waitForURL(/\/order\/APB-/);
@@ -87,7 +91,7 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
   await expect(page.getByTestId("next-step")).toContainText("the courier checks them at your door");
   await expect(page.getByTestId("documents-later-list")).toContainText("Recent photograph");
 
-  // pay before KYC: travel details first (kept from checkout), then a mandatory PAN, with a way out for those who have none
+  // pay before KYC: travel details first (kept from checkout); the PAN is the one given with the order
   const orderUrl = page.url();
   await page.goto((await page.getByTestId("pay-now").getAttribute("href"))!);
   await expect(page.getByTestId("pay-travel")).toContainText("United States");
@@ -98,8 +102,8 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
   await page.getByTestId("address-city").fill("Kolkata");
   await page.getByTestId("address-state").fill("West Bengal");
   await page.getByTestId("address-pincode").fill("700064");
-  await expect(page.getByTestId("pay-no-pan")).toContainText("Complete your KYC first");
-  await page.getByTestId("pay-pan").fill("ABCDE1234F");
+  await expect(page.getByTestId("pay-pan")).toHaveCount(0);
+  await expect(page.getByTestId("pay-pan-on-file")).toHaveValue("ABXXXXXX4F");
   await page.getByTestId("pay-name").fill("Asha Verma");
   await page.getByTestId("pay-confirm").check();
   await page.getByTestId("pay-submit").click();
@@ -120,6 +124,7 @@ test("Courier order: Skip lists the documents still needed and keeps typed detai
 test("OTP: a wrong code or a closed dialog places nothing and keeps the form; the server refuses an unverified order", async ({ page }) => {
   await goToCheckout(page, "COURIER", { currency: "USD", amount: "250", mobile: "9855556666" });
   await page.locator('[name="full_name"]').fill("Asha Verma");
+  await page.locator('[name="pan"]').fill("ABCDE1234F");
   await upload(page, ["PASSPORT_FRONT"]);
 
   const refused = page.waitForResponse("**/api/otp/verify");
@@ -153,6 +158,7 @@ test("OTP: a wrong code or a closed dialog places nothing and keeps the form; th
 
 test("Track Order: wrong mobile -> generic not-found; correct mobile -> timeline", async ({ page }) => {
   await goToCheckout(page, "STORE_PICKUP", { currency: "GBP", amount: "100", mobile: "9833334444", country: "GB" });
+  await page.locator('[name="pan"]').fill("ABCDE1234F");
   await page.locator('[name="pickup_date"]').fill(day(2));
   await page.getByTestId("skip-place-order").click();
   await confirmOtp(page);
@@ -189,7 +195,7 @@ test("order page requires the signed token", async ({ page, request }) => {
   await expect(page.getByTestId("order-locked")).toBeVisible();
 });
 
-test("typed PAN and passport number are not sent anywhere before the KYC is submitted", async ({ page }) => {
+test("typed PAN and passport number are not sent anywhere before the order is placed", async ({ page }) => {
   const bodies: string[] = [];
   page.on("request", (r) => bodies.push(`${r.url()} ${r.postData() ?? ""}`));
   await goToCheckout(page, "COURIER", { currency: "USD", amount: "350", mobile: "9866667777" });
