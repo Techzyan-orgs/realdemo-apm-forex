@@ -49,7 +49,7 @@ export async function getReviewsForDisplay(): Promise<ReviewsPayload> {
     id: `google-${i + 1}`,
     source: "GOOGLE",
     authorName: r.authorName,
-    authorPhotoUrl: null,
+    authorPhotoUrl: r.photo ?? null,
     authorUri: null,
     rating: r.rating,
     text: r.text,
