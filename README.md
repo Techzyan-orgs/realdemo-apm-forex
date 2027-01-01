@@ -166,6 +166,8 @@ order: the payee in `src/config/upi.ts`, the exact amount and the order ID. The 
 - `POST /api/orders/[ref]/pay` saves the payer name (`paymentReportName`) and answers `SHOW_UPI`.
 - `POST /api/orders/[ref]/pay/report` ("Done", with an optional 12-digit UPI reference) runs `REPORT_PAYMENT`. Pressing
   it again changes nothing, except that a reference can be added or corrected.
+- The rule that the traveller pays from their own bank account is shown above the QR code; all its wording is in
+  `src/config/ownAccount.ts`. A different name is not blocked (spellings differ), but staff must confirm it.
 - Staff run `PAYMENT_RECEIVED` (amount and reference as in their UPI app; works without a report, and on a cancelled
   order, which then shows a refund due) or `PAYMENT_NOT_RECEIVED` (the customer is told, and can report again).
 - All three are in `src/lib/orderMachine.ts`, each with an order event and an audit row. `paymentFacts()` gives the open

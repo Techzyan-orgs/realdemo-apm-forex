@@ -1,6 +1,7 @@
 /** Shapes shared by admin lists, SSE events and the customer timeline. Never include raw KYC data here. */
 import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
+import { OWN_ACCOUNT } from "@/config/ownAccount";
 import { prisma, num } from "@/lib/db";
 import { formatDate, formatDateTime, formatInr, maskId } from "@/lib/format";
 import { formatAddress, needsAddress } from "@/lib/deliveryAddress";
@@ -239,7 +240,7 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     ...(noCash ? [`Cash cannot be accepted for this order: the limit is ${formatInr(COMPLIANCE.pay.cashAcceptanceLimitInr, 0)} in total over ${COMPLIANCE.pay.aggregationWindowDays} days. Pay online, or by card, UPI or cheque/DD at the store.`] : []),
     ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. We received less than the order total, or the details in your KYC changed the tax (TCS) after you paid. Our team will contact you to collect it before we hand over your order.`] : []),
     ...(money.excessPaidInr ? [`You paid ${formatInr(money.excessPaidInr, 0)} more than is due, or the details in your KYC lowered the tax (TCS) after you paid. Our team will contact you to return it.`] : []),
-    ...(money.payerCheck === "MISMATCH" && status !== "CANCELLED" ? ["The name given at payment is different from the name on your KYC. Our team will check this with you before we hand over your order."] : []),
+    ...(money.payerCheck === "MISMATCH" && status !== "CANCELLED" ? [OWN_ACCOUNT.nameDiffersPaid] : []),
     // never the reference: this also goes to Track Order (the order page adds it)
     ...(money.refundSentAt ? [`Refund sent: ${formatInr(money.refundSentInr, 0)} on ${formatDate(money.refundSentAt)}.`] : []),
     ...(money.refundDue ? [`Refund due: ${formatInr(money.refundDueInr, 0)}. Our team is arranging it and will contact you.`] : []),

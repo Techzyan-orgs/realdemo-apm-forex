@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { COMPLIANCE } from "@/config/compliance";
+import { OWN_ACCOUNT } from "@/config/ownAccount";
 import { istDateKey, type Fulfilment } from "@/lib/compliance";
 import { ADDRESS_KEYS, addressErrors, type AddressErrors, type AddressInput } from "@/lib/deliveryAddress";
 import { documentsHowTo } from "@/lib/documentsCopy";
@@ -22,7 +23,7 @@ const noop = () => () => {};
  * Last step before payment: travel details and, for Courier, the delivery address (only if the order
  * has none) -> PAN (only if none is on file) -> full name -> "Proceed to pay". Can come before KYC.
  * By UPI the page then shows the QR code of the order (UpiPayment.tsx).
- * PAY-2: a name that differs from the KYC is accepted here, and staff check it before hand-over.
+ * PAY-2: a name that differs from the KYC is not blocked (spellings differ), but staff check it before hand-over.
  */
 export function PayForm({
   orderRef,
@@ -109,7 +110,7 @@ export function PayForm({
   const pay = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!travelReady || !addressReady || !panReady || !nameReady) return;
-    if (!confirmed) return setErr({ message: "Confirm that the payment is from your own account.", field: "confirm" });
+    if (!confirmed) return setErr({ message: OWN_ACCOUNT.checkboxMissing, field: "confirm" });
     setBusy(true);
     setErr(null);
     try {
@@ -232,13 +233,17 @@ export function PayForm({
             }}
             className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--accent)]"
             aria-invalid={err?.field === "confirm"}
-            aria-describedby="pay-confirm-err"
+            aria-describedby="pay-confirm-rule pay-confirm-err"
             data-testid="pay-confirm"
           />
           <span>
-            I confirm this payment is made from my own bank account{provider === "upi" ? "" : " or card"}.<span className="text-danger">*</span>
+            {OWN_ACCOUNT.checkbox}
+            <span className="text-danger">*</span>
           </span>
         </label>
+        <p id="pay-confirm-rule" className="ml-8 mt-1 text-sm font-medium text-ink" data-testid="pay-own-account">
+          {OWN_ACCOUNT.short}
+        </p>
         <p id="pay-confirm-err" aria-live="polite" className={err?.field === "confirm" ? "ml-8 mt-1 text-xs text-danger" : "sr-only"}>
           {err?.field === "confirm" ? err.message : ""}
         </p>
@@ -330,7 +335,7 @@ export function PayForm({
       )}
       {nameDiffers && (
         <p role="status" className="rounded-xl bg-warn-soft p-3 text-sm text-ink" data-testid="pay-name-differs">
-          This is different from the name on your KYC. You can still pay, but our team will check it with you before we hand over your order.
+          {OWN_ACCOUNT.nameDiffers}
         </p>
       )}
       {err && !err.field && (

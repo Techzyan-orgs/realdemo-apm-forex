@@ -2,6 +2,7 @@
  * Shared zod schemas: used by react-hook-form on the client and by API routes on the server.
  * Status fields are plain strings in the DB and validated here (Postgres/SQLite portable).
  */
+import { OWN_ACCOUNT } from "@/config/ownAccount";
 import { cleanUpiReference, upiReferenceError } from "@/lib/upi";
 import { z } from "zod";
 import { PURPOSE_CODES } from "@/data/purposes";
@@ -286,7 +287,7 @@ export const payStartSchema = z.object({
   travel_date: optDate,
   return_date: optDate,
   ticket_number: z.string().trim().max(60, "Use up to 60 characters").toUpperCase().optional().transform((v) => v || undefined),
-  payer_confirmed: z.literal(true, { message: "Confirm the payment is from your own account" }),
+  payer_confirmed: z.literal(true, { message: OWN_ACCOUNT.checkboxMissing }),
 });
 
 /** "Done" on the payment page, or a UPI reference added later. The amount is what the page asked the customer to pay. */

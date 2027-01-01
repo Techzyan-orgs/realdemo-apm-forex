@@ -67,6 +67,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
               token={token}
               amountInr={amountInr}
               payerName={order.paymentReportName ?? ""}
+              kycName={order.kyc?.fullName ?? ""}
               editHref={`${here}&edit=1`}
               upi={link ? { upiId: UPI.upiId, payeeName: UPI.payeeName, link, qr: qrShape(link) } : null}
               closedNote={ready ? null : closedNote}

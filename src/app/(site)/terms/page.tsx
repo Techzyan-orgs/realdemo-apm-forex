@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal/LegalPage";
+import { OWN_ACCOUNT } from "@/config/ownAccount";
 import { getBusinessDetails } from "@/lib/business";
 import { SITE, SUPPORT_PHONES } from "@/lib/site";
 
@@ -8,7 +9,7 @@ export const metadata: Metadata = { title: "Terms of Service", alternates: { can
 export default async function TermsPage() {
   const biz = await getBusinessDetails();
   return (
-    <LegalPage title="Terms of Service" updated="31 December 2026">
+    <LegalPage title="Terms of Service" updated="1 January 2027">
       <p>
         These terms govern orders placed with {SITE.legalName}, an RBI-authorised money changer ({SITE.licenceType}, licence no. {biz.rbiLicenceNo}; CIN {biz.cin}; GSTIN {biz.gstin}),
         through this website.
@@ -23,7 +24,7 @@ export default async function TermsPage() {
         <li>Original documents must be shown at hand-over; forex is handed only to the applicant in person. If the documents are missing or do not match, the order is not handed over.</li>
       </ul>
       <h2>Payments</h2>
-      <p>Payments must come from the applicant&apos;s own bank account or card. A UPI payment made on this website counts as received once we have checked it in our account. If the payer&apos;s name differs from the KYC, we check it with you before handing over the order. If your KYC changes the tax (TCS) on an order you have already paid, the difference is settled before hand-over. Cash is accepted only within RBI limits.</p>
+      <p>{OWN_ACCOUNT.terms} A UPI payment made on this website counts as received once we have checked it in our account. If your KYC changes the tax (TCS) on an order you have already paid, the difference is settled before hand-over. Cash is accepted only within RBI limits.</p>
       <h2>Cancellations</h2>
       <p>If we cancel an order you have paid for, for example because your documents could not be approved, a refund is arranged. To cancel an order, or to ask about a refund, please contact the store: {SUPPORT_PHONES.join(" or ")}, {SITE.email}.</p>
       <h2>Governing law</h2>

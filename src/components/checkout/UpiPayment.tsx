@@ -1,5 +1,5 @@
 "use client";
-import { CheckCheck, Clock, Download, Loader2, Smartphone } from "lucide-react";
+import { CheckCheck, Clock, Download, Loader2, Smartphone, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +7,9 @@ import { Button, buttonClass } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Field, Input } from "@/components/ui/Field";
 import { StorePhones } from "@/components/ui/StorePhones";
+import { OWN_ACCOUNT } from "@/config/ownAccount";
 import { formatInr } from "@/lib/format";
+import { isKycName } from "@/lib/payIdentity";
 import type { QrShape } from "@/lib/qr";
 import { cleanUpiReference, upiReferenceError } from "@/lib/upi";
 
@@ -16,6 +18,8 @@ type Props = {
   token: string;
   amountInr: number;
   payerName: string;
+  /** from the KYC; empty before it */
+  kycName: string;
   /** opens the details form again */
   editHref: string;
   /** null: the order cannot be paid online now, but money may already be on its way. `closedNote` says why. */
@@ -98,8 +102,9 @@ export function UpiPayment(p: Props) {
   );
 }
 
-function PayByUpi({ orderRef, amountInr, payerName, editHref, upi }: Props & { upi: NonNullable<Props["upi"]> }) {
+function PayByUpi({ orderRef, amountInr, payerName, kycName, editHref, upi }: Props & { upi: NonNullable<Props["upi"]> }) {
   const [saveFailed, setSaveFailed] = useState(false);
+  const nameDiffers = !!kycName && !isKycName(payerName, kycName);
   const row = (label: string, value: string, copy?: { value: string; label: string; testid: string }) => (
     <div className="flex items-center justify-between gap-3 py-2">
       <div className="min-w-0">
@@ -115,6 +120,21 @@ function PayByUpi({ orderRef, amountInr, payerName, editHref, upi }: Props & { u
         1. Pay with any UPI app
       </h2>
       <p className="mt-1 text-sm text-ink-muted">The amount and the order ID are filled in. Check that your app shows the name below before you pay.</p>
+
+      <div role="note" aria-labelledby="own-account" className="mt-4 rounded-xl border-2 border-warn bg-warn-soft p-4 text-sm text-ink" data-testid="upi-own-account">
+        <h3 id="own-account" className="flex items-start gap-2 text-base font-bold leading-snug">
+          <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-warn" aria-hidden /> {OWN_ACCOUNT.heading}
+        </h3>
+        <p className="mt-2">{OWN_ACCOUNT.body}</p>
+        <p className="mt-2 [overflow-wrap:anywhere]">
+          Traveller: <strong data-testid="upi-traveller">{kycName || payerName}</strong>
+        </p>
+        {nameDiffers && (
+          <p className="mt-2 [overflow-wrap:anywhere]" data-testid="upi-name-differs">
+            Name given for this payment: <strong>{payerName}</strong>. {OWN_ACCOUNT.nameDiffers}
+          </p>
+        )}
+      </div>
 
       {/* always black on white, so that every camera can read it */}
       <svg viewBox={`0 0 ${upi.qr.size} ${upi.qr.size}`} role="img" aria-label={`UPI QR code to pay ${formatInr(amountInr, 0)} for order ${orderRef}`} shapeRendering="crispEdges" className="mx-auto mt-4 w-full max-w-64 rounded-xl border border-line" data-testid="upi-qr">
@@ -147,7 +167,7 @@ function PayByUpi({ orderRef, amountInr, payerName, editHref, upi }: Props & { u
         {row("Note / message", orderRef, { value: orderRef, label: "Copy order ID", testid: "upi-copy-note" })}
       </dl>
       <p className="border-t border-line pt-3 text-sm text-ink-muted">
-        Paying from the bank account of <strong className="font-semibold text-ink" data-testid="upi-payer">{payerName}</strong>.{" "}
+        Name given for this payment: <strong className="font-semibold text-ink" data-testid="upi-payer">{payerName}</strong>.{" "}
         <Link href={editHref} className="font-medium text-accent underline underline-offset-2" data-testid="upi-edit">
           Change
         </Link>
