@@ -101,20 +101,20 @@ describe("orderActions", () => {
   });
 
   it("offers payer, balance and cancel actions with what the dialogs must show", () => {
-    expect(orderActions(row())).toMatchObject({ confirmPayer: null, withdrawPayer: null, settle: null, cancel: { refundInr: 50000, dispatched: false } });
+    expect(orderActions(row())).toMatchObject({ confirmPayer: null, withdrawPayer: null, settle: null, cancel: { refundInr: 50000, dispatched: false, paymentToCheck: false } });
     expect(orderActions(row(mismatch)).confirmPayer).toEqual({ payerName: "Ravi Kumar", kycName: "Asha Verma" });
     expect(orderActions(row({ ...mismatch, payerMatchesApplicant: true }))).toMatchObject({ confirmPayer: null, withdrawPayer: { payerName: "Ravi Kumar" } });
     expect(orderActions(row({ totalInr: 52500.5 })).settle).toEqual({ kind: "COLLECT", amountInr: 2500.5 });
     expect(orderActions(row({ totalInr: 48000 })).settle).toEqual({ kind: "RETURN", amountInr: 2000 });
-    expect(orderActions(row({ status: "PLACED", paymentStatus: "NOT_DUE" })).cancel).toEqual({ refundInr: 0, dispatched: false });
-    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, departurePassed: null, doorCheck: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null, customerLink: false });
+    expect(orderActions(row({ status: "PLACED", paymentStatus: "NOT_DUE" })).cancel).toEqual({ refundInr: 0, dispatched: false, paymentToCheck: false });
+    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, departurePassed: null, doorCheck: null, paymentReceived: { totalInr: 50000, report: null, afterCancel: true }, paymentNotReceived: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null, customerLink: false });
   });
 
   it("offers the refund only on a cancelled, paid order until it is recorded as sent", () => {
     expect(orderActions(row()).refund).toBeNull();
     // what was paid counts, not the total; both names, because the money goes back to the payer
     expect(orderActions(row({ ...cancelled, ...mismatch, totalInr: 52000 }))).toEqual({
-      release: null, departurePassed: null, doorCheck: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null,
+      release: null, departurePassed: null, doorCheck: null, paymentReceived: null, paymentNotReceived: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null,
       refund: { amountInr: 50000, customer: "Asha Verma", payer: "Ravi Kumar" },
       customerLink: true,
     });

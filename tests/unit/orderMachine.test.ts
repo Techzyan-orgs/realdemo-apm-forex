@@ -3,7 +3,7 @@ import { canPayOnline, canSubmitKyc, documentsAtDoor, toMachineOrder, transition
 
 const base: MachineOrder = {
   side: "BUY", status: "KYC_SUBMITTED", fulfilment: "COURIER", paymentStatus: "NOT_DUE", kycStatus: "SUBMITTED",
-  originalsSighted: false, dispatched: false, travelMissing: false, addressMissing: false, payerMismatch: false, balanceInr: 0, refundDueInr: 0, refundSent: false,
+  originalsSighted: false, dispatched: false, travelMissing: false, addressMissing: false, payerMismatch: false, balanceInr: 0, refundDueInr: 0, refundSent: false, paymentStarted: false, paymentReport: null,
 };
 const handOver = { type: "HAND_OVER" as const, originalsSighted: true, inPerson: true, cashAtStoreAllowed: true };
 const dispatch = { type: "DISPATCH" as const, courierName: "BlueDart", awb: "AWB123" };

@@ -29,7 +29,7 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `NEXT_PUBLIC_SITE_URL` | the Vercel URL, e.g. `https://apb-forex-demo.vercel.app` |
    | `NEXT_PUBLIC_*` contact values | as in `.env.example` |
    | `SHOW_SAMPLE_REVIEWS` | `true` (otherwise the reviews section is empty) |
-   | `PAYMENT_PROVIDER` | `mock` |
+   | `PAYMENT_PROVIDER` | `upi`, or leave it as it is: on Vercel `mock` and an empty value also mean `upi` (see "Payment by UPI") |
    | `OTP_PROVIDER` | `off`, or leave it as it is: on Vercel `demo` and an empty value also mean `off` (no codes, see "Real customers before real SMS"). `startmessaging` sends real SMS (see "Switching to real SMS") |
    | `STARTMESSAGING_API_KEY` | only with `startmessaging`: the key from their dashboard, marked **Sensitive** |
    | `OTP_DAILY_LIMIT` | only with `startmessaging`: most SMS in 24 hours, over all customers. `500` when unset |
@@ -57,7 +57,8 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 3. Keep `/admin` open in one window. In another (or a phone): place a Store Pickup order with
    "Skip and place order" → it appears on the dashboard within ~12 s and the sound plays.
 4. Place a Courier order with full KYC and photo uploads → open it in admin → document previews load
-   (served from Blob through the guarded route) → approve KYC → mock payment → dispatch.
+   (served from Blob through the guarded route) → approve KYC → pay (see
+   "Payment by UPI"; to test without money, press Done without paying, then "not received" in the admin).
 5. Request a callback from the site → it shows in the Callbacks panel within ~12 s.
 6. Admin → Business details: change and save a value → footer shows it; change it back.
 7. Download the KYC dossier PDF and the CSV export from Order History.
@@ -79,6 +80,27 @@ set `OTP_PROVIDER` = `off` and redeploy.
 
 Limits: 5 orders per number and 30 per internet address in an hour. Use the bot check below as well: without codes
 it is what stops scripts from placing orders.
+
+## Payment by UPI
+Nothing to set: on Vercel, `PAYMENT_PROVIDER` = `mock` (or empty) means **UPI**. The customer sees a QR code with the
+exact amount and the order ID, pays in their UPI app and presses **Done**. **Done does not mark the order paid.** Staff
+look for the payment in the shop's UPI app and then record it as received (amount and reference as shown there), or as
+not received. Check the amount that arrived, not only that something arrived: the amount on the order is what the
+customer was shown.
+
+- **Release it together with the admin buttons** for "payment received" and "not received". Without them nobody can
+  mark a UPI order paid.
+- **Database:** the release adds six empty columns to `orders` (`20270101120000_payment_report`). The version
+  before it keeps working with them.
+- **Before customers use it, make one small real payment.** Place a small order, pay from a phone in the way customers
+  will (scan the code from a computer, and use "Open UPI app" and a saved QR code on the phone), press Done and record
+  it in the admin. Check that the payee name and the amount are right and that the order ID can be seen in the shop's
+  app. If the payment is refused, or needs a different payee, change `src/config/upi.ts`: `merchantCode: null` leaves
+  out `mc`, `sendReference: false` leaves out `tr`. Then test again.
+- **Banks and apps limit UPI amounts**, and the limits differ. The page tells customers to call or to pay at the store
+  if their app refuses. They should not split a payment.
+- **Orders paid online before this release:** with `mock` the site marked them paid without any money. Their payment
+  reference starts with `mock_`. Check each one against the bank account before handing over forex.
 
 ## Switching to real SMS (StartMessaging)
 1. **Approval received.** At https://app.startmessaging.com: create the account, verify the mobile number and

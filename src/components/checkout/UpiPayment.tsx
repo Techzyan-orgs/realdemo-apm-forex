@@ -1,0 +1,267 @@
+"use client";
+import { CheckCheck, Clock, Download, Loader2, Smartphone } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { Button, buttonClass } from "@/components/ui/Button";
+import { CopyButton } from "@/components/ui/CopyButton";
+import { Field, Input } from "@/components/ui/Field";
+import { StorePhones } from "@/components/ui/StorePhones";
+import { formatInr } from "@/lib/format";
+import type { QrShape } from "@/lib/qr";
+import { cleanUpiReference, upiReferenceError } from "@/lib/upi";
+
+type Props = {
+  orderRef: string;
+  token: string;
+  amountInr: number;
+  payerName: string;
+  /** opens the details form again */
+  editHref: string;
+  /** null: the order cannot be paid online now, but money may already be on its way. `closedNote` says why. */
+  upi: { upiId: string; payeeName: string; link: string; qr: QrShape } | null;
+  closedNote: string | null;
+  /** what the customer told us; reportedAt is already formatted for display */
+  report: { state: "CHECKING" | "NOT_FOUND"; reportedAt: string; amountInr: number; reference: string | null } | null;
+};
+
+/**
+ * Paying by UPI: the QR code of this order, then "Done". The site cannot see the money, so "Done" only tells the
+ * staff to look. While they do, the page shows no QR code, so that nobody pays twice.
+ */
+export function UpiPayment(p: Props) {
+  const checking = p.report?.state === "CHECKING";
+  const heading = useRef<HTMLHeadingElement>(null);
+  const was = useRef(checking);
+  useEffect(() => {
+    if (checking && !was.current) {
+      heading.current?.focus();
+      heading.current?.scrollIntoView({ block: "center" });
+    }
+    was.current = checking;
+  }, [checking]);
+
+  if (checking)
+    return (
+      <div className="space-y-5" data-testid="upi-checking">
+        <div className="rounded-2xl bg-accent-soft p-5">
+          <h2 ref={heading} tabIndex={-1} className="flex items-center gap-2 font-display text-lg font-semibold text-ink focus:outline-none">
+            <Clock className="h-5 w-5 shrink-0 text-accent" /> We are checking your payment
+          </h2>
+          <p className="mt-2 text-sm text-ink">
+            You told us on <span data-testid="upi-reported-at">{p.report!.reportedAt}</span> that you paid <strong className="num">{formatInr(p.report!.amountInr, 0)}</strong>.
+          </p>
+          <p className="mt-2 text-sm font-semibold text-ink">Please do not pay again.</p>
+          <p className="mt-2 text-sm text-ink">
+            Our team looks for the payment in our bank account. Your order page shows &quot;Payment received&quot; once we have found it. Open it again later to see the result.
+          </p>
+        </div>
+        <ReportForm key={p.report!.reference ?? ""} {...p} mode="REFERENCE" amountInr={p.report!.amountInr} />
+        <p className="text-sm text-ink-muted">
+          Pressed Done by mistake, or have a question? Call us on <StorePhones />.
+        </p>
+      </div>
+    );
+
+  return (
+    <div className="space-y-5">
+      {p.closedNote && (
+        <p className="text-sm text-ink-muted" data-testid="pay-unavailable">
+          {p.closedNote}
+        </p>
+      )}
+      {p.report && (
+        <div className="rounded-2xl bg-warn-soft p-4 text-sm text-ink" role="status" data-testid="upi-not-found">
+          <p className="font-semibold">We could not find your payment of {formatInr(p.report.amountInr, 0)}</p>
+          <p className="mt-1">
+            If the money left your account, <strong>do not pay again</strong>. Enter the UPI reference number below and press Done, or call us on <StorePhones />.
+          </p>
+          {p.upi && <p className="mt-1">If your UPI app shows that the payment failed, you can pay again now.</p>}
+        </div>
+      )}
+      {p.upi && <PayByUpi {...p} upi={p.upi} />}
+      <section aria-labelledby="upi-done" className="rounded-2xl border border-line p-4">
+        <h2 id="upi-done" className="font-display text-base font-semibold text-ink">
+          {p.upi ? "2. After you have paid" : "Already paid by UPI for this order?"}
+        </h2>
+        <p className="mt-1 text-sm text-ink-muted">Press Done only when your UPI app shows that the payment was successful. We then check it and confirm your order.</p>
+        <div className="mt-4">
+          <ReportForm {...p} mode="DONE" amountInr={p.upi ? p.amountInr : (p.report?.amountInr ?? p.amountInr)} />
+        </div>
+      </section>
+      {p.upi && (
+        <p className="text-sm text-ink-muted" data-testid="upi-refused-help">
+          <strong className="font-semibold text-ink">Does your UPI app refuse the amount?</strong> Banks and apps have different limits. Do not split the payment. Call us on <StorePhones />, or pay at our store.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PayByUpi({ orderRef, amountInr, payerName, editHref, upi }: Props & { upi: NonNullable<Props["upi"]> }) {
+  const [saveFailed, setSaveFailed] = useState(false);
+  const row = (label: string, value: string, copy?: { value: string; label: string; testid: string }) => (
+    <div className="flex items-center justify-between gap-3 py-2">
+      <div className="min-w-0">
+        <dt className="text-xs text-ink-muted">{label}</dt>
+        <dd className="num text-sm font-semibold text-ink [overflow-wrap:anywhere]">{value}</dd>
+      </div>
+      {copy && <CopyButton value={copy.value} label={copy.label} data-testid={copy.testid} />}
+    </div>
+  );
+  return (
+    <section aria-labelledby="upi-pay" className="rounded-2xl border border-line p-4">
+      <h2 id="upi-pay" className="font-display text-base font-semibold text-ink">
+        1. Pay with any UPI app
+      </h2>
+      <p className="mt-1 text-sm text-ink-muted">The amount and the order ID are filled in. Check that your app shows the name below before you pay.</p>
+
+      {/* always black on white, so that every camera can read it */}
+      <svg viewBox={`0 0 ${upi.qr.size} ${upi.qr.size}`} role="img" aria-label={`UPI QR code to pay ${formatInr(amountInr, 0)} for order ${orderRef}`} shapeRendering="crispEdges" className="mx-auto mt-4 w-full max-w-64 rounded-xl border border-line" data-testid="upi-qr">
+        <rect width="100%" height="100%" fill="#fff" />
+        <path d={upi.qr.path} fill="#000" />
+      </svg>
+
+      <div className="mt-4 grid gap-2">
+        {/* only useful on a phone: a computer has no UPI app to open. Hidden by the wrapper, as a button sets its own display */}
+        <div className="hidden pointer-coarse:grid">
+          <a href={upi.link} className={buttonClass("primary", "md")} data-testid="upi-open">
+            <Smartphone className="h-4 w-4" /> Open UPI app
+          </a>
+        </div>
+        <Button variant="secondary" onClick={() => void saveQr(upi.qr, [`${formatInr(amountInr, 0)} · ${orderRef}`, upi.payeeName, upi.upiId], `${orderRef}-UPI.png`).then((ok) => setSaveFailed(!ok))} data-testid="upi-save-qr">
+          <Download className="h-4 w-4" /> Save QR code
+        </Button>
+        <p aria-live="polite" className={saveFailed ? "text-xs text-danger" : "sr-only"}>
+          {saveFailed ? "The image could not be saved. Take a screenshot instead." : ""}
+        </p>
+      </div>
+      <p className="mt-2 hidden text-xs text-ink-muted pointer-coarse:block">
+        If nothing opens, or your app refuses: save the QR code and scan it from your photos in the UPI app, or copy the UPI ID and the amount below.
+      </p>
+
+      <dl className="mt-3 divide-y divide-line border-t border-line">
+        {row("Paying to", upi.payeeName)}
+        {row("UPI ID", upi.upiId, { value: upi.upiId, label: "Copy UPI ID", testid: "upi-copy-id" })}
+        {row("Amount", formatInr(amountInr, 0), { value: String(amountInr), label: "Copy amount", testid: "upi-copy-amount" })}
+        {row("Note / message", orderRef, { value: orderRef, label: "Copy order ID", testid: "upi-copy-note" })}
+      </dl>
+      <p className="border-t border-line pt-3 text-sm text-ink-muted">
+        Paying from the bank account of <strong className="font-semibold text-ink" data-testid="upi-payer">{payerName}</strong>.{" "}
+        <Link href={editHref} className="font-medium text-accent underline underline-offset-2" data-testid="upi-edit">
+          Change
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+/** DONE: reports the payment, with the reference if given. REFERENCE: adds or corrects it while we check. */
+function ReportForm({ orderRef, token, report, mode, amountInr }: Pick<Props, "orderRef" | "token" | "report"> & { mode: "DONE" | "REFERENCE"; amountInr: number }) {
+  const router = useRouter();
+  const known = report?.reference ?? "";
+  const [reference, setReference] = useState(known);
+  const [touched, setTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const fieldErr = touched ? upiReferenceError(reference) : null;
+  const changed = cleanUpiReference(reference) !== known;
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTouched(true);
+    if (busy || upiReferenceError(reference)) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/orders/${orderRef}/pay/report`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token, amount_inr: amountInr, reference: cleanUpiReference(reference) || undefined }),
+      });
+      const j = await res.json().catch(() => null);
+      if (!res.ok) return setErr(j?.error?.fields?.reference ?? j?.error?.message ?? "This could not be sent. Please try again. Do not pay again.");
+      router.refresh();
+    } catch {
+      setErr("You seem to be offline. Your payment is not affected: please press the button again. Do not pay again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={send} noValidate className="space-y-4" data-testid="upi-report-form">
+      <Field
+        label="UPI reference number"
+        optional
+        error={fieldErr ?? undefined}
+        hint={mode === "REFERENCE" && known ? "We have this number. You can correct it here." : "12 digits, shown with the payment in your UPI app. It helps us to find your payment faster."}
+      >
+        {({ id, describedBy, invalid }) => (
+          <Input
+            id={id}
+            aria-describedby={describedBy}
+            aria-invalid={invalid}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={20}
+            value={reference}
+            onChange={(e) => {
+              setReference(e.target.value.replace(/[^\d\s-]/g, ""));
+              setErr(null);
+            }}
+            onBlur={() => setTouched(true)}
+            className="num"
+            data-testid="upi-reference"
+          />
+        )}
+      </Field>
+      {err && (
+        <p role="alert" className="text-sm text-danger" data-testid="upi-report-error">
+          {err}
+        </p>
+      )}
+      {mode === "DONE" ? (
+        <Button type="submit" size="lg" className="w-full" disabled={busy} data-testid="upi-done">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />} Done, I have paid
+        </Button>
+      ) : (
+        <Button type="submit" variant="secondary" disabled={busy || !changed || !cleanUpiReference(reference)} data-testid="upi-send-reference">
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />} {known ? "Correct the number" : "Send the number"}
+        </Button>
+      )}
+    </form>
+  );
+}
+
+/** The QR code as a PNG with the amount, name and UPI ID under it. False if this browser cannot do it. */
+async function saveQr(qr: QrShape, lines: string[], filename: string): Promise<boolean> {
+  try {
+    const scale = 16;
+    const side = qr.size * scale;
+    const canvas = document.createElement("canvas");
+    canvas.width = side;
+    canvas.height = side + 40 * lines.length + 24;
+    const c = canvas.getContext("2d")!;
+    c.fillStyle = "#fff";
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    c.fillStyle = "#000";
+    c.textAlign = "center";
+    lines.forEach((t, i) => {
+      c.font = `${i === 0 ? "600 34px" : "28px"} system-ui, sans-serif`;
+      c.fillText(t, side / 2, side + 24 + i * 40, side - 40);
+    });
+    c.scale(scale, scale);
+    c.fill(new Path2D(qr.path));
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
+    if (!blob) return false;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    return true;
+  } catch {
+    return false;
+  }
+}

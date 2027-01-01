@@ -8,6 +8,7 @@ import { IntakeError } from "@/lib/kycIntake";
 import { applyTransition, canPayOnline, lockOrder } from "@/lib/orderMachine";
 import { decidePayerPan } from "@/lib/identity";
 import { resolvePan } from "@/lib/payIdentity";
+import { paymentFacts } from "@/lib/paymentFacts";
 import { paymentProvider } from "@/lib/payments";
 import { handleRouteError } from "@/lib/routeErrors";
 import { payStartSchema, type OrderStatus } from "@/lib/schemas";
@@ -51,11 +52,28 @@ async function saveTravel(tx: Prisma.TransactionClient, orderId: string, t: { tr
 }
 
 /**
+ * Before the customer is shown how to pay by UPI: keep the name, so that a reload (or coming back from the UPI
+ * app) opens the same page. Nothing is paid or reported yet.
+ */
+async function saveUpiStart(tx: Prisma.TransactionClient, orderId: string, payerName: string, amountInr: number, ip: string) {
+  await lockOrder(tx, orderId);
+  const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { kyc: true } });
+  if (fresh.paymentStatus === "PAID" || paymentFacts(fresh).paymentReport?.state === "CHECKING" || num(fresh.totalInr) !== amountInr)
+    throw new IntakeError(409, "ORDER_CHANGED", "Your order was updated a moment ago. Please reload the page.");
+  if (fresh.paymentReportName === payerName) return;
+  await tx.order.update({ where: { id: orderId }, data: { paymentReportName: payerName } });
+  await tx.orderEvent.create({ data: { orderId, type: "payment.started", message: `Customer opened the UPI payment page (payer: ${payerName})`, actor: "CUSTOMER", meta: { payerName, amountInr } } });
+  await audit(tx, { actor: "customer", action: "order.payment_started", entity: "Order", entityId: orderId, ip });
+}
+
+/**
  * POST /api/orders/[ref]/pay {token, payer_name, payer_confirmed, pan?, travel_date?, return_date?, ticket_number?, address_line1?, ...} - starts payment.
  * Works before or after KYC (not while a rejected KYC waits for re-submission). An order placed with
  * "Skip" gives its travel details here first (lib/travelDetails.ts), and for Courier the delivery
  * address (lib/deliveryAddress.ts). PAN rules:
  * lib/payIdentity.ts. A payer name that differs from the KYC is accepted and flagged for staff (PAY-2).
+ * By UPI (the live site) this only saves the details: the page then shows the QR code, and the customer
+ * reports the payment with POST .../pay/report.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ ref: string }> }) {
   const { ref } = await params;
@@ -77,6 +95,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
       : order.status === "KYC_REJECTED" ? "Please re-upload your KYC before paying."
       : "This order cannot be paid online.",
     );
+  if (paymentFacts(order).paymentReport?.state === "CHECKING")
+    return apiError(409, "PAYMENT_REPORTED", "You already told us that you paid. We are checking it. Please do not pay again.");
   const amountInr = num(order.totalInr);
   if (parsed.data.amount_inr !== undefined && parsed.data.amount_inr !== amountInr)
     return apiError(409, "AMOUNT_CHANGED", "The amount payable has changed. Please reload the page and check it before paying.");
@@ -145,6 +165,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
         );
       });
       return json({ status: "PAID", provider: session.provider });
+    }
+    if (session.reported) {
+      await prisma.$transaction(async (tx) => {
+        await saveUpiStart(tx, order.id, parsed.data.payer_name, amountInr, ip);
+        if (travel) await saveTravel(tx, order.id, travel, order.travelDate, ip);
+        if (address) await saveAddress(tx, order.id, address, "at payment", ip);
+        if (pan.newPan) await savePan(tx, order.id, pan.newPan, parsed.data.payer_name, choice.replace ? panOnFile : null, saved, ip);
+      });
+      return json({ status: "SHOW_UPI", provider: session.provider });
     }
     await prisma.$transaction(async (tx) => {
       if (travel) await saveTravel(tx, order.id, travel, order.travelDate, ip);

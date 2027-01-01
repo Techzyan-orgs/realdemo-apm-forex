@@ -115,7 +115,7 @@ export function TrackOrderModal() {
                 <div className="flex flex-wrap gap-2">
                   {res.order.canPay && (
                     <Button onClick={() => void openPage("/pay")} data-testid="track-pay-now">
-                      <CreditCard className="h-4 w-4" /> Pay now
+                      <CreditCard className="h-4 w-4" /> {res.order.paymentReported ? "Check your payment" : "Pay now"}
                     </Button>
                   )}
                   {res.order.needsAddress && (

@@ -1,23 +1,16 @@
 /**
  * Settings of the SMS codes, checked in one place: next.config.ts calls checkOtpEnv() so that a wrong
  * setting stops the build with a clear message, and the provider checks again when it is used.
- * No imports, so next.config.ts can load it.
+ * Nothing but the live rule is imported, so next.config.ts can load it.
  */
+import { isLive } from "./liveServer";
+
 type Env = Record<string, string | undefined>;
 
 /** "off": no codes at all. Orders are placed without one, and everything that needs a proven number is closed. */
 export const OTP_PROVIDERS = ["off", "demo", "startmessaging"] as const;
 export type OtpProviderName = (typeof OTP_PROVIDERS)[number];
 export const DEFAULT_DAILY_LIMIT = 500;
-
-/**
- * May real customers reach this server, or their data? Previews on Vercel count too: they normally use the live
- * database. Where Vercel does not pass VERCEL_ENV on, a production build with a public address counts.
- */
-function isLive(env: Env): boolean {
-  if (env.VERCEL_ENV) return env.VERCEL_ENV !== "development";
-  return env.NODE_ENV === "production" && /^https:\/\/(?!localhost\b|127\.)/i.test(env.NEXT_PUBLIC_SITE_URL?.trim() ?? "");
-}
 
 /**
  * An unknown name is an error, never a silent fall back to demo mode (which reveals codes). Demo mode exists

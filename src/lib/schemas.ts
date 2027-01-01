@@ -2,6 +2,7 @@
  * Shared zod schemas: used by react-hook-form on the client and by API routes on the server.
  * Status fields are plain strings in the DB and validated here (Postgres/SQLite portable).
  */
+import { cleanUpiReference, upiReferenceError } from "@/lib/upi";
 import { z } from "zod";
 import { PURPOSE_CODES } from "@/data/purposes";
 import { DOCUMENT_CODES } from "@/lib/compliance";
@@ -286,6 +287,18 @@ export const payStartSchema = z.object({
   return_date: optDate,
   ticket_number: z.string().trim().max(60, "Use up to 60 characters").toUpperCase().optional().transform((v) => v || undefined),
   payer_confirmed: z.literal(true, { message: "Confirm the payment is from your own account" }),
+});
+
+/** "Done" on the payment page, or a UPI reference added later. The amount is what the page asked the customer to pay. */
+export const payReportSchema = z.object({
+  token: z.string().min(10),
+  amount_inr: z.number().positive().max(100_000_000),
+  reference: z
+    .string()
+    .max(40)
+    .optional()
+    .transform((v) => cleanUpiReference(v) || null)
+    .refine((v) => !upiReferenceError(v), { message: "The UPI reference number has 12 digits." }),
 });
 
 export const bannerReorderSchema = z.object({ ids: z.array(z.string().min(1)).min(1) });

@@ -23,7 +23,7 @@ export default async function TermsPage() {
         <li>Original documents must be shown at hand-over; forex is handed only to the applicant in person. If the documents are missing or do not match, the order is not handed over.</li>
       </ul>
       <h2>Payments</h2>
-      <p>Payments must come from the applicant&apos;s own bank account or card. If the payer&apos;s name differs from the KYC, we check it with you before handing over the order. If your KYC changes the tax (TCS) on an order you have already paid, the difference is settled before hand-over. Cash is accepted only within RBI limits.</p>
+      <p>Payments must come from the applicant&apos;s own bank account or card. A UPI payment made on this website counts as received once we have checked it in our account. If the payer&apos;s name differs from the KYC, we check it with you before handing over the order. If your KYC changes the tax (TCS) on an order you have already paid, the difference is settled before hand-over. Cash is accepted only within RBI limits.</p>
       <h2>Cancellations</h2>
       <p>If we cancel an order you have paid for, for example because your documents could not be approved, a refund is arranged. To cancel an order, or to ask about a refund, please contact the store: {SUPPORT_PHONES.join(" or ")}, {SITE.email}.</p>
       <h2>Governing law</h2>

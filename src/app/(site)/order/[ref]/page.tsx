@@ -60,7 +60,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           <div className="mt-3 flex flex-wrap gap-2">
             {s.canPay && (
               <Link href={`/order/${s.ref}/pay${q}`} className={buttonClass("primary", "md")} data-testid="pay-now">
-                <CreditCard className="h-4 w-4" /> Pay now
+                <CreditCard className="h-4 w-4" /> {s.paymentReported ? "Check your payment" : "Pay now"}
+              </Link>
+            )}
+            {!s.canPay && s.paymentReported && (
+              <Link href={`/order/${s.ref}/pay${q}`} className={buttonClass("secondary", "md")} data-testid="payment-details">
+                <CreditCard className="h-4 w-4" /> {s.paymentReported === "CHECKING" ? "Payment details" : "Check your payment"}
               </Link>
             )}
             {s.needsKyc && (

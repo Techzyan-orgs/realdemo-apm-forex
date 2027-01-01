@@ -89,7 +89,7 @@ npm run dev
 | `GOOGLE_PLACES_API_KEY`, `GOOGLE_PLACE_ID` | Reviews sync (optional in dev) |
 | `CRON_SECRET` | If set, required as a bearer token by the reviews cron route |
 | `RATES_FEED_URL` | Reference rate feed (default `https://open.er-api.com/v6/latest/INR`) |
-| `PAYMENT_PROVIDER` | `mock` (dev) or `razorpay` (stub) |
+| `PAYMENT_PROVIDER` | `upi`: customers pay by UPI and staff mark the order paid. `mock` (default): local work only, marks the order paid without a payment; **on a live server it means `upi`**. `razorpay`: stub |
 | `OTP_PROVIDER` | `off`: no codes, orders are placed without one. `demo` (default): local work only, the code is shown on screen; **on Vercel it means `off`**. `startmessaging`: real SMS; needs the next two |
 | `STARTMESSAGING_API_KEY` | Secret key of the SMS account. Missing with `startmessaging`: the build stops |
 | `OTP_DAILY_LIMIT` | Most SMS in any 24 hours over all customers (default 500) |
@@ -157,10 +157,26 @@ A single owner account protects `/admin` and `/api/admin/*`.
   `/admin/login` (page) and `/api/admin/auth/login|logout`.
 - Fails closed: if `ADMIN_AUTH_ENABLED=true` but `ADMIN_EMAIL` or `ADMIN_PASSWORD` is empty, nobody can sign in.
 
+## Payment by UPI
+
+`/order/[ref]/pay` first asks what is missing (travel, address, PAN, payer name), then shows a QR code made for this
+order: the payee in `src/config/upi.ts`, the exact amount and the order ID. The site cannot see the bank account, so
+**"Done" never marks an order paid**. It only records the customer's word.
+
+- `POST /api/orders/[ref]/pay` saves the payer name (`paymentReportName`) and answers `SHOW_UPI`.
+- `POST /api/orders/[ref]/pay/report` ("Done", with an optional 12-digit UPI reference) runs `REPORT_PAYMENT`. Pressing
+  it again changes nothing, except that a reference can be added or corrected.
+- Staff run `PAYMENT_RECEIVED` (amount and reference as in their UPI app; works without a report, and on a cancelled
+  order, which then shows a refund due) or `PAYMENT_NOT_RECEIVED` (the customer is told, and can report again).
+- All three are in `src/lib/orderMachine.ts`, each with an order event and an audit row. `paymentFacts()` gives the open
+  report as `paymentReport`, and `orderActions()` says which buttons to offer.
+- `paymentStatus` keeps its meaning: `PENDING` is "documents approved, payment due", not "reported".
+- The live rule is `isLive()` in `src/lib/liveServer.ts`, shared with the OTP setting.
+
 ## Plugging in a real payment provider
 
-`src/lib/payments.ts` defines `PaymentProvider` (`start()` + `verifyWebhook()`), with a
-`MockProvider` (marks the order PAID immediately in dev) and a `RazorpayProvider` stub.
+`src/lib/payments.ts` defines `PaymentProvider` (`start()` + `verifyWebhook()`), with the `UpiProvider` above, a
+`MockProvider` (marks the order PAID immediately, refuses to run on a live server) and a `RazorpayProvider` stub.
 To go live: implement `RazorpayProvider.start()` (create a Razorpay order, return its checkout
 details), verify `X-Razorpay-Signature` in `verifyWebhook()`, record payer name/account for
 PAY-2 reconciliation, and set `PAYMENT_PROVIDER=razorpay`. The webhook endpoint is

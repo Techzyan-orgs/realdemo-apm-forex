@@ -166,7 +166,7 @@ describe("Track Order", () => {
     expect(r.status).toBe(200);
     expect(Object.keys(r.body)).toEqual(["order", "can_open"]);
     expect(r.body.can_open).toBe(true);
-    expect(Object.keys(r.body.order).sort()).toEqual(["canPay", "hasMessage", "kycRejected", "needsAddress", "needsKyc", "nextStep", "ref", "timeline"]);
+    expect(Object.keys(r.body.order).sort()).toEqual(["canPay", "hasMessage", "kycRejected", "needsAddress", "needsKyc", "nextStep", "paymentReported", "ref", "timeline"]);
     expect(r.body.order).toMatchObject({ hasMessage: true, needsKyc: true });
     for (const secret of ["Asha", "Example Road", "700028", "Z1234567", "AWB998877", "45678", "45,678", "ABCDE", "9800000001"]) expect(JSON.stringify(r.body)).not.toContain(secret);
   });

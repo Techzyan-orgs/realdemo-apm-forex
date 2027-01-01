@@ -18,6 +18,7 @@ vi.mock("@/lib/db", () => {
     order: {
       findUnique: async () => row(),
       findUniqueOrThrow: async () => row(),
+      findFirst: async () => null,
       // the live list and its changes; the PAY-1 total of other orders asks by `side`
       findMany: async ({ where }: { where: Rec }) => (h.reads++, !("side" in where) && matches(where) ? [row()] : []),
       update: async ({ data }: { data: Rec }) => stamp(h.order, data),
@@ -98,6 +99,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const unpaid = { paymentStatus: "NOT_DUE", amountPaidInr: null, payerName: null, paymentMode: null };
 const ACTIONS: [name: string, prepare: () => void, act: () => Promise<unknown>][] = [
   ["KYC submitted by the customer", () => {}, () => submitKycForOrder("o1", kycForm(), { staff: false, actorName: "customer", ip: "x", userAgent: "x" })],
   ["KYC entered by staff", () => set(sent, { originalsSighted: true }), () => ok(staffKyc(new Request("http://localhost/api", { method: "POST", body: kycForm() }), ctx))],
@@ -105,6 +107,9 @@ const ACTIONS: [name: string, prepare: () => void, act: () => Promise<unknown>][
   ["KYC approved after dispatch", () => set(sent, { status: "SUBMITTED" }), () => ok(approve(req(), ctx))],
   ["KYC rejected", () => set({ status: "KYC_SUBMITTED" }, { status: "SUBMITTED" }), () => ok(reject(req({ reason: "Blurred" }), ctx))],
   ["payment", () => set({ paymentStatus: "NOT_DUE", amountPaidInr: null, payerName: null }), () => applyTransition("o1", { type: "MARK_PAID", amountInr: 47000, payerName: "Asha Verma" }, { kind: "CUSTOMER", name: "customer" })],
+  ["UPI payment reported", () => set({ ...unpaid, paymentReportName: "Asha Verma" }), () => applyTransition("o1", { type: "REPORT_PAYMENT", amountInr: 47000, reference: null }, { kind: "CUSTOMER", name: "customer" })],
+  ["UPI payment received", () => set(unpaid), () => applyTransition("o1", { type: "PAYMENT_RECEIVED", amountInr: 47000, reference: "412345678901" }, { kind: "ADMIN", name: "Owner" })],
+  ["UPI payment not received", () => set({ ...unpaid, paymentReportedAt: T0 }), () => applyTransition("o1", { type: "PAYMENT_NOT_RECEIVED", report: `${T0.getTime()}.` }, { kind: "ADMIN", name: "Owner" })],
   ["payer confirmed", () => set({ status: "PAID", payerName: "Ravi Kumar", payerMatchesApplicant: false }, approved), () => ok(patchOrder(req({ payer_matches_applicant: true, payer_name: "Ravi Kumar", kyc_name: "Asha Verma" }, "PATCH"), ctx))],
   ["delivery address added", () => set({}, { addressLine1: null }), () => saveAddress(prisma as never, "o1", { address_line1: "9 New Road", city: "Kolkata", state: "West Bengal", pincode: "700029" }, "on the order page", "x")],
   ["dispatch", () => {}, () => ok(dispatch(req({ courier_name: "BlueDart", awb: "AWB1" }), ctx))],

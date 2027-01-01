@@ -2,12 +2,13 @@
 import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
 import { prisma, num } from "@/lib/db";
-import { formatDate, formatInr, maskId } from "@/lib/format";
+import { formatDate, formatDateTime, formatInr, maskId } from "@/lib/format";
 import { formatAddress, needsAddress } from "@/lib/deliveryAddress";
 import { documentsHowTo } from "@/lib/documentsCopy";
 import { canPayOnline, canSubmitKyc, documentsAtDoor } from "@/lib/orderMachine";
 import { paymentFacts, type PaymentFacts } from "@/lib/paymentFacts";
 import type { KycStatus, OrderStatus } from "@/lib/schemas";
+import { SUPPORT_PHONES } from "@/lib/site";
 
 export const liveOrderInclude = {
   lines: { orderBy: { position: "asc" } },
@@ -55,7 +56,7 @@ export type LiveOrderDTO = {
   savedFromRef: string | null;
   /** courier orders: where to deliver, on one line; null = no address on file (dispatch is refused) or Store Pickup */
   deliveryAddress: string | null;
-} & PaymentFacts; // payerCheck, payerName, paidKycPending, amountPaidInr, balanceDueInr, excessPaidInr, refundDue, refundDueInr, refundSentAt, refundSentInr, refundReference, refundSentBy
+} & PaymentFacts; // paymentReport, payerCheck, payerName, paidKycPending, amountPaidInr, balanceDueInr, excessPaidInr, refundDue, refundDueInr, refundSentAt, refundSentInr, refundReference, refundSentBy
 
 /** The row's own strings, typed for the state machine's helpers. */
 const machineFields = (o: OrderWithLive) => ({
@@ -121,7 +122,10 @@ export type PublicOrderStatus = {
   totalInr: number;
   lines: { currency: string; forexAmount: number }[];
   timeline: TimelineStep[];
+  /** false while a reported payment is being checked: nobody should pay twice */
   canPay: boolean;
+  /** the customer says they paid by UPI; not paid until staff have seen the money */
+  paymentReported: "CHECKING" | "NOT_FOUND" | null;
   needsKyc: boolean;
   /** the last KYC was rejected and has to be sent again */
   kycRejected: boolean;
@@ -141,7 +145,10 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
   const { side, status, fulfilment, kycStatus: kyc } = m;
   const paid = m.paymentStatus === "PAID";
   const money = paymentFacts(o);
-  const canPay = canPayOnline(m);
+  const report = money.paymentReport;
+  const checking = report?.state === "CHECKING";
+  const notFound = report?.state === "NOT_FOUND";
+  const canPay = canPayOnline(m) && !checking;
   const atDoor = documentsAtDoor(m);
   const addressOpen = paid && needsAddress(o);
   const blocked = money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0;
@@ -159,9 +166,9 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
   if (side === "BUY")
     steps.push({
       key: "payment",
-      label: paid ? "Payment received" : fulfilment === "STORE_PICKUP" && kyc !== "APPROVED" ? "Payment (online or at store)" : "Payment",
-      state: paid ? "done" : canPay ? "current" : "pending",
-      at: o.paidAt?.toISOString(),
+      label: paid ? "Payment received" : checking ? "Checking your payment" : notFound ? "Payment not found" : fulfilment === "STORE_PICKUP" && kyc !== "APPROVED" ? "Payment (online or at store)" : "Payment",
+      state: paid ? "done" : notFound ? "error" : canPay || checking ? "current" : "pending",
+      at: paid ? o.paidAt?.toISOString() : checking ? report!.reportedAt : notFound ? report!.notFoundAt : null,
     });
 
   if (fulfilment === "COURIER")
@@ -183,15 +190,27 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
   });
   // a cancelled order keeps only what really happened
   if (status === "CANCELLED") steps.splice(0, steps.length, ...steps.filter((s) => s.state === "done" || s.state === "error"), { key: "cancelled", label: "Cancelled", state: "error", at: o.cancelledAt?.toISOString() });
+  if (status === "CANCELLED" && checking) steps.push({ key: "payment", label: "Checking your payment", state: "current", at: report!.reportedAt });
   if (money.refundSentAt) steps.push({ key: "refund", label: "Refund sent", state: "done", at: money.refundSentAt });
   if (money.refundDue) steps.push({ key: "refund", label: "Refund being arranged", state: "current", at: o.refundDueAt?.toISOString() });
 
   const needsKyc = canSubmitKyc(m);
   const howTo = documentsHowTo(fulfilment);
+  const sendAgain = `Please correct your documents and upload them again${fulfilment === "STORE_PICKUP" ? ", or bring the originals and photocopies to the store" : ""}.`;
+  /** an open order with a reported payment: the payment first, then the documents */
+  const reportedStep = () =>
+    [
+      kyc === "APPROVED" ? "Your documents are approved." : "",
+      notFound ? "We could not find your payment. Please read the message below before you pay again."
+      : kyc === "SUBMITTED" ? "We are checking your payment and your documents. Please do not pay again."
+      : "We are checking your payment. Please do not pay again.",
+      kyc === "REJECTED" ? sendAgain : kyc === "NOT_SUBMITTED" ? howTo : "",
+    ].filter(Boolean).join(" ");
   const nextStep =
     status === "HANDED_OVER" ? "Completed. Thank you for exchanging with APB."
-    : status === "CANCELLED" ? (money.refundSentAt ? "This order was cancelled and your refund has been sent." : money.refundDue ? "This order was cancelled. A refund of your payment is being arranged." : "This order was cancelled.")
-    : status === "KYC_REJECTED" ? `Please correct your documents and upload them again${fulfilment === "STORE_PICKUP" ? ", or bring the originals and photocopies to the store" : ""}. ${paid ? "Your order stays paid." : side === "BUY" ? "You can pay online as soon as they are sent." : ""}`.trim()
+    : status === "CANCELLED" ? (money.refundSentAt ? "This order was cancelled and your refund has been sent." : money.refundDue ? "This order was cancelled. A refund of your payment is being arranged." : checking ? "This order was cancelled. You told us that you had already paid: we are checking that now, and will return the money if it reached us." : notFound ? "This order was cancelled. We could not find the payment you told us about; see below." : "This order was cancelled.")
+    : checking || notFound ? reportedStep()
+    : status === "KYC_REJECTED" ? `${sendAgain} ${paid ? "Your order stays paid." : side === "BUY" ? "You can pay online as soon as they are sent." : ""}`.trim()
     : status === "PAYMENT_PENDING" && canPay ? "Your documents are approved. Complete your payment."
     : status === "KYC_SUBMITTED" ? `${paid ? "Payment received. " : ""}We are checking your documents.${canPay ? " You can pay online now." : ""}`
     : addressOpen ? `Payment received. Add your delivery address so that we can send your order.${kyc === "NOT_SUBMITTED" ? ` ${howTo}` : ""}`
@@ -211,13 +230,15 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
 
   // PAY-1 as checked at the last submit (checkout or late KYC); matters only while cash is an option
   const noCash =
-    side === "BUY" && fulfilment === "STORE_PICKUP" && !paid && status !== "CANCELLED" &&
+    side === "BUY" && fulfilment === "STORE_PICKUP" && !paid && !checking && status !== "CANCELLED" &&
     (o.quoteSnapshot as { compliance?: { cashAtStoreAllowed?: boolean } } | null)?.compliance?.cashAtStoreAllowed === false;
 
   const notices = [
+    ...(checking ? [`You told us on ${formatDateTime(report!.reportedAt)} that you paid ${formatInr(report!.amountInr, 0)} by UPI. Our team is checking it in our bank account. Please do not pay again.`] : []),
+    ...(notFound ? [`We could not find your UPI payment of ${formatInr(report!.amountInr, 0)}. If the money left your account, do not pay again: send us the UPI reference number on the payment page, or call us on ${SUPPORT_PHONES.join(" or ")}.`] : []),
     ...(noCash ? [`Cash cannot be accepted for this order: the limit is ${formatInr(COMPLIANCE.pay.cashAcceptanceLimitInr, 0)} in total over ${COMPLIANCE.pay.aggregationWindowDays} days. Pay online, or by card, UPI or cheque/DD at the store.`] : []),
-    ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. The details in your KYC changed the tax (TCS) on this order after you paid. Our team will contact you to collect it before we hand over your order.`] : []),
-    ...(money.excessPaidInr ? [`You paid ${formatInr(money.excessPaidInr, 0)} more than is due. The details in your KYC lowered the tax (TCS) on this order after you paid. Our team will contact you to return it.`] : []),
+    ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. We received less than the order total, or the details in your KYC changed the tax (TCS) after you paid. Our team will contact you to collect it before we hand over your order.`] : []),
+    ...(money.excessPaidInr ? [`You paid ${formatInr(money.excessPaidInr, 0)} more than is due, or the details in your KYC lowered the tax (TCS) after you paid. Our team will contact you to return it.`] : []),
     ...(money.payerCheck === "MISMATCH" && status !== "CANCELLED" ? ["The name given at payment is different from the name on your KYC. Our team will check this with you before we hand over your order."] : []),
     // never the reference: this also goes to Track Order (the order page adds it)
     ...(money.refundSentAt ? [`Refund sent: ${formatInr(money.refundSentInr, 0)} on ${formatDate(money.refundSentAt)}.`] : []),
@@ -233,6 +254,7 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     lines: o.lines.map((l) => ({ currency: l.currency, forexAmount: num(l.forexAmount) })),
     timeline: steps,
     canPay,
+    paymentReported: report?.state ?? null,
     needsKyc,
     kycRejected: needsKyc && kyc === "REJECTED",
     needsAddress: addressOpen,
@@ -245,7 +267,7 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
 }
 
 /** Track Order before the OTP: how far the order is, and nothing anybody else should read. */
-export type TrackStatus = Pick<PublicOrderStatus, "ref" | "nextStep" | "canPay" | "needsKyc" | "kycRejected" | "needsAddress"> & {
+export type TrackStatus = Pick<PublicOrderStatus, "ref" | "nextStep" | "canPay" | "paymentReported" | "needsKyc" | "kycRejected" | "needsAddress"> & {
   timeline: TimelineStep[];
   /** a reason or a money matter is waiting on the order page */
   hasMessage: boolean;
@@ -257,6 +279,7 @@ export function toTrackStatus(o: OrderWithLive): TrackStatus {
     ref: s.ref,
     nextStep: s.nextStep,
     canPay: s.canPay,
+    paymentReported: s.paymentReported,
     needsKyc: s.needsKyc,
     kycRejected: s.kycRejected,
     needsAddress: s.needsAddress,

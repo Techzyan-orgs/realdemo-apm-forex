@@ -23,6 +23,12 @@ export type PaymentRow = {
   refundSentInr?: Money | null;
   refundReference?: string | null;
   refundSentBy?: string | null;
+  paymentReportName?: string | null;
+  paymentReportedAt?: Date | null;
+  paymentReportedInr?: Money | null;
+  paymentReportRef?: string | null;
+  paymentNotFoundAt?: Date | null;
+  paymentNotFoundReason?: string | null;
   kyc?: { status: string; fullName: string | null } | null;
 };
 
@@ -33,7 +39,28 @@ export type PaymentRow = {
  */
 export type PayerCheck = "NOT_COMPARED" | "MATCH" | "MISMATCH" | "MISMATCH_CONFIRMED";
 
+/** The customer pressed "Done" after paying by UPI. Their word only: the order is not paid. */
+export type PaymentReport = {
+  /** CHECKING: staff must look in the UPI app. NOT_FOUND: staff looked and it was not there; the customer can report again. */
+  state: "CHECKING" | "NOT_FOUND";
+  /** ISO time of the last "Done" */
+  reportedAt: string;
+  /** the amount the customer saw and was asked to pay; the order total can have changed since */
+  amountInr: number;
+  /** the name given on the payment page */
+  payerName: string | null;
+  /** 12-digit UPI reference, if the customer gave one */
+  reference: string | null;
+  notFoundAt: string | null;
+  /** written by staff for staff: never shown to the customer */
+  notFoundReason: string | null;
+  /** send back with PAYMENT_NOT_RECEIVED, so that it cannot close a newer report or a corrected reference */
+  version: string;
+};
+
 export type PaymentFacts = {
+  /** null: nothing reported, or the order is paid by now */
+  paymentReport: PaymentReport | null;
   /** null unless paid online */
   payerCheck: PayerCheck | null;
   payerName: string | null;
@@ -56,6 +83,23 @@ export type PaymentFacts = {
   refundSentBy: string | null;
 };
 
+/** Prisma filter for the same thing as `paymentReport.state === "CHECKING"`, cancelled orders included. */
+export const PAYMENT_TO_CHECK = { side: "BUY", paymentStatus: { not: "PAID" }, paymentReportedAt: { not: null }, paymentNotFoundAt: null } as const;
+
+function paymentReport(o: PaymentRow): PaymentReport | null {
+  if (o.side !== "BUY" || o.paymentStatus === "PAID" || !o.paymentReportedAt) return null;
+  return {
+    state: o.paymentNotFoundAt ? "NOT_FOUND" : "CHECKING",
+    reportedAt: o.paymentReportedAt.toISOString(),
+    amountInr: Number(o.paymentReportedInr ?? o.totalInr),
+    payerName: o.paymentReportName ?? null,
+    reference: o.paymentReportRef ?? null,
+    notFoundAt: o.paymentNotFoundAt?.toISOString() ?? null,
+    notFoundReason: o.paymentNotFoundAt ? (o.paymentNotFoundReason ?? null) : null,
+    version: `${o.paymentReportedAt.getTime()}.${o.paymentReportRef ?? ""}`,
+  };
+}
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function paymentFacts(o: PaymentRow): PaymentFacts {
@@ -76,6 +120,7 @@ export function paymentFacts(o: PaymentRow): PaymentFacts {
   const refundDue = paid && !!o.refundDueAt && !refundSent;
 
   return {
+    paymentReport: paymentReport(o),
     payerCheck,
     payerName: paid ? o.payerName : null,
     paidKycPending: paid && o.kyc?.status !== "APPROVED" && o.status !== "CANCELLED",

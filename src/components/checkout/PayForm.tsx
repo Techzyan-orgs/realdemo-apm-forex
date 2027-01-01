@@ -21,6 +21,7 @@ const noop = () => () => {};
 /**
  * Last step before payment: travel details and, for Courier, the delivery address (only if the order
  * has none) -> PAN (only if none is on file) -> full name -> "Proceed to pay". Can come before KYC.
+ * By UPI the page then shows the QR code of the order (UpiPayment.tsx).
  * PAY-2: a name that differs from the KYC is accepted here, and staff check it before hand-over.
  */
 export function PayForm({
@@ -29,6 +30,8 @@ export function PayForm({
   amountInr,
   kycName,
   provider,
+  payerName,
+  showUpiHref,
   panStep,
   kycHref,
   fulfilment,
@@ -43,6 +46,10 @@ export function PayForm({
   /** empty before KYC */
   kycName: string;
   provider: string;
+  /** given on this page before; empty the first time */
+  payerName: string;
+  /** this page without "edit": shows the QR code once the details are saved */
+  showUpiHref: string;
   panStep: PanStep;
   /** set while the KYC is still to be submitted */
   kycHref: string | null;
@@ -58,7 +65,7 @@ export function PayForm({
   const router = useRouter();
   const [pan, setPan] = useState("");
   const [panTouched, setPanTouched] = useState(false);
-  const [payer, setPayer] = useState("");
+  const [payer, setPayer] = useState(payerName);
   const [payerTouched, setPayerTouched] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -129,6 +136,11 @@ export function PayForm({
       }
       if (j.status === "REDIRECT" && j.redirectUrl) {
         window.location.assign(j.redirectUrl);
+        return;
+      }
+      if (j.status === "SHOW_UPI") {
+        router.replace(showUpiHref);
+        router.refresh();
         return;
       }
       router.push(`/order/${orderRef}?t=${encodeURIComponent(token)}`);
@@ -224,7 +236,7 @@ export function PayForm({
             data-testid="pay-confirm"
           />
           <span>
-            I confirm this payment is made from my own bank account or card.<span className="text-danger">*</span>
+            I confirm this payment is made from my own bank account{provider === "upi" ? "" : " or card"}.<span className="text-danger">*</span>
           </span>
         </label>
         <p id="pay-confirm-err" aria-live="polite" className={err?.field === "confirm" ? "ml-8 mt-1 text-xs text-danger" : "sr-only"}>
@@ -328,9 +340,9 @@ export function PayForm({
       )}
       <Button type="submit" size="lg" className="w-full" disabled={busy || !travelReady || !addressReady || !panReady || !nameReady} data-testid="pay-submit">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-        Proceed to pay
+        {provider === "upi" ? "Continue to UPI payment" : "Proceed to pay"}
       </Button>
-      {provider === "mock" && <p className="text-center text-xs text-ink-muted">Development mock payment provider - no money is charged.</p>}
+      {provider === "mock" && <p className="text-center text-xs text-ink-muted">Local test mode: the order is marked as paid without a payment.</p>}
     </form>
   );
 }

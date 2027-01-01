@@ -135,6 +135,8 @@ export const COMPLIANCE = {
     lateKyc: { capacity: 20, windowMs: 10 * 60 * 1000 },
     /** opening saved details; the OTP before it has its own limits in Postgres */
     savedDetails: { capacity: 10, windowMs: 10 * 60 * 1000 },
+    /** "Done" on the payment page, per order: each new report is work for staff */
+    paymentReport: { capacity: 10, windowMs: 10 * 60 * 1000 },
     callbacks: { capacity: 5, windowMs: 10 * 60 * 1000 },
     quote: { capacity: 120, windowMs: 60 * 1000 },
   },

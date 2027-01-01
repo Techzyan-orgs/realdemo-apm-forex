@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { istDateKey } from "@/lib/compliance";
 import type { StoredAddress } from "@/lib/deliveryAddress";
 import { lockOrder, toMachineOrder, transition, TransitionError, type Action } from "@/lib/orderMachine";
-import { paymentFacts, type PaymentRow } from "@/lib/paymentFacts";
+import { paymentFacts, type PaymentReport, type PaymentRow } from "@/lib/paymentFacts";
 import { staffCanEnterKyc } from "@/lib/staffKyc";
 
 /**
@@ -29,8 +29,15 @@ export type OrderActions = {
   withdrawPayer: { payerName: string; kycName: string } | null;
   /** money still open after KYC changed the total of a paid order */
   settle: { kind: "COLLECT" | "RETURN"; amountInr: number } | null;
-  /** refundInr: what becomes "Refund due" when the order is cancelled */
-  cancel: { refundInr: number; dispatched: boolean } | null;
+  /**
+   * "Payment received" (PAYMENT_RECEIVED): any unpaid Buy order, also one the customer never reported, and a
+   * cancelled one (the money then becomes "Refund due"). totalInr: what should have arrived.
+   */
+  paymentReceived: { totalInr: number; report: PaymentReport | null; afterCancel: boolean } | null;
+  /** "Not received" (PAYMENT_NOT_RECEIVED): only while a reported payment waits to be checked. Send report.version back. */
+  paymentNotReceived: { report: PaymentReport } | null;
+  /** refundInr: what becomes "Refund due" when the order is cancelled. paymentToCheck: a reported payment is still open */
+  cancel: { refundInr: number; dispatched: boolean; paymentToCheck: boolean } | null;
   /** cancelled after payment, money not recorded as returned yet. customer: KYC name, if given */
   refund: { amountInr: number; customer: string | null; payer: string | null } | null;
   /** the customer still has something to do or see on their order page: staff may send them its link */
@@ -51,6 +58,7 @@ const WAITING_FOR: Record<string, string> = {
   PAYER_MISMATCH: "after the payer is confirmed",
   BALANCE_DUE: "after the balance is settled",
   EXCESS_PAID: "after the excess is returned",
+  PAYMENT_TO_CHECK: "after the reported payment is checked",
 };
 const DOOR_NOTE: Record<DoorCheckStep, string> = {
   RECORD: "Record the door check before hand-over",
@@ -111,11 +119,16 @@ export function orderActions(o: ActionRow): OrderActions {
     settle: allowed({ type: "SETTLE_BALANCE" })
       ? { kind: f.balanceDueInr > 0 ? "COLLECT" : "RETURN", amountInr: f.balanceDueInr || f.excessPaidInr }
       : null,
-    cancel: allowed({ type: "CANCEL" }) ? { refundInr: f.amountPaidInr ?? 0, dispatched: m.dispatched } : null,
+    paymentReceived: allowed({ type: "PAYMENT_RECEIVED", amountInr: 1, reference: "any reference" })
+      ? { totalInr: Number(o.totalInr), report: f.paymentReport, afterCancel: m.status === "CANCELLED" }
+      : null,
+    paymentNotReceived:
+      f.paymentReport && allowed({ type: "PAYMENT_NOT_RECEIVED", report: f.paymentReport.version }) ? { report: f.paymentReport } : null,
+    cancel: allowed({ type: "CANCEL" }) ? { refundInr: f.amountPaidInr ?? 0, dispatched: m.dispatched, paymentToCheck: f.paymentReport?.state === "CHECKING" } : null,
     refund: refundOpen
       ? { amountInr: f.refundDueInr, customer: o.kyc?.fullName || null, payer: o.payerName }
       : null,
-    customerLink: !closed || refundOpen,
+    customerLink: !closed || refundOpen || !!f.paymentReport,
   };
 }
 

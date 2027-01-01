@@ -215,7 +215,7 @@ describe("door check", () => {
 
   it("failed: the order is cancelled and the refund is due", async () => {
     await sent();
-    expect(actions().cancel).toEqual({ refundInr: 47000, dispatched: true });
+    expect(actions().cancel).toEqual({ refundInr: 47000, dispatched: true, paymentToCheck: false });
     expect(await read(await cancel(req({ reason: "Documents did not match" }), ctx()))).toMatchObject({ body: { status: "CANCELLED", refundDueInr: 47000 } });
     expect(actions()).toMatchObject({ doorCheck: null, refund: { amountInr: 47000 } });
   });

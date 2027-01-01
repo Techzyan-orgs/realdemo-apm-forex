@@ -47,6 +47,15 @@ model Order {
   refundSentInr         Decimal?  @map("refund_sent_inr")
   refundReference       String?   @map("refund_reference")
   refundSentBy          String?   @map("refund_sent_by")
+  // UPI: what the customer told us, never proof of payment. The name is given before they pay; "Done" sets
+  // the time, the amount they saw and the reference. Kept after staff record the payment (lib/paymentFacts.ts).
+  paymentReportName     String?   @map("payment_report_name")
+  paymentReportedAt     DateTime? @map("payment_reported_at")
+  paymentReportedInr    Decimal?  @map("payment_reported_inr")
+  paymentReportRef      String?   @map("payment_report_ref") // 12-digit UPI reference, optional
+  // staff looked and the money was not there; cleared when the customer reports again
+  paymentNotFoundAt     DateTime? @map("payment_not_found_at")
+  paymentNotFoundReason String?   @map("payment_not_found_reason") // for staff only
   kycSubmittedAt        DateTime? @map("kyc_submitted_at")
   kycApprovedAt         DateTime? @map("kyc_approved_at")
   dispatchedAt          DateTime? @map("dispatched_at")

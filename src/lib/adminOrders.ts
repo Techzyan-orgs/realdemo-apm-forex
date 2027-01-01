@@ -4,6 +4,7 @@ import { prisma, num } from "@/lib/db";
 import { orderActions, type OrderActions } from "@/lib/adminOrderActions";
 import { changedFrom, newCursor } from "@/lib/adminCursor";
 import { liveOrderInclude, toLiveOrderDto, type LiveOrderDTO, type OrderWithLive } from "@/lib/orderDto";
+import { PAYMENT_TO_CHECK } from "@/lib/paymentFacts";
 import { ORDER_STATUSES } from "@/lib/schemas";
 import { istDateKey } from "@/lib/compliance";
 
@@ -11,7 +12,7 @@ export const LIVE_EXCLUDED = ["HANDED_OVER", "CANCELLED"];
 export const COMPLETED_STATUSES = ["HANDED_OVER"];
 export const ONGOING_STATUSES = ORDER_STATUSES.filter((s) => !["HANDED_OVER", "CANCELLED"].includes(s));
 export const PAGE_SIZE = 50;
-const CHIPS = ["ongoing", "completed", "refund", "refund_sent"] as const;
+const CHIPS = ["ongoing", "completed", "refund", "refund_sent", "payment_check"] as const;
 
 export const DATE_PRESETS = [
   { value: "today", label: "Today" },
@@ -115,6 +116,8 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
   if (f.chip === "completed") and.push({ status: { in: COMPLETED_STATUSES } });
   if (f.chip === "refund") and.push({ refundDueAt: { not: null }, refundSentAt: null });
   if (f.chip === "refund_sent") and.push({ refundSentAt: { not: null } });
+  // reported by the customer, not checked yet; the only list that also finds the cancelled ones
+  if (f.chip === "payment_check") and.push(PAYMENT_TO_CHECK);
   if (f.side === "BUY" || f.side === "SELL") and.push({ side: f.side });
   if (f.fulfilment === "COURIER" || f.fulfilment === "STORE_PICKUP") and.push({ fulfilment: f.fulfilment });
   if (f.purpose) and.push({ purpose: f.purpose });
