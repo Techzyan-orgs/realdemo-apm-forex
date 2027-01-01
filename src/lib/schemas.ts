@@ -235,7 +235,8 @@ export const callbackSchema = z.object({
 });
 
 export const settingsUpdateSchema = z.object({
-  gst_rate_percent: z.coerce.number().min(0).max(50),
+  // percent of the currency amount: 18 here would charge 18% of the whole amount
+  gst_rate_percent: z.coerce.number().min(0).max(1, "GST rate is a percent of the currency amount: enter 0.18, not 18"),
   service_charge_type: z.enum(["FLAT", "PERCENT"]),
   service_charge_value: z.coerce.number().min(0).max(100000),
   buy_margin_percent: z.coerce.number().min(0).max(20),

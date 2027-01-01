@@ -71,7 +71,7 @@ export function SettingsStrip({ initial, onChange }: { initial: SettingsDTO; onC
   return (
     <section aria-label="Daily charges and rates" className="border-t border-line bg-bg/60">
       <form onSubmit={save} className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-5 gap-y-2 px-6 py-2.5">
-        {field("GST rate", "gst_rate_percent", "%", "w-16")}
+        {field("GST rate", "gst_rate_percent", "% of amount", "w-16")}
         <div className="flex items-center gap-1.5 text-xs text-ink-muted">
           <span>Service charge</span>
           <select aria-label="Service charge type" className={cn(small, "w-24")} value={form.service_charge_type} onChange={set("service_charge_type")}>

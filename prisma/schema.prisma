@@ -232,7 +232,7 @@ model OrderEvent {
 
 model Settings {
   id                    Int       @id @default(1)
-  gstRatePercent        Decimal   @default(18) @map("gst_rate_percent")
+  gstRatePercent        Decimal   @default(0.18) @map("gst_rate_percent")
   gstSlabs              Json      @map("gst_slabs")
   serviceChargeType     String    @default("FLAT") @map("service_charge_type")
   serviceChargeValue    Decimal   @default(0) @map("service_charge_value")

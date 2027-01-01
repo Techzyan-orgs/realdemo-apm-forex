@@ -7,6 +7,7 @@ import type { GstSlab } from "@/config/compliance";
 export type Side = "BUY" | "SELL";
 
 export type PricingSettings = {
+  /** percent of the currency amount itself: 0.18 means 0.18%, not 18 */
   gstRatePercent: number;
   gstSlabs: GstSlab[];
   serviceChargeType: "FLAT" | "PERCENT";
@@ -72,9 +73,14 @@ export function serviceCharge(grossInr: number, s: Pick<PricingSettings, "servic
   return round2(s.serviceChargeType === "PERCENT" ? (grossInr * s.serviceChargeValue) / 100 : s.serviceChargeValue);
 }
 
-/** GST is on the currency amount's taxable value only, never on the service charge. */
+/**
+ * GST = gstRatePercent (0.18) % of the currency amount, never of the service charge.
+ * `taxableValue` is 1% of the amount in the first slab, so x 100 gives back the amount itself; the
+ * minimum and the lower slabs carry over: at least 25,000, then half and a tenth of the part above.
+ */
 export function gstAmount(taxableValue: number, gstRatePercent: number) {
-  return round2((taxableValue * gstRatePercent) / 100);
+  const chargeableAmount = taxableValue * 100;
+  return round2((chargeableAmount * gstRatePercent) / 100);
 }
 
 /** TAX-2: TCS rate key for a purpose. */

@@ -256,7 +256,7 @@
       "gross_inr = sum(line_inr)",
       "service_charge = Settings.service_charge_type == 'PERCENT' ? gross_inr * value/100 : value",
       "gst_taxable_value = slab(gross_inr) per TAX-1",
-      "gst = round2(gst_taxable_value * gst_rate_percent / 100)",
+      "gst = round2(gst_taxable_value * 100 * gst_rate_percent / 100)  // gst_rate_percent (0.18) is a percent of the currency amount itself",
       "tcs = per TAX-2",
       "amount_payable = roundUpToRupee(gross_inr + service_charge + gst + tcs)"
     ],
@@ -307,7 +307,7 @@
       "OrderEvent": { "order_id": "fk", "type": "string", "message": "string", "actor": "CUSTOMER | ADMIN | SYSTEM", "meta": "json" },
       "Settings": {
         "singleton": "id = 1",
-        "gst_rate_percent": "decimal default 18",
+        "gst_rate_percent": "decimal default 0.18 (percent of the currency amount)",
         "gst_slabs": "json default per TAX-1",
         "service_charge_type": "FLAT | PERCENT default FLAT",
         "service_charge_value": "decimal default 0 (owner sets daily)",
@@ -724,7 +724,7 @@
   "acceptance_tests": {
     "unit": [
       "GST slab: gross 6,500 -> taxable value 250; 65,000 -> 650; 6,50,000 -> 3,750; 25,00,000 -> 7,000; cap at 60,000.",
-      "GST = 18% of the taxable value, unaffected by the service charge, and changes when the admin updates the rate.",
+      "GST = 0.18% of the currency amount (minimum INR 45, lower slabs above INR 1,00,000), unaffected by the service charge, and changes when the admin updates the rate.",
       "TCS: travel, prior 9,00,000 + order 2,00,000 -> 20% of 1,00,000; education same inputs -> 2% of 1,00,000; education loan -> 0; total under 10,00,000 -> 0.",
       "CAP-1: USD 3,001 equivalent to France rejected; USD 4,500 to Iraq accepted; USD 3,001 to Russia accepted; mixed USD + EUR aggregated.",
       "PAY-1: total 50,000 allows cash at store; 50,001 does not; two orders by the same PAN within 30 days are aggregated.",

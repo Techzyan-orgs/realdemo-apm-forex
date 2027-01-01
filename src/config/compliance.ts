@@ -159,7 +159,8 @@ export type GstSlab = {
 };
 
 export const DEFAULT_SETTINGS = {
-  gstRatePercent: 18,
+  /** percent of the currency amount itself (= 18% GST on a 1% taxable value) */
+  gstRatePercent: 0.18,
   /** TAX-1 CGST Rule 32(2)(b) deemed value of money-changing service */
   gstSlabs: [
     { upTo: 100000, base: 0, percent: 1, over: 0, min: 250 },

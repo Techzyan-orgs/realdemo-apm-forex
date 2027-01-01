@@ -12,7 +12,7 @@ test.describe("Admin settings", () => {
 
     await gotoAdmin(page);
     await expect(page.getByText("Not updated today")).toBeVisible();
-    await page.getByLabel("GST rate").fill("12");
+    await page.getByLabel("GST rate").fill("0.12");
     await page.getByLabel("Service charge value").fill("100");
     await page.getByRole("button", { name: "Update" }).click();
     await expect(page.getByText("Charges updated", { exact: true })).toBeVisible();
@@ -20,7 +20,7 @@ test.describe("Admin settings", () => {
 
     const q = await quote(request);
     expect(q.quote.serviceChargeInr).toBe(100);
-    expect(q.quote.gstInr).toBeCloseTo((q.quote.gstTaxableValueInr * 12) / 100, 2);
+    expect(q.quote.gstInr).toBeCloseTo(q.quote.gstTaxableValueInr * 0.12, 2);
 
     const after = (await (await request.get(`/api/admin/orders/${existing.id}`)).json()).order.charges;
     expect(after).toEqual(before);

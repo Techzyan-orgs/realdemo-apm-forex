@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@/config/compliance";
+import { settingsUpdateSchema } from "@/lib/schemas";
 import { computeQuote, deriveRates, gstAmount, gstTaxableValue, serviceCharge, tcsAmount, tcsRatePercent, type PricingSettings, type RateRow } from "@/lib/pricing";
 
 const settings: PricingSettings = { ...DEFAULT_SETTINGS };
@@ -26,13 +27,14 @@ describe("TAX-1 GST slabs", () => {
 });
 
 describe("GST amount", () => {
-  it("is 18% of the taxable value", () => {
-    expect(gstAmount(650, 18)).toBe(117);
+  it("is 0.18% of the currency amount", () => {
+    expect(gstAmount(650, 0.18)).toBe(117);
   });
   it.each([
     [10000, 45], // the minimum
     [25000, 45],
     [50000, 90], // 0.18%
+    [96500, 173.7],
     [100000, 180],
     [500000, 540],
     [2500000, 1260],
@@ -45,14 +47,19 @@ describe("GST amount", () => {
         expect(q.gstInr).toBe(gst);
       }
   });
+  it("the admin cannot save 18, which would charge 18% of the whole amount", () => {
+    const form = { service_charge_type: "FLAT", service_charge_value: 0, buy_margin_percent: 1, sell_margin_percent: 1, high_value_threshold_inr: 200000 };
+    expect(settingsUpdateSchema.safeParse({ ...form, gst_rate_percent: "0.18" }).success).toBe(true);
+    expect(settingsUpdateSchema.safeParse({ ...form, gst_rate_percent: "18" }).success).toBe(false);
+  });
   it("changes with the admin rate", () => {
     const q1 = computeQuote({ side: "BUY", purpose: "LEISURE", lines: [{ currency: "USD", forexAmount: 1000 }] }, rates, settings);
-    const q2 = computeQuote({ side: "BUY", purpose: "LEISURE", lines: [{ currency: "USD", forexAmount: 1000 }] }, rates, { ...settings, gstRatePercent: 12, serviceChargeValue: 100 });
+    const q2 = computeQuote({ side: "BUY", purpose: "LEISURE", lines: [{ currency: "USD", forexAmount: 1000 }] }, rates, { ...settings, gstRatePercent: 0.12, serviceChargeValue: 100 });
     // gross 81,000 -> taxable 810
     expect(q1.gstTaxableValueInr).toBe(810);
     expect(q1.gstInr).toBe(145.8);
     expect(q2.serviceChargeInr).toBe(100);
-    expect(q2.gstInr).toBe(97.2); // 12% of 810, nothing on the service charge
+    expect(q2.gstInr).toBe(97.2); // 0.12% of 81,000, nothing on the service charge
   });
   it("service charge PERCENT", () => {
     expect(serviceCharge(10000, { serviceChargeType: "PERCENT", serviceChargeValue: 1.5 })).toBe(150);
@@ -99,7 +106,7 @@ describe("computeQuote", () => {
   it("SELL uses buy_rate and subtracts charges", () => {
     const q = computeQuote({ side: "SELL", purpose: "LEISURE", lines: [{ currency: "USD", forexAmount: 100 }] }, rates, { ...settings, serviceChargeValue: 100 });
     expect(q.grossInr).toBe(7900);
-    expect(q.gstInr).toBe(45); // 18% of 250, nothing on the service charge
+    expect(q.gstInr).toBe(45); // the minimum, nothing on the service charge
     expect(q.totalInr).toBe(7755);
   });
   it("flags high value", () => {
