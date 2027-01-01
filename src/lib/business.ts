@@ -17,7 +17,7 @@ export type BusinessDetails = {
 export const BUSINESS_DEFAULTS = {
   rbiLicenceNo: "FE.KOL.MC/04-2022",
   cin: "U65929WB2020PTC241372",
-  gstin: "19AAUC4725D1ZH",
+  gstin: "19AAUCA4725D1ZH",
 } as const;
 
 /** Standard formats - used only for an "is this a typo?" hint in the admin, never to block a save. */
