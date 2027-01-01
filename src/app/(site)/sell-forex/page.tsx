@@ -39,7 +39,7 @@ export default async function SellForexPage() {
     },
     {
       q: "Is GST charged when I sell?",
-      a: "Yes - GST applies to the value of the money-changing service and any service fee. Both are deducted from the amount you receive and shown in your quote.",
+      a: "Yes - GST is 0.18% of the currency amount up to ₹1,00,000 (minimum ₹45), with lower rates on the part above that. No GST is added on the service charge. GST and any service charge are deducted from the amount you receive and shown in your quote.",
     },
     {
       q: "Do I need to visit the store?",

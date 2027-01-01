@@ -41,7 +41,7 @@ export default async function BuyForexPage() {
     },
     {
       q: "How is GST calculated?",
-      a: "GST is charged on the value of the money-changing service, not on the currency itself. The taxable value is set by CGST Rule 32(2)(b) (for example 1% of the amount up to ₹1,00,000, minimum ₹250), plus any service fee. Your quote always shows GST as a separate line.",
+      a: "GST is 0.18% of the currency amount up to ₹1,00,000, with a minimum of ₹45. Lower rates apply to the part above ₹1,00,000, as set by CGST Rule 32(2)(b). For example, GST on ₹50,000 of currency is ₹90. No GST is added on the service charge. Your quote always shows GST as a separate line.",
     },
     {
       q: "Do I need to show my original passport?",

@@ -30,7 +30,7 @@ export function Breakdown({ quote, loading, showGross = false, className }: { qu
               role="tooltip"
               className="pointer-events-none absolute bottom-full left-0 z-10 mb-2 w-64 rounded-lg bg-ink px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
             >
-              GST is charged on the value of the money-changing service (CGST Rule 32(2)(b) slab) and on the service fee, not on the currency itself.
+              GST is 0.18% of the currency amount up to ₹1,00,000 (minimum ₹45), with lower rates on the part above that (CGST Rule 32(2)(b)). No GST is added on the service charge.
             </span>
           </span>
         </span>,

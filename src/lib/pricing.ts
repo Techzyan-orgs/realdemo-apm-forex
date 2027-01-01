@@ -72,8 +72,9 @@ export function serviceCharge(grossInr: number, s: Pick<PricingSettings, "servic
   return round2(s.serviceChargeType === "PERCENT" ? (grossInr * s.serviceChargeValue) / 100 : s.serviceChargeValue);
 }
 
-export function gstAmount(taxableValue: number, serviceChargeInr: number, gstRatePercent: number) {
-  return round2(((taxableValue + serviceChargeInr) * gstRatePercent) / 100);
+/** GST is on the currency amount's taxable value only, never on the service charge. */
+export function gstAmount(taxableValue: number, gstRatePercent: number) {
+  return round2((taxableValue * gstRatePercent) / 100);
 }
 
 /** TAX-2: TCS rate key for a purpose. */
@@ -139,7 +140,7 @@ export function computeQuote(input: QuoteInput, rates: RateRow[], settings: Pric
   const grossInr = round2(lines.reduce((a, l) => a + l.inrAmount, 0));
   const serviceChargeInr = serviceCharge(grossInr, settings);
   const gstTaxableValueInr = gstTaxableValue(grossInr, settings.gstSlabs);
-  const gstInr = grossInr > 0 ? gstAmount(gstTaxableValueInr, serviceChargeInr, settings.gstRatePercent) : 0;
+  const gstInr = grossInr > 0 ? gstAmount(gstTaxableValueInr, settings.gstRatePercent) : 0;
 
   let tcsInr = 0;
   if (input.side === "BUY") {

@@ -26,8 +26,24 @@ describe("TAX-1 GST slabs", () => {
 });
 
 describe("GST amount", () => {
-  it("is 18% of taxable value + service charge", () => {
-    expect(gstAmount(650, 200, 18)).toBe(153);
+  it("is 18% of the taxable value", () => {
+    expect(gstAmount(650, 18)).toBe(117);
+  });
+  it.each([
+    [10000, 45], // the minimum
+    [25000, 45],
+    [50000, 90], // 0.18%
+    [100000, 180],
+    [500000, 540],
+    [2500000, 1260],
+  ])("currency amount %d -> GST %d, whatever the service charge, Buy and Sell", (gross, gst) => {
+    const unit: RateRow[] = [{ code: "USD", refRate: 1, buyRate: 1, sellRate: 1 }];
+    for (const side of ["BUY", "SELL"] as const)
+      for (const serviceChargeValue of [0, 500]) {
+        const q = computeQuote({ side, purpose: "LEISURE", lines: [{ currency: "USD", forexAmount: gross }] }, unit, { ...settings, serviceChargeValue });
+        expect(q.serviceChargeInr).toBe(serviceChargeValue);
+        expect(q.gstInr).toBe(gst);
+      }
   });
   it("changes with the admin rate", () => {
     const q1 = computeQuote({ side: "BUY", purpose: "LEISURE", lines: [{ currency: "USD", forexAmount: 1000 }] }, rates, settings);
@@ -36,7 +52,7 @@ describe("GST amount", () => {
     expect(q1.gstTaxableValueInr).toBe(810);
     expect(q1.gstInr).toBe(145.8);
     expect(q2.serviceChargeInr).toBe(100);
-    expect(q2.gstInr).toBe(109.2); // 12% of (810 + 100)
+    expect(q2.gstInr).toBe(97.2); // 12% of 810, nothing on the service charge
   });
   it("service charge PERCENT", () => {
     expect(serviceCharge(10000, { serviceChargeType: "PERCENT", serviceChargeValue: 1.5 })).toBe(150);
@@ -83,8 +99,8 @@ describe("computeQuote", () => {
   it("SELL uses buy_rate and subtracts charges", () => {
     const q = computeQuote({ side: "SELL", purpose: "LEISURE", lines: [{ currency: "USD", forexAmount: 100 }] }, rates, { ...settings, serviceChargeValue: 100 });
     expect(q.grossInr).toBe(7900);
-    expect(q.gstInr).toBe(63); // 18% of (250 + 100)
-    expect(q.totalInr).toBe(7737);
+    expect(q.gstInr).toBe(45); // 18% of 250, nothing on the service charge
+    expect(q.totalInr).toBe(7755);
   });
   it("flags high value", () => {
     const q = computeQuote({ side: "BUY", purpose: "LEISURE", lines: [{ currency: "USD", forexAmount: 3000 }] }, rates, settings);

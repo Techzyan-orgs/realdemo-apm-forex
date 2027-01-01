@@ -215,7 +215,7 @@
       },
       {
         "id": "TAX-1",
-        "rule": "GST at 18% applies to the value of the money-changing service, not to the currency. Under CGST Rule 32(2)(b) the deemed taxable value is: up to INR 1,00,000 -> 1% of the gross INR amount, minimum INR 250; INR 1,00,001 to 10,00,000 -> INR 1,000 + 0.5% of the amount above 1,00,000; above 10,00,000 -> INR 5,500 + 0.1% of the amount above 10,00,000, maximum INR 60,000. GST also applies to any separate service fee.",
+        "rule": "GST at 18% applies to the value of the money-changing service, not to the currency. Under CGST Rule 32(2)(b) the deemed taxable value is: up to INR 1,00,000 -> 1% of the gross INR amount, minimum INR 250; INR 1,00,001 to 10,00,000 -> INR 1,000 + 0.5% of the amount above 1,00,000; above 10,00,000 -> INR 5,500 + 0.1% of the amount above 10,00,000, maximum INR 60,000. No GST is charged on the separate service charge (business decision of 1 Jan 2027, see COMPLIANCE_TODO.md).",
         "enforce": "pricing.ts implements the slab table from Settings.gst_slabs; Settings.gst_rate_percent is admin-editable daily. Quote shows 'GST' as one line with an info tooltip explaining it is charged on the service value."
       },
       {
@@ -256,7 +256,7 @@
       "gross_inr = sum(line_inr)",
       "service_charge = Settings.service_charge_type == 'PERCENT' ? gross_inr * value/100 : value",
       "gst_taxable_value = slab(gross_inr) per TAX-1",
-      "gst = round2((gst_taxable_value + service_charge) * gst_rate_percent / 100)",
+      "gst = round2(gst_taxable_value * gst_rate_percent / 100)",
       "tcs = per TAX-2",
       "amount_payable = roundUpToRupee(gross_inr + service_charge + gst + tcs)"
     ],
@@ -724,7 +724,7 @@
   "acceptance_tests": {
     "unit": [
       "GST slab: gross 6,500 -> taxable value 250; 65,000 -> 650; 6,50,000 -> 3,750; 25,00,000 -> 7,000; cap at 60,000.",
-      "GST = 18% of (taxable value + service charge) and changes when the admin updates the rate.",
+      "GST = 18% of the taxable value, unaffected by the service charge, and changes when the admin updates the rate.",
       "TCS: travel, prior 9,00,000 + order 2,00,000 -> 20% of 1,00,000; education same inputs -> 2% of 1,00,000; education loan -> 0; total under 10,00,000 -> 0.",
       "CAP-1: USD 3,001 equivalent to France rejected; USD 4,500 to Iraq accepted; USD 3,001 to Russia accepted; mixed USD + EUR aggregated.",
       "PAY-1: total 50,000 allows cash at store; 50,001 does not; two orders by the same PAN within 30 days are aggregated.",
