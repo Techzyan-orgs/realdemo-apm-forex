@@ -130,7 +130,9 @@ Why: Vercel's free Blob storage allows about 2,000 uploads a month and 1 GB, the
 
 **Prepare in Cloudinary** (free plan):
 1. Settings → API Keys: create a key named `apb-forex-vercel`.
-2. Settings → Upload → Upload presets → Add: name `apb-forex-kyc`, mode **Signed**, allowed formats `jpg,webp`.
+2. Settings → Upload → Upload presets → Add: name `apb-forex-kyc`, mode **Signed**.
+   Type `jpg,webp` in the field **Allowed formats**. The field **Format** must stay **empty**: it is another
+   setting, and with a value there every upload can fail.
    **No transformations** of any kind (incoming or eager), no moderation, no backup: the site refuses a file that
    comes back changed. If there is no field for a size limit, leave it; the site allows 2 MB per file itself.
 3. Settings → Security: leave everything that makes files public switched off.
@@ -152,7 +154,9 @@ Why: Vercel's free Blob storage allows about 2,000 uploads a month and 1 GB, the
 
 **Customers see "We could not save your documents just now"?** Vercel → Logs, search `[storage]`: `401` wrong key,
 secret or cloud name, or the account is disabled; `Upload preset not found` the preset has another name; `not
-private` or `changed by the preset` the preset has settings it should not have; `420` or `5xx` trouble at
+private` or `changed by the preset` the preset has settings it should not have; `400 Invalid extension
+in transformation` check in Cloudinary that the preset's **Format** field is empty and that it has no incoming or
+eager transformations (this setting lives in Cloudinary, so no redeploy is needed); `420` or `5xx` trouble at
 Cloudinary. Customers keep their form and files and can also place the order without documents.
 
 **Switching back:** `KYC_STORAGE` = `blob`, then redeploy. **Leave the three keys in place**, or the documents on
