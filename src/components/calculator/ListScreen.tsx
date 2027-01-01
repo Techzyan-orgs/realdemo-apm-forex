@@ -100,7 +100,7 @@ export function ListScreen({
                   aria-live="polite"
                   data-testid={`inr-${l.currency}`}
                 >
-                  {ql && l.amount ? formatInr(ql.inrAmount) : "—"}
+                  {ql && l.amount ? formatInr(ql.inrAmount, 0) : "—"}
                 </div>
                 {rate !== null && (
                   <div className="num mt-1 text-right text-[11px] text-ink-muted">
@@ -128,7 +128,7 @@ export function ListScreen({
           data-testid="calc-total"
         >
           <span className="text-sm font-semibold text-accent sm:col-span-2">Total</span>
-          <span className="num text-right font-display text-lg font-semibold text-ink">{quote ? formatInr(quote.quote.grossInr) : "—"}</span>
+          <span className="num text-right font-display text-lg font-semibold text-ink">{quote ? formatInr(quote.quote.grossInr, 0) : "—"}</span>
         </div>
       )}
 

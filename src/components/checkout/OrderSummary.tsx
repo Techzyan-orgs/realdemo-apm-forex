@@ -33,7 +33,7 @@ function Body({ side, lines, quote, loading, purpose, mobile, fulfilment, destin
                 <div className="num font-medium text-ink">{formatForex(l.currency, l.amount)}</div>
                 {q && <div className="num text-xs text-ink-muted">@ ₹{formatRate(q.rate)}</div>}
               </div>
-              <div className="num font-medium text-ink">{q ? formatInr(q.inrAmount) : "—"}</div>
+              <div className="num font-medium text-ink">{q ? formatInr(q.inrAmount, 0) : "—"}</div>
             </li>
           );
         })}
@@ -41,7 +41,7 @@ function Body({ side, lines, quote, loading, purpose, mobile, fulfilment, destin
       {lines.length > 1 && (
         <div className="flex justify-between border-t border-line pt-2 text-sm font-medium">
           <span>Total</span>
-          <span className="num">{quote ? formatInr(quote.grossInr) : "—"}</span>
+          <span className="num">{quote ? formatInr(quote.grossInr, 0) : "—"}</span>
         </div>
       )}
       <Breakdown quote={quote} loading={loading} />

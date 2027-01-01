@@ -54,7 +54,8 @@ export type Quote = {
 };
 
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-export const roundToRupee = (n: number) => Math.round(n);
+/** Always up to the next whole rupee, for Buy and Sell, so that no amount to pay has paise. round2 first: 100.0000001 stays 100. */
+export const roundToRupee = (n: number) => Math.ceil(round2(n));
 
 /** TAX-1: deemed taxable value of the money-changing service from the slab table. */
 export function gstTaxableValue(grossInr: number, slabs: GstSlab[]): number {
@@ -124,7 +125,7 @@ export function computeQuote(input: QuoteInput, rates: RateRow[], settings: Pric
     if (!Number.isFinite(l.forexAmount) || l.forexAmount < 0)
       throw new PricingError("INVALID_AMOUNT", `Invalid amount for ${l.currency}`);
     const rate = input.side === "BUY" ? r.sellRate : r.buyRate;
-    const inrAmount = round2(l.forexAmount * rate);
+    const inrAmount = roundToRupee(l.forexAmount * rate);
     return {
       currency: l.currency,
       forexAmount: l.forexAmount,

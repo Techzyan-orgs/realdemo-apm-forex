@@ -252,19 +252,19 @@
     "module": "src/lib/pricing.ts (pure functions, 100% unit-tested)",
     "quote_inputs": ["side: BUY|SELL", "lines: [{currency, forex_amount}]", "purpose", "prior_lrs_inr (optional, default 0)", "settings snapshot"],
     "formula_buy": [
-      "line_inr = round2(forex_amount * currency.sell_rate)  // rate at which the exchange sells to the customer",
+      "line_inr = roundUpToRupee(forex_amount * currency.sell_rate)  // rate at which the exchange sells to the customer",
       "gross_inr = sum(line_inr)",
       "service_charge = Settings.service_charge_type == 'PERCENT' ? gross_inr * value/100 : value",
       "gst_taxable_value = slab(gross_inr) per TAX-1",
       "gst = round2((gst_taxable_value + service_charge) * gst_rate_percent / 100)",
       "tcs = per TAX-2",
-      "amount_payable = roundToRupee(gross_inr + service_charge + gst + tcs)"
+      "amount_payable = roundUpToRupee(gross_inr + service_charge + gst + tcs)"
     ],
     "formula_sell": [
-      "line_inr = round2(forex_amount * currency.buy_rate)",
+      "line_inr = roundUpToRupee(forex_amount * currency.buy_rate)",
       "gross_inr = sum(line_inr)",
       "service_charge and gst computed as for BUY",
-      "amount_receivable = roundToRupee(gross_inr - service_charge - gst)"
+      "amount_receivable = roundUpToRupee(gross_inr - service_charge - gst)"
     ],
     "snapshot_rule": "On order creation persist the full quote, each line's rate and a copy of the Settings values used. Later settings changes never alter existing orders.",
     "calculator_display": "The calculator rows show line_inr per currency (forex x rate). Below the rows, when 2+ currencies exist, show Total (gross_inr). Always show a compact breakdown: Service charge, GST, TCS (if any), Amount payable/receivable.",
