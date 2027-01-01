@@ -106,9 +106,9 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                     <td className="px-3 py-2 text-right font-semibold whitespace-nowrap num">{formatInr(o.totalInr, 0)}</td>
                     <td className="px-3 py-2 text-ink-muted">{purposeLabel(o.purpose)}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{o.fulfilment === "COURIER" ? "Courier" : "Store Pickup"}</td>
-                    <td className="px-3 py-2" data-status={o.status}><StatusPill status={o.status} /></td>
+                    <td className="px-3 py-2" data-status={o.status}><StatusPill status={o.status} unverified={o.unverifiedPayment} /></td>
                     <td className="px-3 py-2"><KycPill status={o.kycStatus} /></td>
-                    <td className="px-3 py-2"><div className="flex flex-col items-start gap-1"><PaymentPill status={o.paymentStatus} /><MoneyBadges money={o} /></div></td>
+                    <td className="px-3 py-2"><div className="flex flex-col items-start gap-1"><PaymentPill status={o.paymentStatus} unverified={o.unverifiedPayment} /><MoneyBadges money={o} /></div></td>
                     <td className="px-3 py-2 whitespace-nowrap text-ink-muted num">{o.handedOverAt ? formatDateTime(o.handedOverAt) : "-"}</td>
                   </OrderRow>
                 ))}

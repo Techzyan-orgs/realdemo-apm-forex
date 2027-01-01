@@ -107,7 +107,7 @@ describe("orderActions", () => {
     expect(orderActions(row({ totalInr: 52500.5 })).settle).toEqual({ kind: "COLLECT", amountInr: 2500.5 });
     expect(orderActions(row({ totalInr: 48000 })).settle).toEqual({ kind: "RETURN", amountInr: 2000 });
     expect(orderActions(row({ status: "PLACED", paymentStatus: "NOT_DUE" })).cancel).toEqual({ refundInr: 0, dispatched: false, paymentToCheck: false });
-    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, departurePassed: null, doorCheck: null, paymentReceived: { totalInr: 50000, report: null, afterCancel: true, traveller: "Asha Verma" }, paymentNotReceived: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null, customerLink: false, simulatedPayment: false, extraPaymentReceived: null, extraPaymentsToReturn: [] });
+    expect(orderActions(row({ status: "CANCELLED", paymentStatus: "PENDING" }))).toEqual({ release: null, departurePassed: null, doorCheck: null, paymentReceived: { totalInr: 50000, report: null, afterCancel: true, afterHandOver: false, replacesSimulated: false, traveller: "Asha Verma" }, paymentNotReceived: null, confirmPayer: null, withdrawPayer: null, settle: null, cancel: null, refund: null, customerLink: false, simulatedPayment: false, extraPaymentReceived: null, extraPaymentsToReturn: [] });
   });
 
   it("offers the refund only on a cancelled, paid order until it is recorded as sent", () => {
@@ -118,7 +118,7 @@ describe("orderActions", () => {
       refund: { amountInr: 50000, customer: "Asha Verma", payer: "Ravi Kumar" },
       customerLink: true,
       simulatedPayment: false,
-      extraPaymentReceived: { report: null, reportVersion: null, traveller: "Asha Verma" },
+      extraPaymentReceived: { report: null, reportVersion: null, traveller: "Asha Verma", own: { amountInr: 50000, reference: null } },
       extraPaymentsToReturn: [],
     });
     expect(orderActions(row(cancelled, { status: "NOT_SUBMITTED", fullName: null })).refund).toMatchObject({ customer: null, payer: "Asha Verma" });
@@ -131,6 +131,9 @@ describe("Refund filters", () => {
     expect(historyWhere(parseHistoryFilters({ chip: "refund" }))).toEqual({ AND: [{ refundDueAt: { not: null }, refundSentAt: null }] });
     expect(historyWhere(parseHistoryFilters({ chip: "refund_sent" }))).toEqual({ AND: [{ refundSentAt: { not: null } }] });
     expect(parseHistoryFilters({ chip: "nonsense" }).chip).toBeUndefined();
+  });
+  it("lists extra payments still to return, apart from the refunds", () => {
+    expect(historyWhere(parseHistoryFilters({ chip: "extra_return" }))).toEqual({ AND: [{ extraPayments: { some: { returnedAt: null } } }] });
   });
 });
 
@@ -145,13 +148,13 @@ describe("Order History list and CSV", () => {
   });
 
   it("exports what is still due and what was sent, in columns added at the end", async () => {
-    expect(CSV_HEADER.slice(-5)).toEqual(["Handed over (IST)", "Refund due INR", "Refund sent INR", "Refund sent (IST)", "Refund reference"]);
+    expect(CSV_HEADER.slice(-8)).toEqual(["Handed over (IST)", "Refund due INR", "Refund sent INR", "Refund sent (IST)", "Refund reference", "Extra payments INR", "Extra payments to return INR", "Payment note"]);
     const sentAt = new Date("2026-12-30T06:00:00Z");
     h.list = [listed({}), listed({ refundSentAt: sentAt, refundSentInr: 50000, refundReference: "=UTR1", refundSentBy: "Owner" }), row({ ...listed({}), status: "PAID", refundDueAt: null })];
     const [, due, sent, none] = (await exportCsv(f)).csv.split("\r\n");
-    expect(due.endsWith(",,50000,,,")).toBe(true);
-    expect(sent).toMatch(/,,,50000,"30\/12\/2026, 11:30:00 am",'=UTR1$/); // a reference cannot act as a formula
-    expect(none.endsWith(",,,,,")).toBe(true);
+    expect(due.endsWith(",,50000,,,,,,")).toBe(true);
+    expect(sent).toMatch(/,,,50000,"30\/12\/2026, 11:30:00 am",'=UTR1,,,$/); // a reference cannot act as a formula
+    expect(none.endsWith(",,,,,,,,")).toBe(true);
   });
 });
 

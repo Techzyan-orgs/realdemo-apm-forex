@@ -26,7 +26,11 @@ type Refusal = { code?: string; message?: string; fields?: Record<string, string
 type Shown = { message: string; field?: "amount" | "reference" | "name"; /** the order moved on: this dialog can no longer be used */ stale: boolean };
 
 const MOVED_ON: Record<string, string> = {
-  ALREADY_PAID: "The payment for this order is already recorded, perhaps by a colleague a moment ago. Close this window to see the order as it is now.",
+  ALREADY_PAID: "The payment for this order is already recorded, perhaps by a colleague a moment ago. Close this window to see the order as it is now. If you found another payment, record it there as another payment.",
+  NOT_PAID: "This order has no recorded payment, so this cannot be another one. Close this window, then record it with Payment received.",
+  SIMULATED_PAYMENT: "This order was marked paid by a simulated payment: no money was received. Close this window, then record the real payment with Payment received.",
+  NO_EXTRA_PAYMENT: "This extra payment is no longer on the order. Close this window to see the order as it is now.",
+  EXTRA_ALREADY_RETURNED: "This extra payment is already recorded as returned, perhaps by a colleague a moment ago. Close this window to see its bank reference. Do not send the money again.",
   REPORT_CHANGED: "The customer sent new payment details a moment ago. Close this window to see them, then check the UPI app again.",
   NO_PAYMENT_REPORT: "This report has already been answered, perhaps by a colleague. Close this window to see the order as it is now.",
   PAYMENT_TO_CHECK: "The customer has just reported a UPI payment. Close this window, then check the UPI app and answer with Payment received or Not received first.",
@@ -41,7 +45,7 @@ export function explainRefusal(e: Refusal | undefined): Shown {
   const message = e?.message ?? "Not saved. Please try again.";
   if (code === "AMOUNT_REQUIRED") return { message, field: "amount", stale: false };
   if (code === "REFERENCE_REQUIRED") return { message, field: "reference", stale: false };
-  if (code === "REFERENCE_USED") return { message: `${message} One payment can be recorded on one order only.`, field: "reference", stale: false };
+  if (code === "REFERENCE_USED") return { message: `${message} Each payment is recorded only once.`, field: "reference", stale: false };
   if (code === "UNAUTHORISED") return { message: "You are signed out. Nothing was saved. Sign in again in another tab, then press the button again.", stale: false };
   const f = e?.fields;
   if (f?.amount_inr) return { message: f.amount_inr, field: "amount", stale: false };
@@ -54,9 +58,13 @@ export function explainRefusal(e: Refusal | undefined): Shown {
 
 export type ReportedOrder = ClosedReport;
 
+/** What the order says about a page that showed another amount (PaymentReport.differenceInr). */
+export const differenceText = (r: { amountInr: number; differenceInr: number }, format: (n: number) => string) =>
+  r.differenceInr === 0 ? null : `The customer's page showed ${format(r.amountInr)}. That is ${format(Math.abs(r.differenceInr))} ${r.differenceInr < 0 ? "less" : "more"} than the order total now.`;
+
 /** Open orders whose reported payment waits to be checked. */
 export const openReports = (orders: AdminLiveOrder[]): ReportedOrder[] =>
-  orders.flatMap((o) => (o.paymentReport?.state === "CHECKING" ? [{ id: o.id, ref: o.ref, totalInr: o.totalInr, isHighValue: o.isHighValue, reportedAt: o.paymentReport.reportedAt, amountInr: o.paymentReport.amountInr }] : []));
+  orders.flatMap((o) => (o.paymentReport?.state === "CHECKING" ? [{ id: o.id, ref: o.ref, totalInr: o.totalInr, isHighValue: o.isHighValue, reportedAt: o.paymentReport.reportedAt, amountInr: o.paymentReport.amountInr, extra: o.paymentReport.extra }] : []));
 
 /**
  * The reports not announced yet, which are then remembered in `announced`. One "Done" is announced once: not

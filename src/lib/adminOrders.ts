@@ -4,7 +4,7 @@ import { prisma, num } from "@/lib/db";
 import { orderActions, type OrderActions } from "@/lib/adminOrderActions";
 import { changedFrom, newCursor } from "@/lib/adminCursor";
 import { liveOrderInclude, toLiveOrderDto, type LiveOrderDTO, type OrderWithLive } from "@/lib/orderDto";
-import { PAYMENT_TO_CHECK, refundDueWhere } from "@/lib/paymentFacts";
+import { EXTRA_TO_RETURN, paymentFacts, PAYMENT_TO_CHECK, refundDueWhere, type PaymentRow } from "@/lib/paymentFacts";
 import { ORDER_STATUSES } from "@/lib/schemas";
 import { istDateKey } from "@/lib/compliance";
 
@@ -12,7 +12,7 @@ export const LIVE_EXCLUDED = ["HANDED_OVER", "CANCELLED"];
 export const COMPLETED_STATUSES = ["HANDED_OVER"];
 export const ONGOING_STATUSES = ORDER_STATUSES.filter((s) => !["HANDED_OVER", "CANCELLED"].includes(s));
 export const PAGE_SIZE = 50;
-const CHIPS = ["ongoing", "completed", "refund", "refund_sent", "payment_check"] as const;
+const CHIPS = ["ongoing", "completed", "refund", "refund_sent", "payment_check", "extra_return"] as const;
 
 export const DATE_PRESETS = [
   { value: "today", label: "Today" },
@@ -116,8 +116,10 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
   if (f.chip === "completed") and.push({ status: { in: COMPLETED_STATUSES } });
   if (f.chip === "refund") and.push(refundDueWhere());
   if (f.chip === "refund_sent") and.push({ refundSentAt: { not: null } });
-  // reported by the customer, not checked yet; the only list that also finds the cancelled ones
+  // reported by the customer, not checked yet; the only list that also finds the closed ones
   if (f.chip === "payment_check") and.push(PAYMENT_TO_CHECK);
+  // another payment on a paid order, not returned yet; apart from the order's own refund
+  if (f.chip === "extra_return") and.push(EXTRA_TO_RETURN);
   if (f.side === "BUY" || f.side === "SELL") and.push({ side: f.side });
   if (f.fulfilment === "COURIER" || f.fulfilment === "STORE_PICKUP") and.push({ fulfilment: f.fulfilment });
   if (f.purpose) and.push({ purpose: f.purpose });
@@ -196,15 +198,19 @@ export async function listHistory(f: HistoryFilters) {
 /** `closed`: ids of orders handed over or cancelled since; empty in a full answer, which lists every open order. */
 export type LiveAnswer = { orders: AdminLiveOrder[]; closed: string[]; full: boolean; cursor: string; /** null = nothing closed changed, so as before */ closedReports: ClosedReport[] | null };
 
-/** A cancelled order on which the customer reported a payment: nobody would see it in the live list. */
-export type ClosedReport = { id: string; ref: string; totalInr: number; isHighValue: boolean; reportedAt: string; amountInr: number };
+/** A closed order on which the customer reported a payment: nobody would see it in the live list. */
+export type ClosedReport = { id: string; ref: string; totalInr: number; isHighValue: boolean; reportedAt: string; amountInr: number; /** PaymentReport.extra */ extra: boolean };
 async function closedReports(): Promise<ClosedReport[]> {
   const rows = await prisma.order.findMany({
     where: { ...PAYMENT_TO_CHECK, status: { in: LIVE_EXCLUDED } },
-    select: { id: true, ref: true, totalInr: true, isHighValue: true, paymentReportedAt: true, paymentReportedInr: true },
+    omit: LIST_OMIT,
+    include: { extraPayments: true },
     orderBy: { paymentReportedAt: "asc" },
   });
-  return rows.map((o) => ({ id: o.id, ref: o.ref, totalInr: num(o.totalInr), isHighValue: o.isHighValue, reportedAt: o.paymentReportedAt!.toISOString(), amountInr: num(o.paymentReportedInr ?? o.totalInr) }));
+  return rows.flatMap((o) => {
+    const r = paymentFacts(o as PaymentRow).paymentReport;
+    return r ? [{ id: o.id, ref: o.ref, totalInr: num(o.totalInr), isHighValue: o.isHighValue, reportedAt: r.reportedAt, amountInr: r.amountInr, extra: r.extra }] : [];
+  });
 }
 
 const openOrders = async (where: Prisma.OrderWhereInput = {}) =>
@@ -214,7 +220,7 @@ const openOrders = async (where: Prisma.OrderWhereInput = {}) =>
  * All open orders, or with a cursor from an earlier answer only what changed since then. Mostly that is
  * nothing, so it first asks for the ids alone. Everything a live row shows is on the order or its KYC
  * record; a write that touches only another table must also touch one of these two to be noticed.
- * Payments reported on cancelled orders are looked up only when a closed order changed.
+ * Payments reported on closed orders are looked up only when a closed order changed.
  */
 export async function listLive(since: string | null = null): Promise<LiveAnswer> {
   const cursor = newCursor(); // before reading
@@ -252,6 +258,7 @@ export const CSV_HEADER = [
   "Total INR", "USD equivalent", "KYC", "Payment", "Payment mode", "High value", "Flags", "Handed over (IST)",
   // appended, so the columns above keep their place
   "Refund due INR", "Refund sent INR", "Refund sent (IST)", "Refund reference",
+  "Extra payments INR", "Extra payments to return INR", "Payment note",
 ];
 
 export async function exportCsv(f: HistoryFilters) {
@@ -265,6 +272,7 @@ export async function exportCsv(f: HistoryFilters) {
       o.gstInr, o.tcsInr, o.totalInr, o.usdEquivalent, o.kycStatus, o.paymentStatus, o.paymentMode ?? "", o.isHighValue ? "yes" : "no",
       o.flags.join("|"), fmt(o.handedOverAt),
       o.refundDueInr || "", o.refundSentInr || "", fmt(o.refundSentAt), o.refundReference,
+      o.extraPayments.reduce((n, e) => n + Math.round(e.amountInr * 100), 0) / 100 || "", o.extraToReturnInr || "", o.unverifiedPayment ? "Simulated payment, no money received" : "",
     ].map(csvCell).join(","),
   );
   return { csv: [CSV_HEADER.map(csvCell).join(","), ...lines].join("\r\n") + "\r\n", count: rows.length, refs: rows.map((r) => r.ref) };

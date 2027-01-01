@@ -188,7 +188,7 @@ function RefundDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title="Mark refund as sent" description={`Order ${order.ref} · This cannot be undone.`} size="sm" mobileSheet={false}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
-        <SimulatedPaymentWarning show={order.actions.simulatedPayment} refund />
+        <SimulatedPaymentWarning actions={order.actions} refund />
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-xl border border-line bg-bg p-3 text-sm">
           <dt className="text-ink-muted">Refund</dt>
           <dd className="text-xl leading-6 font-bold num">{amount}</dd>
@@ -201,6 +201,9 @@ function RefundDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
             </>
           )}
         </dl>
+        {order.actions.extraPaymentsToReturn.length > 0 && (
+          <p className="text-sm">This is the order&apos;s own payment only. The extra payment on this order is <strong>not included</strong>: return it and record it separately, under Extra payments.</p>
+        )}
         <p className="flex items-start gap-2 rounded-xl border border-warn/20 bg-warn-soft p-3 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
           <span><strong>The app does not send the money.</strong> Send it from your bank first, then record it here.</span>
@@ -286,10 +289,13 @@ function CancelDialog({ order, data, onClose }: DialogProps<CancelData>) {
           <div className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
             <div>
-              <p><strong className="text-danger">Money may have arrived.</strong> The customer says they paid{data.report && <> <strong className="num">{formatMoney(data.report.amountInr)}</strong> by UPI on {formatDateTime(data.report.reportedAt)}</>}, and nobody has checked it yet.</p>
+              <p><strong className="text-danger">Money may have arrived.</strong> The customer says they {data.report?.extra ? "made another payment" : "paid"}{data.report && <>{data.report.extra ? " of" : ""} <strong className="num">{formatMoney(data.report.amountInr)}</strong> by UPI on {formatDateTime(data.report.reportedAt)}</>}, and nobody has checked it yet.</p>
               <p className="mt-1">Best: keep the order, look in the UPI app and answer the report first. If you cancel now, the report stays open under <strong>Payment to check</strong> in Order History.</p>
             </div>
           </div>
+        )}
+        {order.actions.extraPaymentsToReturn.length > 0 && (
+          <p className="text-sm">The extra payment on this order still has to be returned as well. It stays listed separately under Extra payments.</p>
         )}
         {data.dispatched && (
           <p className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm text-danger">

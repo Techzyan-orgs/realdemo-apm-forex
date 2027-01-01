@@ -51,7 +51,7 @@ export function LiveDashboard({
   const thresholdRef = useRef(settings.highValueThresholdInr);
   /** ids already announced (so a sound plays exactly once per new order) */
   const seen = useRef(new Set(initial.orders.map((o) => o.id)));
-  /** reported payments on cancelled orders: not in the list, but staff must see them too */
+  /** reported payments on closed orders: not in the list, but staff must see them too */
   const [closedReports, setClosedReports] = useState(initial.closedReports ?? []);
   /** reports already announced, in the same way */
   const [announced] = useState(() => {
@@ -89,7 +89,7 @@ export function LiveDashboard({
     const reports = newReports(announced, [...openReports(orders), ...(late ?? [])]);
     for (const r of reports) {
       if (!dinged.has(r.id)) sound.notifyOrder(r, thresholdRef.current);
-      toast({ title: `Payment reported - ${r.ref}`, description: `${formatMoney(r.amountInr)} by UPI. Look for it in the shop's UPI app.` });
+      toast({ title: `${r.extra ? "Another payment" : "Payment"} reported - ${r.ref}`, description: `${formatMoney(r.amountInr)} by UPI${r.extra ? ", though the order is already paid" : ""}. Look for it in the shop's UPI app.` });
     }
     const answer = { rows: orders, closed, full };
     for (const id of applyChanges<Row>(rowsRef.current.filter((x) => !x._leaving), answer).removed) removeLater(id);
@@ -169,7 +169,7 @@ export function LiveDashboard({
             >
               <IndianRupee className="h-4 w-4 text-danger" aria-hidden="true" />
               <strong className="text-danger">{toCheck} payment{toCheck === 1 ? "" : "s"} to check</strong>
-              {closedReports.length > 0 && <span>{closedReports.length === toCheck ? "" : "including "}{closedReports.length} on {closedReports.length === 1 ? "a cancelled order" : "cancelled orders"}</span>}
+              {closedReports.length > 0 && <span>{closedReports.length === toCheck ? "" : "including "}{closedReports.length} on {closedReports.length === 1 ? "a closed order" : "closed orders"}</span>}
               <span className="inline-flex items-center gap-1 font-medium text-accent">Show in Order History <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></span>
             </Link>
           )}
@@ -230,7 +230,7 @@ export function LiveDashboard({
                             <CopyRef value={o.ref} />
                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
                               <span className="num">{formatTime(o.createdAt)}</span>
-                              <StatusPill status={o.status} />
+                              <StatusPill status={o.status} unverified={o.unverifiedPayment} />
                               {high && <Badge tone="warn">High value</Badge>}
                               <DepartureBadge passed={o.actions.departurePassed} />
                               <ReturningBadge fromRef={o.savedFromRef} />
@@ -268,7 +268,7 @@ export function LiveDashboard({
                       <td className="px-3 py-2.5">
                         <div className="flex flex-col items-start gap-1">
                           <KycPill status={o.kycStatus} />
-                          <PaymentPill status={o.paymentStatus} mode={o.paymentMode} />
+                          <PaymentPill status={o.paymentStatus} mode={o.paymentMode} unverified={o.unverifiedPayment} />
                           <MoneyBadges money={o} />
                         </div>
                       </td>
@@ -301,6 +301,15 @@ export function LiveDashboard({
                               onClick={() => setDialog({ kind: "handover", order: o })}
                             >
                               <PackageCheck className="h-3.5 w-3.5" /> Handed Over
+                            </Button>
+                          )}
+                          {release?.counterPayment && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setDialog({ kind: "handover", order: o })}
+                            >
+                              <PackageCheck className="h-3.5 w-3.5" /> Pay at store
                             </Button>
                           )}
                           {release && !release.ready && (

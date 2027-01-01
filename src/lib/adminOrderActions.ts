@@ -18,7 +18,7 @@ export type DoorCheckStep = "RECORD" | "DETAILS" | "APPROVE";
 
 export type OrderActions = {
   /** next step towards releasing the forex; null once the order is closed. note: "Ready to dispatch" / "Dispatch after KYC approval" */
-  release: { action: "DISPATCH" | "HAND_OVER"; ready: boolean; note: string } | null;
+  release: { action: "DISPATCH" | "HAND_OVER"; ready: boolean; note: string; /** simulated payment, store pickup: not ready, but the customer may pay at the counter during the hand-over */ counterPayment?: true } | null;
   /** the departure date (YYYY-MM-DD) of an open Buy order, once it has passed: dispatch then needs the trip confirmed */
   departurePassed: string | null;
   /** null unless the order was dispatched before its KYC was approved */
@@ -34,12 +34,22 @@ export type OrderActions = {
    * cancelled one (the money then becomes "Refund due"). Also, live, an order with a simulated payment, in every
    * status: this replaces it. totalInr: what should have arrived.
    */
-  paymentReceived: { totalInr: number; report: PaymentReport | null; afterCancel: boolean; /** KYC name; null while there is no KYC */ traveller: string | null } | null;
+  paymentReceived: {
+    totalInr: number;
+    report: PaymentReport | null;
+    afterCancel: boolean;
+    /** only possible with a simulated payment */
+    afterHandOver: boolean;
+    /** PaymentFacts.unverifiedPayment: this takes the place of a simulated payment */
+    replacesSimulated: boolean;
+    /** KYC name; null while there is no KYC */
+    traveller: string | null;
+  } | null;
   /**
    * EXTRA_PAYMENT_RECEIVED: money on top of the payment already recorded, in every status. Offered on each paid Buy
    * order; `report` is set while the customer's report of it is open, or was answered "not received".
    */
-  extraPaymentReceived: { report: PaymentReport | null; /** what to send back: report.version while it is open, else null */ reportVersion: string | null; traveller: string | null } | null;
+  extraPaymentReceived: { report: PaymentReport | null; /** what to send back: report.version while it is open, else null */ reportVersion: string | null; traveller: string | null; /** the order's own payment, so that it is not recorded a second time */ own: { amountInr: number; reference: string | null } } | null;
   /** EXTRA_PAYMENT_RETURNED: extra payments not recorded as returned yet, oldest first. Empty if none. */
   extraPaymentsToReturn: ExtraPayment[];
   /** "Not received" (PAYMENT_NOT_RECEIVED): only while a reported payment waits to be checked (report.extra: another one than the order's own). Send report.version back. */
@@ -109,19 +119,16 @@ export function orderActions(o: ActionRow): OrderActions {
     // The dialog asks for a payment mode only for a payout (SELL) or money taken at the counter;
     // an order already paid online is refused with one.
     const asksMode = m.side === "SELL" || m.paymentStatus !== "PAID";
-    const r = transition(
-      m,
-      dispatch
-        ? { type: "DISPATCH", courierName: "-", awb: "-" }
-        : { type: "HAND_OVER", originalsSighted: true, inPerson: true, ...(asksMode ? { paymentMode: "CHEQUE_DD" } : {}), cashAtStoreAllowed: true, cashPayoutAllowed: true },
-    );
+    const handOver = (withMode: boolean): Action => ({ type: "HAND_OVER", originalsSighted: true, inPerson: true, ...(withMode ? { paymentMode: "CHEQUE_DD" } : {}), cashAtStoreAllowed: true, cashPayoutAllowed: true });
+    const r = transition(m, dispatch ? { type: "DISPATCH", courierName: "-", awb: "-" } : handOver(asksMode));
     // a courier order is refused as "not paid", but staff have a payment to look for
-    const why = !r.ok && r.code === "NOT_PAID" && f.paymentReport?.state === "CHECKING" ? "PAYMENT_TO_CHECK" : r.ok ? "" : r.code;
+    const why = !r.ok && (r.code === "NOT_PAID" || r.code === "SIMULATED_PAYMENT") && f.paymentReport?.state === "CHECKING" ? "PAYMENT_TO_CHECK" : r.ok ? "" : r.code;
     const verb = dispatch ? "Dispatch" : "Hand over";
     release = {
       action: dispatch ? "DISPATCH" : "HAND_OVER",
       ready: r.ok,
       note: doorCheck ? DOOR_NOTE[doorCheck] : r.ok ? `Ready to ${verb.toLowerCase()}` : WAITING_FOR[why] ? `${verb} ${WAITING_FOR[why]}` : r.message,
+      ...(!dispatch && f.unverifiedPayment && allowed(handOver(true)) ? { counterPayment: true as const } : {}),
     };
   }
 
@@ -139,10 +146,10 @@ export function orderActions(o: ActionRow): OrderActions {
       ? { kind: f.balanceDueInr > 0 ? "COLLECT" : "RETURN", amountInr: f.balanceDueInr || f.excessPaidInr }
       : null,
     paymentReceived: allowed({ type: "PAYMENT_RECEIVED", amountInr: 1, reference: "any reference" })
-      ? { totalInr: Number(o.totalInr), report: f.paymentReport, afterCancel: m.status === "CANCELLED", traveller }
+      ? { totalInr: Number(o.totalInr), report: f.paymentReport, afterCancel: m.status === "CANCELLED", afterHandOver: m.status === "HANDED_OVER", replacesSimulated: f.unverifiedPayment, traveller }
       : null,
     extraPaymentReceived: allowed({ type: "EXTRA_PAYMENT_RECEIVED", amountInr: 1, reference: "any reference", payerName: null, report: reportVersion })
-      ? { report: f.paymentReport, reportVersion, traveller }
+      ? { report: f.paymentReport, reportVersion, traveller, own: { amountInr: f.amountPaidInr ?? 0, reference: o.paymentReference ?? null } }
       : null,
     extraPaymentsToReturn: f.extraPayments.filter((e) => !e.returnedAt),
     paymentNotReceived:

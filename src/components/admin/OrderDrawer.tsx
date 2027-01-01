@@ -5,7 +5,7 @@ import { CustomerLink } from "@/components/admin/CustomerLink";
 import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { PaymentReportPanel, UnreportedPayment, usePaymentCheck } from "@/components/admin/PaymentCheck";
+import { ExtraPaymentsPanel, PaymentButtons, PaymentReportPanel, UnreportedPayment, usePaymentCheck } from "@/components/admin/PaymentCheck";
 import { DepartureBadge, formatMoney, KycPill, MoneyBadges, PaymentPill, ReturningBadge, SimulatedPaymentWarning } from "@/components/admin/pills";
 import { ReuseNotice } from "@/components/admin/ReuseNotice";
 import { Button } from "@/components/ui/Button";
@@ -113,15 +113,19 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
   const buy = o.side === "BUY";
   const { charges: c, kyc, payment, money, actions } = o;
   const check = usePaymentCheck(o);
-  const moneyBadges = !!money.paymentReport || money.paidKycPending || money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0 || money.refundDue || !!money.refundSentAt;
+  const unverified = money.unverifiedPayment;
+  const moneyBadges = !!money.paymentReport || money.paidKycPending || money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0 || money.refundDue || !!money.refundSentAt || money.extraToReturnInr > 0;
   const docs = o.documents.filter((d) => !d.superseded);
   const replaced = o.documents.length - docs.length;
   const submitted = kyc.status !== "NOT_SUBMITTED";
 
   return (
     <div className="grid items-start gap-3 @2xl:grid-cols-2 @4xl:grid-cols-3">
-      <SimulatedPaymentWarning show={actions.simulatedPayment} refund={money.refundDue} className="@2xl:col-span-2 @4xl:col-span-3" />
+      <SimulatedPaymentWarning actions={actions} refund={money.refundDue} className="@2xl:col-span-2 @4xl:col-span-3">
+        {unverified && !money.paymentReport && <PaymentButtons check={check} />}
+      </SimulatedPaymentWarning>
       <PaymentReportPanel order={o} check={check} className="@2xl:col-span-2 @4xl:col-span-3" />
+      <ExtraPaymentsPanel order={o} extras={money.extraPayments} check={check} className="@2xl:col-span-2 @4xl:col-span-3" />
       {check.dialog}
       <div className="flex min-w-0 flex-col gap-3">
         <Section title="Customer" right={<ReturningBadge fromRef={o.reuse?.detailsFromRef ?? null} />}>
@@ -280,7 +284,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
         </Section>
         <Section
           title={buy ? "Payment" : "Payout"}
-          right={<PaymentPill status={payment.status} />}
+          right={<PaymentPill status={payment.status} unverified={unverified} />}
         >
           {moneyBadges && (
             <div className="mb-2 flex flex-wrap gap-1">
@@ -294,7 +298,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
             </div>
           )}
           <Fields
-            rows={[
+            rows={unverified ? [["Received", "Nothing. The payment was simulated."], ["Simulated on", payment.paidAt && formatDateTime(payment.paidAt)]] : [
               ["Mode", modeLabel(payment.mode ?? o.payout?.mode)],
               ...(buy
                 ? ([
@@ -326,7 +330,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
           <div className="mt-3 flex flex-wrap gap-1.5 empty:hidden">
             <OrderMoneyActions order={o} />
           </div>
-          {check.received && !money.paymentReport && <div className="mt-3"><UnreportedPayment check={check} /></div>}
+          {check.received && !money.paymentReport && !unverified && !money.extraPayments.length && <div className="mt-3"><UnreportedPayment check={check} /></div>}
         </Section>
       </div>
 

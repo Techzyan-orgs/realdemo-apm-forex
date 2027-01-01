@@ -61,6 +61,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
   const stillOpen = [confirmPayer && "check who paid", settle && (settle.kind === "COLLECT" ? "settle the balance" : "return the excess")].filter(Boolean).join(" and ");
   const afterApproval =
     o.side === "SELL" ? "The customer can then complete the exchange at the store."
+    : o.money.unverifiedPayment ? "No money was received for this order yet (simulated payment). Record a real payment before the forex can be released."
     : o.payment.status !== "PAID" ? "The order moves to Payment pending until the customer pays."
     : stillOpen ? `The customer has already paid. Before the forex can be released you still have to ${stillOpen}.`
     : o.status === "DISPATCHED" ? "The order is already with the courier, who can then hand it over. Record that with Handed Over in Live Orders."
@@ -75,9 +76,9 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
           <section aria-label="Order summary" className={cn("rounded-xl border bg-surface p-5", o.isHighValue ? "border-warn/40 border-l-4 border-l-warn" : "border-line")}>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-2xl font-bold num" data-testid="order-ref">{o.ref}</h2>
-              <StatusPill status={o.status} />
+              <StatusPill status={o.status} unverified={o.money.unverifiedPayment} />
               <KycPill status={kycStatus} />
-              {o.side === "BUY" && <PaymentPill status={o.payment.status} mode={o.payment.mode} />}
+              {o.side === "BUY" && <PaymentPill status={o.payment.status} mode={o.payment.mode} unverified={o.money.unverifiedPayment} />}
               <MoneyBadges money={o.money} />
               <DepartureBadge passed={o.actions.departurePassed} />
               <ReturningBadge fromRef={o.reuse?.detailsFromRef ?? null} />
@@ -104,8 +105,8 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               ))}
             </dl>
             <div className="mt-4 empty:hidden"><CustomerLink order={o} /></div>
-            <SimulatedPaymentWarning show={o.actions.simulatedPayment} refund={o.money.refundDue} className="mt-4" />
-            {o.side === "BUY" && <div className="@container mt-4 empty:hidden"><PaymentCheck order={o} /></div>}
+            <SimulatedPaymentWarning actions={o.actions} refund={o.money.refundDue} className="mt-4" />
+            {o.side === "BUY" && <div className="@container mt-4 flex flex-col gap-3 empty:hidden"><PaymentCheck order={o} extras={o.money.extraPayments} /></div>}
             <ReuseNotice reuse={o.reuse} className="mt-4 text-sm" />
             {o.kyc?.rejectionReason && (
               <p className="mt-4 flex items-start gap-2 rounded-lg bg-danger/5 p-3 text-sm text-danger">
@@ -221,7 +222,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
                 : "KYC has not been submitted yet."
               }
             />
-            {o.side === "BUY" && o.payment.status === "PAID" && (
+            {o.side === "BUY" && o.payment.status === "PAID" && !o.money.unverifiedPayment && (
               <div className="mt-4 border-t border-line pt-3 text-sm">
                 <p className="text-xs text-ink-muted">Paid {o.payment.mode?.toLowerCase().replace(/_/g, " ")} by <strong className="text-ink">{o.payment.payerName ?? "-"}</strong>{o.payment.payerAccount ? ` (${o.payment.payerAccount})` : ""}</p>
                 {(confirmPayer || withdrawPayer) && (

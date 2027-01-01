@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, MapPin } from "lucide-react";
 import { doorDocuments } from "@/components/admin/doorDocuments";
-import { SimulatedPaymentWarning } from "@/components/admin/pills";
+import { ExtraMoneyNotice, SimulatedPaymentWarning } from "@/components/admin/pills";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, NativeSelect } from "@/components/ui/Field";
@@ -13,7 +13,7 @@ import { COMPLIANCE } from "@/config/compliance";
 
 type HandOverCtx = { cashAtStoreAllowed: boolean; cashPayoutAllowed: boolean; aggregatePriorInr: number; residency: string };
 
-type Reply = { error?: { code?: string; message?: string; rule_id?: string; fields?: Record<string, string> }; refundDueInr?: number; balanceDueInr?: number; excessPaidInr?: number; payerCheck?: string | null };
+type Reply = { error?: { code?: string; message?: string; rule_id?: string; fields?: Record<string, string> }; refundDueInr?: number; balanceDueInr?: number; excessPaidInr?: number; payerCheck?: string | null; extraToReturnInr?: number };
 
 /** Send an admin action. A lost connection comes back as an ordinary refusal with a message. */
 export async function postJson(url: string, body: unknown, method = "POST"): Promise<{ ok: boolean; json: Reply }> {
@@ -49,7 +49,8 @@ export function DispatchDialog({ order, onClose, onDone }: { order: AdminLiveOrd
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Mark dispatched - ${order.ref}`} description="Courier details are shown to the customer in Track Order." size="sm" mobileSheet={false}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
-        <SimulatedPaymentWarning show={order.actions.simulatedPayment} />
+        <SimulatedPaymentWarning actions={order.actions} />
+        <ExtraMoneyNotice money={order} />
         {departurePassed && (
           <div role="alert" className="rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
             <p className="flex items-start gap-2 text-danger">
@@ -122,7 +123,7 @@ export function HandOverDialog({ order, onClose, onDone }: { order: AdminLiveOrd
     fetch(`/api/admin/orders/${order.id}`).then(async (r) => setCtx((await r.json()).order?.handOver ?? null));
   }, [order.id]);
 
-  const needsStorePayment = order.side === "BUY" && order.paymentStatus !== "PAID";
+  const needsStorePayment = order.side === "BUY" && (order.paymentStatus !== "PAID" || order.unverifiedPayment);
   const needsPayout = order.side === "SELL";
   const modes = needsPayout ? SELL_PAYOUT_MODES : needsStorePayment ? BUY_STORE_MODES : [];
   const disabledMode = (v: string) =>
@@ -151,7 +152,8 @@ export function HandOverDialog({ order, onClose, onDone }: { order: AdminLiveOrd
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Handed over - ${order.ref}`} description={`${order.customerName ?? "Customer"} · ${formatInr(order.totalInr, 0)}`} size="md" mobileSheet={false}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
-        <SimulatedPaymentWarning show={order.actions.simulatedPayment} />
+        <SimulatedPaymentWarning actions={order.actions} />
+        <ExtraMoneyNotice money={order} />
         <fieldset className="flex flex-col gap-2 rounded-xl border border-line p-3">
           <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">KYC-2 confirmations</legend>
           <label className="flex items-start gap-2 text-sm">
