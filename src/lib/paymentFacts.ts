@@ -3,6 +3,8 @@
  * "paid before KYC", name mismatch, balance and refund, for the state machine guards, the DTOs
  * and the PDF. Everything is derived from the row, so it cannot go stale when KYC changes.
  */
+import type { Prisma } from "@prisma/client";
+import { isLive } from "@/lib/liveServer";
 import { isKycName } from "@/lib/payIdentity";
 
 /** Prisma Decimal or number */
@@ -29,8 +31,30 @@ export type PaymentRow = {
   paymentReportRef?: string | null;
   paymentNotFoundAt?: Date | null;
   paymentNotFoundReason?: string | null;
+  /** see prisma/schema.prisma: a report about another payment, on an order that was already paid */
+  paymentLateReport?: string | null;
+  paymentReference: string | null;
+  /** has to be loaded with the order: include `extraPayments: true` */
+  extraPayments: ExtraPaymentRow[];
   kyc?: { status: string; fullName: string | null } | null;
 };
+
+type ExtraPaymentRow = {
+  id: string;
+  amountInr: Money;
+  reference: string;
+  payerName: string | null;
+  receivedAt: Date;
+  receivedBy: string;
+  returnedAt: Date | null;
+  returnReference: string | null;
+  returnedBy: string | null;
+};
+
+/** MockProvider (lib/payments.ts) writes these references; a real one never looks like this. */
+export const SIMULATED_REFERENCE = "mock_";
+export const isSimulatedPayment = (o: { paymentStatus: string; paymentReference?: string | null }) =>
+  o.paymentStatus === "PAID" && !!o.paymentReference?.startsWith(SIMULATED_REFERENCE);
 
 /**
  * PAY-2: payer name against KYC name for an online payment.
@@ -41,12 +65,16 @@ export type PayerCheck = "NOT_COMPARED" | "MATCH" | "MISMATCH" | "MISMATCH_CONFI
 
 /** The customer pressed "Done" after paying by UPI. Their word only: the order is not paid. */
 export type PaymentReport = {
+  /** the order's payment is already recorded, so this is about ANOTHER one (EXTRA_PAYMENT_RECEIVED). Not on an order with a simulated payment */
+  extra: boolean;
   /** CHECKING: staff must look in the UPI app. NOT_FOUND: staff looked and it was not there; the customer can report again. */
   state: "CHECKING" | "NOT_FOUND";
   /** ISO time of the last "Done" */
   reportedAt: string;
   /** the amount the customer saw and was asked to pay; the order total can have changed since */
   amountInr: number;
+  /** amountInr minus the order total now: not 0 if the page showed an older amount, or the total changed since. Always 0 for an extra payment. */
+  differenceInr: number;
   /** the name given on the payment page */
   payerName: string | null;
   /** 12-digit UPI reference, if the customer gave one */
@@ -58,8 +86,23 @@ export type PaymentReport = {
   version: string;
 };
 
+/** Money received for an order that was already paid. It changes neither the order's status nor its own payment. */
+export type ExtraPayment = {
+  id: string;
+  amountInr: number;
+  reference: string;
+  /** the sender in the UPI app: who gets it back */
+  payerName: string | null;
+  receivedAt: string;
+  receivedBy: string;
+  /** all three null until staff record it as returned */
+  returnedAt: string | null;
+  returnReference: string | null;
+  returnedBy: string | null;
+};
+
 export type PaymentFacts = {
-  /** null: nothing reported, or the order is paid by now */
+  /** null: nothing reported, or answered. On a paid order only a report about another payment (`extra`) */
   paymentReport: PaymentReport | null;
   /** null unless paid online */
   payerCheck: PayerCheck | null;
@@ -81,17 +124,44 @@ export type PaymentFacts = {
   /** bank UTR or similar: staff, and the customer's token-protected order page only */
   refundReference: string | null;
   refundSentBy: string | null;
+  /** oldest first */
+  extraPayments: ExtraPayment[];
+  /** the part of them that is not recorded as returned; apart from refundDueInr, and possible in every status */
+  extraToReturnInr: number;
+  /**
+   * Live server only: marked paid by the simulated provider, so no money is known to have come in. Nothing is
+   * released until staff record a real payment, and nothing is shown as paid, too little, too much or to be refunded.
+   * Local work is not live: there a simulated payment counts as money.
+   */
+  unverifiedPayment: boolean;
 };
 
-/** Prisma filter for the same thing as `paymentReport.state === "CHECKING"`, cancelled orders included. */
-export const PAYMENT_TO_CHECK = { side: "BUY", paymentStatus: { not: "PAID" }, paymentReportedAt: { not: null }, paymentNotFoundAt: null } as const;
+/** Prisma filter for the same thing as `paymentReport.state === "CHECKING"`, closed orders included. */
+export const PAYMENT_TO_CHECK = {
+  side: "BUY",
+  paymentReportedAt: { not: null },
+  OR: [{ paymentStatus: { not: "PAID" }, paymentNotFoundAt: null }, { paymentStatus: "PAID", paymentLateReport: "CHECKING" }],
+} satisfies Prisma.OrderWhereInput;
+/** ... `extraToReturnInr > 0` */
+export const EXTRA_TO_RETURN = { extraPayments: { some: { returnedAt: null } } } satisfies Prisma.OrderWhereInput;
+/** ... `refundDue` */
+export const refundDueWhere = (): Prisma.OrderWhereInput => ({
+  refundDueAt: { not: null },
+  refundSentAt: null,
+  ...(isLive(process.env) ? { OR: [{ paymentReference: null }, { paymentReference: { not: { startsWith: SIMULATED_REFERENCE } } }] } : {}),
+});
 
-function paymentReport(o: PaymentRow): PaymentReport | null {
-  if (o.side !== "BUY" || o.paymentStatus === "PAID" || !o.paymentReportedAt) return null;
+function paymentReport(o: PaymentRow, unverified: boolean): PaymentReport | null {
+  const late = o.paymentStatus === "PAID";
+  const extra = late && !unverified;
+  if (o.side !== "BUY" || !o.paymentReportedAt || (late && !o.paymentLateReport)) return null;
+  const amountInr = Number(o.paymentReportedInr ?? o.totalInr);
   return {
-    state: o.paymentNotFoundAt ? "NOT_FOUND" : "CHECKING",
+    extra,
+    state: (late ? o.paymentLateReport === "NOT_FOUND" : o.paymentNotFoundAt) ? "NOT_FOUND" : "CHECKING",
     reportedAt: o.paymentReportedAt.toISOString(),
-    amountInr: Number(o.paymentReportedInr ?? o.totalInr),
+    amountInr,
+    differenceInr: extra ? 0 : round2(amountInr - Number(o.totalInr)),
     payerName: o.paymentReportName ?? null,
     reference: o.paymentReportRef ?? null,
     notFoundAt: o.paymentNotFoundAt?.toISOString() ?? null,
@@ -104,7 +174,9 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function paymentFacts(o: PaymentRow): PaymentFacts {
   const total = Number(o.totalInr);
-  const paid = o.side === "BUY" && o.paymentStatus === "PAID";
+  const marked = o.side === "BUY" && o.paymentStatus === "PAID";
+  const unverified = marked && isSimulatedPayment(o) && isLive(process.env);
+  const paid = marked && !unverified;
   const amountPaid = paid ? (o.amountPaidInr === null ? total : Number(o.amountPaidInr)) : null;
   const balance = amountPaid === null || o.status === "CANCELLED" ? 0 : round2(total - amountPaid);
   const kycName = o.kyc && o.kyc.status !== "NOT_SUBMITTED" ? o.kyc.fullName : null;
@@ -116,11 +188,18 @@ export function paymentFacts(o: PaymentRow): PaymentFacts {
     else payerCheck = o.payerMatchesApplicant ? "MISMATCH_CONFIRMED" : "MISMATCH";
   }
 
-  const refundSent = paid && o.refundSentAt ? o.refundSentAt : null;
+  const refundSent = marked && o.refundSentAt ? o.refundSentAt : null;
   const refundDue = paid && !!o.refundDueAt && !refundSent;
 
+  const extraPayments = (o.extraPayments ?? [])
+    .map(({ id, reference, payerName, receivedBy, returnReference, returnedBy, ...e }) => ({
+      id, amountInr: Number(e.amountInr), reference, payerName, receivedAt: e.receivedAt.toISOString(), receivedBy,
+      returnedAt: e.returnedAt?.toISOString() ?? null, returnReference, returnedBy,
+    }))
+    .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+
   return {
-    paymentReport: paymentReport(o),
+    paymentReport: paymentReport(o, unverified),
     payerCheck,
     payerName: paid ? o.payerName : null,
     paidKycPending: paid && o.kyc?.status !== "APPROVED" && o.status !== "CANCELLED",
@@ -133,5 +212,8 @@ export function paymentFacts(o: PaymentRow): PaymentFacts {
     refundSentInr: refundSent ? Number(o.refundSentInr ?? 0) : 0,
     refundReference: refundSent ? (o.refundReference ?? null) : null,
     refundSentBy: refundSent ? (o.refundSentBy ?? null) : null,
+    extraPayments,
+    extraToReturnInr: round2(extraPayments.reduce((n, e) => n + (e.returnedAt ? 0 : e.amountInr), 0)),
+    unverifiedPayment: unverified,
   };
 }

@@ -8,7 +8,7 @@ const { UpiPayment } = await import("@/components/checkout/UpiPayment");
 
 const render = (p: object) =>
   renderToStaticMarkup(createElement(UpiPayment, {
-    orderRef: "APB-270101-0001", token: "t", amountInr: 47000, payerName: "Asha Verma", kycName: "", editHref: "/edit", closedNote: null, report: null,
+    orderRef: "APB-270101-0001", token: "t", amountInr: 47000, attempt: 1, payerName: "Asha Verma", kycName: "", editHref: "/edit", closedNote: null, report: null,
     upi: { upiId: "a@b", payeeName: "Shop", link: "upi://pay", qr: { size: 25, path: "M4 4h1v1h-1z" } }, ...p,
   })).replaceAll("&#x27;", "'");
 
@@ -20,7 +20,7 @@ it("the own-account rule stands above the QR code and the UPI link, and names th
   expect(html).toMatch(/upi-traveller">Asha Verma</);
   expect(html).not.toContain("upi-name-differs");
   // still there after "not received", when the customer may pay again
-  expect(render({ report: { state: "NOT_FOUND", reportedAt: "x", amountInr: 47000, reference: null } })).toContain(OWN_ACCOUNT.heading);
+  expect(render({ report: { state: "NOT_FOUND", reportedAt: "x", amountInr: 47000, differenceInr: 0, reference: null } })).toContain(OWN_ACCOUNT.heading);
 });
 
 it("the KYC name wins, and another payer name gets a warning instead of a block", () => {

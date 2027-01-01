@@ -82,7 +82,7 @@ export async function submitKycForOrder(
   const now = new Date();
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { kyc: { include: { documents: { where: { superseded: false } } } } },
+    include: { extraPayments: true, kyc: { include: { documents: { where: { superseded: false } } } } },
   });
   if (!order || !order.kyc) throw new IntakeError(404, "NOT_FOUND", "Order not found");
   const atDoor = order.fulfilment === "COURIER";

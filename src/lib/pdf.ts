@@ -8,7 +8,7 @@ import { num } from "@/lib/db";
 import { complianceChecklist, kycFieldGroups, type FullOrder } from "@/lib/adminOrderDetail";
 import { documentLabel } from "@/lib/compliance";
 import { formatAddress } from "@/lib/deliveryAddress";
-import { paymentFacts } from "@/lib/paymentFacts";
+import { isSimulatedPayment, paymentFacts } from "@/lib/paymentFacts";
 import { purposeLabel } from "@/data/purposes";
 import { countryName } from "@/data/countries";
 import { getBusinessDetails } from "@/lib/business";
@@ -146,6 +146,7 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
   if (o.store) w.kv("Store", `${o.store.name}${o.pickupDate ? `, pickup ${o.pickupDate.toISOString().slice(0, 10)}` : ""}`);
   const money = paymentFacts(o);
   w.kv("Payment", `${o.paymentStatus}${o.paymentMode ? ` (${o.paymentMode})` : ""}${o.paidAt ? ` at ${ist(o.paidAt)}` : ""}`);
+  if (isSimulatedPayment(o)) w.kv("Payment note", "Simulated payment: no money was received through the site.");
   if (o.payerName) w.kv("Payer (PAY-2)", `${o.payerName}${o.payerAccount ? ` / ${o.payerAccount}` : ""} - name check: ${money.payerCheck?.toLowerCase().replace(/_/g, " ") ?? "-"}`);
   if (o.courierName) w.kv("Courier", `${o.courierName}, AWB ${o.courierAwb ?? "-"}, dispatched ${ist(o.dispatchedAt)}`);
   if (o.handedOverAt) w.kv("Handed over", ist(o.handedOverAt));
@@ -169,6 +170,8 @@ export async function buildDossierPdf(o: FullOrder): Promise<Uint8Array> {
   if (money.excessPaidInr) w.kv("Overpaid", inr(money.excessPaidInr));
   if (money.refundDue) w.kv("Refund due", inr(money.refundDueInr));
   if (money.refundSentAt) w.kv("Refund sent", `${inr(money.refundSentInr)} at ${ist(new Date(money.refundSentAt))}, reference ${money.refundReference ?? "-"}, by ${money.refundSentBy ?? "-"}`);
+  for (const e of money.extraPayments)
+    w.kv("Extra payment", `${inr(e.amountInr)} received ${ist(new Date(e.receivedAt))}, reference ${e.reference}, from ${e.payerName ?? "-"}: ${e.returnedAt ? `returned ${ist(new Date(e.returnedAt))}, reference ${e.returnReference ?? "-"}, by ${e.returnedBy ?? "-"}` : "to be returned"}`);
   w.kv("USD equivalent", `USD ${num(o.usdEquivalent).toLocaleString("en-IN")}`);
 
   for (const g of kycFieldGroups(o)) {

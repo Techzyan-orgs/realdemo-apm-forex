@@ -56,6 +56,12 @@ model Order {
   // staff looked and the money was not there; cleared when the customer reports again
   paymentNotFoundAt     DateTime? @map("payment_not_found_at")
   paymentNotFoundReason String?   @map("payment_not_found_reason") // for staff only
+  // which try to pay by UPI the payment page shows now: moves on when staff answer a report, so that the
+  // next QR code has a new payment ID, and "Done" pressed again for an answered one is recognised
+  paymentAttempt        Int       @default(1) @map("payment_attempt")
+  // the columns above hold a report about ANOTHER payment, sent when the order was already paid:
+  // CHECKING | NOT_FOUND; null = none, or answered with "received" (then see extraPayments)
+  paymentLateReport     String?   @map("payment_late_report")
   kycSubmittedAt        DateTime? @map("kyc_submitted_at")
   kycApprovedAt         DateTime? @map("kyc_approved_at")
   dispatchedAt          DateTime? @map("dispatched_at")
@@ -77,6 +83,7 @@ model Order {
   lines  OrderLine[]
   kyc    KycRecord?
   events OrderEvent[]
+  extraPayments ExtraPayment[]
   // KYCs of later orders that a returning customer filled from this one
   reusedIn KycRecord[] @relation("KycSavedFrom")
   store  Store?       @relation(fields: [storeId], references: [id])
@@ -103,6 +110,28 @@ model OrderLine {
 
   @@index([orderId])
   @@map("order_lines")
+}
+
+/// Money that arrived for a BUY order that was already paid: to be returned. The order's own payment is not touched.
+model ExtraPayment {
+  id              String    @id @default(cuid())
+  orderId         String    @map("order_id")
+  amountInr       Decimal   @map("amount_inr")
+  reference       String // UPI reference as the shop's app shows it: upper case, no spaces
+  payerName       String?   @map("payer_name")
+  receivedAt      DateTime  @map("received_at")
+  receivedBy      String    @map("received_by")
+  // staff returned the money themselves and recorded it; set once, together
+  returnedAt      DateTime? @map("returned_at")
+  returnReference String?   @map("return_reference")
+  returnedBy      String?   @map("returned_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  order           Order     @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@index([reference])
+  @@map("extra_payments")
 }
 
 model KycRecord {

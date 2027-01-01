@@ -6,19 +6,23 @@ export const cleanUpiReference = (v: string | null | undefined) => (v ?? "").rep
 export const upiReferenceError = (v: string | null | undefined) =>
   cleanUpiReference(v) === "" || /^\d{12}$/.test(cleanUpiReference(v)) ? null : "The UPI reference number has 12 digits.";
 
-/** `tr`: letters and digits only, the same for every attempt to pay this order. */
-export const upiOrderReference = (orderRef: string) => orderRef.replace(/[^A-Za-z0-9]/g, "").slice(0, 35);
+/**
+ * `tr`, the payment ID: letters and digits only. Some UPI apps refuse one they have seen before, so each try after
+ * "not received" has its own: APB2701010001, then APB2701010001T2, T3... The order ID stays in the note.
+ */
+export const upiOrderReference = (orderRef: string, attempt = 1) =>
+  `${orderRef.replace(/[^A-Za-z0-9]/g, "").slice(0, 29)}${attempt > 1 ? `T${attempt}` : ""}`;
 
 // %20 and a plain "@", not "+" and "%40": some UPI apps read those literally
 const enc = (v: string) => encodeURIComponent(v).replace(/%40/g, "@");
 
-export function upiLink({ orderRef, amountInr }: { orderRef: string; amountInr: number }, payee = UPI): string {
+export function upiLink({ orderRef, amountInr, attempt }: { orderRef: string; amountInr: number; attempt?: number }, payee = UPI): string {
   if (!(amountInr > 0) || !Number.isFinite(amountInr)) throw new Error("A UPI payment needs an amount.");
   const parts: [string, string | null][] = [
     ["pa", payee.upiId],
     ["pn", payee.payeeName],
     ["mc", payee.merchantCode],
-    ["tr", payee.sendReference ? upiOrderReference(orderRef) : null],
+    ["tr", payee.sendReference ? upiOrderReference(orderRef, attempt) : null],
     ["am", amountInr.toFixed(2)],
     ["cu", "INR"],
     ["tn", orderRef],

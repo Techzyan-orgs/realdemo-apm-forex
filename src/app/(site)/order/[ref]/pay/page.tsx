@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { OrderAccessDenied } from "@/components/checkout/OrderAccessDenied";
 import { PayForm } from "@/components/checkout/PayForm";
-import { UpiPayment } from "@/components/checkout/UpiPayment";
+import { AnotherPayment, UpiPayment } from "@/components/checkout/UpiPayment";
 import { UPI } from "@/config/upi";
 import { countryName } from "@/data/countries";
 import { num, prisma } from "@/lib/db";
@@ -38,21 +38,29 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   const saved = s.canPay && (pan.kind === "ASK" || askAddress) ? await savedForPayment(order) : null;
   const amountInr = num(order.totalInr);
   const provider = paymentProviderName();
-  const report = paymentFacts(order).paymentReport;
+  const { paymentReport: report, unverifiedPayment } = paymentFacts(order);
+  const shownReport = report && { state: report.state, reportedAt: formatDateTime(report.reportedAt), amountInr: report.amountInr, differenceInr: report.differenceInr, reference: report.reference };
   // the details are on file, so a reload or the way back from the UPI app opens the QR code again
   const ready = s.canPay && provider === "upi" && !!order.paymentReportName && travel.kind === "ON_FILE" && !askAddress && pan.kind !== "ASK" && edit !== "1";
   // money may be on its way even if the order was cancelled or its KYC rejected after the QR code was shown
   const showUpi = ready || (!s.paid && (report?.state === "CHECKING" || (!!order.paymentReportName && !s.canPay)));
-  const link = ready ? upiLink({ orderRef: order.ref, amountInr }) : null;
+  const link = ready ? upiLink({ orderRef: order.ref, amountInr, attempt: order.paymentAttempt }) : null;
   const here = `/order/${order.ref}/pay?t=${encodeURIComponent(token)}`;
-  const closedNote = s.status === "KYC_REJECTED" ? "Please correct your documents and upload them again. You can pay as soon as they are sent." : s.status === "CANCELLED" ? "This order was cancelled. Please do not pay for it." : "This order cannot be paid online.";
+  const closedNote = s.status === "KYC_REJECTED" ? "Please correct your documents and upload them again. You can pay as soon as they are sent." : s.status === "CANCELLED" ? "This order was cancelled. Please do not pay for it." : unverifiedPayment ? "We need to check the payment of this order with you first. Please do not pay again. Our team will contact you." : "This order cannot be paid online.";
   const back = `/order/${order.ref}?t=${encodeURIComponent(token)}`;
 
   return (
     <main className="mx-auto max-w-lg px-4 pb-16 pt-24 sm:px-6 lg:pt-28">
       <div className="rounded-[20px] border border-line bg-surface p-6 sm:p-8">
-        <h1 className="font-display text-2xl font-semibold">Pay for {order.ref}</h1>
-        {showUpi ? (
+        <h1 className="font-display text-2xl font-semibold">{s.paid ? "Payment for" : "Pay for"} {order.ref}</h1>
+        {s.paid && order.paymentReportName ? (
+          <div className="mt-4 space-y-5">
+            <p className="text-sm text-ink" data-testid="pay-unavailable">
+              {s.status === "CANCELLED" ? "Your payment for this order is already recorded." : "This order is already paid."} <strong>Please do not pay again.</strong>
+            </p>
+            <AnotherPayment orderRef={order.ref} token={token} attempt={order.paymentAttempt} report={shownReport} />
+          </div>
+        ) : showUpi ? (
           <div className="mt-6 space-y-5">
             {ready && (
               <div className="rounded-2xl bg-accent-soft p-5">
@@ -66,12 +74,13 @@ export default async function PayPage({ params, searchParams }: { params: Promis
               orderRef={order.ref}
               token={token}
               amountInr={amountInr}
+              attempt={order.paymentAttempt}
               payerName={order.paymentReportName ?? ""}
               kycName={order.kyc?.fullName ?? ""}
               editHref={`${here}&edit=1`}
               upi={link ? { upiId: UPI.upiId, payeeName: UPI.payeeName, link, qr: qrShape(link) } : null}
               closedNote={ready ? null : closedNote}
-              report={report && { state: report.state, reportedAt: formatDateTime(report.reportedAt), amountInr: report.amountInr, reference: report.reference }}
+              report={shownReport}
             />
           </div>
         ) : s.canPay && travel.kind === "PASSED" ? (

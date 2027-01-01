@@ -6,8 +6,9 @@
 import type { Prisma } from "@prisma/client";
 import { hasAddress, type StoredAddress } from "@/lib/deliveryAddress";
 import { isKycName } from "@/lib/payIdentity";
-import { paymentFacts, type PaymentReport, type PaymentRow } from "@/lib/paymentFacts";
+import { paymentFacts, SIMULATED_REFERENCE, type PaymentReport, type PaymentRow } from "@/lib/paymentFacts";
 import type { OrderStatus, KycStatus, PaymentMode } from "@/lib/schemas";
+import { cleanUpiReference } from "@/lib/upi";
 
 /**
  * Payment and KYC can happen in either order. `status` follows the KYC until it is approved;
@@ -38,12 +39,23 @@ export type MachineOrder = {
   refundSent: boolean;
   /** the customer gave their name on the payment page and was shown how to pay by UPI */
   paymentStarted: boolean;
-  /** the customer says they paid by UPI; null once the order is paid */
+  /** the customer says they paid by UPI; on a paid order: that they paid another time */
   paymentReport: Pick<PaymentReport, "state" | "reference" | "version"> | null;
+  /** the try to pay that the payment page shows now; earlier ones were reported and answered */
+  paymentAttempt: number;
+  totalInr: number;
+  /** live server only: marked paid by the simulated provider, no money known (PaymentFacts.unverifiedPayment) */
+  unverifiedPayment: boolean;
+  /** every payment recorded on this order, its own first */
+  references: string[];
+  extraPayments: { id: string; amountInr: number; returned: boolean }[];
 };
 
+/** Spaces, dashes and letter case must not hide that a reference was used before. */
+const refKey = (v: string | null | undefined) => cleanUpiReference(v).toUpperCase();
+
 /** travelDate / address undefined = not loaded, so not judged (applyTransition always loads the whole row) */
-export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedAt: Date | null; travelDate?: Date | null; kyc: ({ status: string; fullName: string | null; originalsSighted: boolean } & StoredAddress) | null }): MachineOrder {
+export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedAt: Date | null; travelDate?: Date | null; paymentAttempt?: number; kyc: ({ status: string; fullName: string | null; originalsSighted: boolean } & StoredAddress) | null }): MachineOrder {
   const f = paymentFacts(o);
   return {
     side: o.side as MachineOrder["side"],
@@ -61,6 +73,11 @@ export function toMachineOrder(o: PaymentRow & { fulfilment: string; dispatchedA
     refundSent: !!f.refundSentAt,
     paymentStarted: !!o.paymentReportName,
     paymentReport: f.paymentReport,
+    paymentAttempt: o.paymentAttempt ?? 1,
+    totalInr: Number(o.totalInr),
+    unverifiedPayment: f.unverifiedPayment,
+    references: [o.paymentStatus === "PAID" ? o.paymentReference : null, ...f.extraPayments.map((e) => e.reference)].map(refKey).filter(Boolean),
+    extraPayments: f.extraPayments.map((e) => ({ id: e.id, amountInr: e.amountInr, returned: !!e.returnedAt })),
   };
 }
 
@@ -78,12 +95,16 @@ export type Action =
     }
   /**
    * The customer pressed "Done" after paying by UPI, or gives (or corrects) the reference of that payment.
-   * It never marks the order paid.
+   * It never marks the order paid. On a paid order it reports another payment.
    */
-  | { type: "REPORT_PAYMENT"; /** what the page asked them to pay */ amountInr: number; reference: string | null }
-  /** staff saw the money in the shop's UPI app, whether or not the customer reported it */
+  | { type: "REPORT_PAYMENT"; /** what the page asked them to pay */ amountInr: number; reference: string | null; /** the try to pay that the page showed (MachineOrder.paymentAttempt); undefined: a page from before this existed */ attempt?: number }
+  /** staff saw the money in the shop's UPI app, whether or not the customer reported it. Also replaces a simulated payment */
   | { type: "PAYMENT_RECEIVED"; /** what really arrived */ amountInr: number; reference: string; /** the sender in the UPI app; without it, the name the customer gave */ payerName?: string | null }
-  /** staff looked for a reported payment and it is not there */
+  /** staff saw ANOTHER payment for an order that is already paid: kept beside the order's own payment, to be returned */
+  | { type: "EXTRA_PAYMENT_RECEIVED"; amountInr: number; reference: string; /** the sender in the UPI app */ payerName: string | null; /** paymentReport.version of the open report this answers; null if there is none */ report: string | null }
+  /** staff returned an extra payment themselves; this only records it */
+  | { type: "EXTRA_PAYMENT_RETURNED"; /** ExtraPayment.id */ id: string; /** bank UTR or similar */ reference: string }
+  /** staff looked for a reported payment (the order's own, or an extra one) and it is not there */
   | { type: "PAYMENT_NOT_RECEIVED"; /** paymentReport.version of the report they checked */ report: string; /** for staff only */ reason?: string }
   /** staff collected the balance (or returned the excess) after KYC changed the total of a paid order */
   | { type: "SETTLE_BALANCE"; reference?: string }
@@ -103,7 +124,7 @@ export type Action =
   | { type: "REFUND_SENT"; /** bank UTR or similar */ reference: string };
 
 export type TransitionResult =
-  | { ok: true; status: OrderStatus; kycStatus: KycStatus; paymentStatus: MachineOrder["paymentStatus"]; paymentMode?: PaymentMode; refundDue?: true; eventType: string; message: string }
+  | { ok: true; status: OrderStatus; kycStatus: KycStatus; paymentStatus: MachineOrder["paymentStatus"]; paymentMode?: PaymentMode; refundDue?: true; /** the open report turned out to be a payment already recorded */ reportSettled?: true; eventType: string; message: string }
   | { ok: false; code: string; message: string; ruleId?: string };
 
 const fail = (code: string, message: string, ruleId?: string): TransitionResult => ({ ok: false, code, message, ruleId });
@@ -113,8 +134,11 @@ const SELL_PAYOUT_MODES: PaymentMode[] = ["CASH_PAYOUT", "BANK_TRANSFER_PAYOUT",
 
 const inr = (n: number) => `INR ${n.toLocaleString("en-IN")}`;
 
+const noRealPayment = fail("SIMULATED_PAYMENT", "This order was marked paid by a simulated payment: no money came in through the site. Record the real payment first.");
+
 /** A BUY order is released (dispatched / handed over) only with the payer and the amount settled. */
 function moneyBlocker(o: MachineOrder): TransitionResult | null {
+  if (o.unverifiedPayment) return noRealPayment;
   if (o.payerMismatch) return fail("PAYER_MISMATCH", "The payer's name differs from the KYC name. Confirm the payer first.", "PAY-2");
   if (o.balanceInr > 0) return fail("BALANCE_DUE", `A balance of ${inr(o.balanceInr)} is due. Collect and settle it first.`);
   if (o.balanceInr < 0) return fail("EXCESS_PAID", `The customer paid ${inr(-o.balanceInr)} too much. Return and settle it first.`);
@@ -135,10 +159,21 @@ export const canSubmitKyc = (o: Pick<MachineOrder, "status" | "kycStatus">) =>
 const UTR_MIN = 4;
 const UTR_MAX = 60;
 
-function upiStep(o: MachineOrder, a: Extract<Action, { type: "REPORT_PAYMENT" | "PAYMENT_RECEIVED" | "PAYMENT_NOT_RECEIVED" }>): TransitionResult {
+const UPI_STEPS = ["REPORT_PAYMENT", "PAYMENT_RECEIVED", "PAYMENT_NOT_RECEIVED", "EXTRA_PAYMENT_RECEIVED", "EXTRA_PAYMENT_RETURNED"] as const;
+type UpiAction = Extract<Action, { type: (typeof UPI_STEPS)[number] }>;
+const isUpiStep = (a: Action): a is UpiAction => (UPI_STEPS as readonly string[]).includes(a.type);
+
+const badReference = (reference: string) =>
+  reference.length < UTR_MIN || reference.length > UTR_MAX || reference.toLowerCase().startsWith(SIMULATED_REFERENCE)
+    ? fail("REFERENCE_REQUIRED", `Enter the UPI reference number (UTR) of the payment, ${UTR_MIN} to ${UTR_MAX} characters.`)
+    : null;
+const badAmount = (n: number) => (!Number.isFinite(n) || n <= 0 ? fail("AMOUNT_REQUIRED", "Enter the amount that was received.") : null);
+
+/** UPI payments. Needed in every status: money can turn up after a cancellation or a hand-over, or twice. */
+function upiStep(o: MachineOrder, a: UpiAction): TransitionResult {
   if (o.side !== "BUY") return fail("ILLEGAL_TRANSITION", "Only BUY orders take payment.");
-  if (o.paymentStatus === "PAID") return fail("ALREADY_PAID", "The payment for this order is already recorded.");
-  if (o.status === "HANDED_OVER") return fail("TERMINAL", "Order is already handed over.");
+  const marked = o.paymentStatus === "PAID";
+  if (o.status === "HANDED_OVER" && !marked) return fail("TERMINAL", "Order is already handed over.");
   const same = { ok: true as const, status: o.status, kycStatus: o.kycStatus, paymentStatus: o.paymentStatus };
   const open = o.paymentReport?.state === "CHECKING";
 
@@ -148,25 +183,57 @@ function upiStep(o: MachineOrder, a: Extract<Action, { type: "REPORT_PAYMENT" | 
       if (!(a.amountInr > 0)) return fail("AMOUNT_REQUIRED", "The amount is missing. Please reload the page.");
       const ref = a.reference ? ` (UPI reference ${a.reference})` : "";
       if (!open) {
+        if (marked && !o.unverifiedPayment) {
+          if (a.reference && o.references.includes(refKey(a.reference))) return fail("ALREADY_PAID", "This payment is already recorded.");
+          // "Done" pressed again, in another tab or much later, for a payment that staff have answered
+          if (!a.reference && (a.attempt === undefined ? o.paymentAttempt > 1 : a.attempt < o.paymentAttempt)) return fail("ALREADY_PAID", "The payment for this order is already recorded.");
+          return { ...same, eventType: "payment.reported", message: `The order is already paid. Customer reports another payment of ${inr(a.amountInr)} by UPI${ref}. Not checked yet` };
+        }
         const again = o.paymentReport ? " again" : "";
         const late = o.status === "CANCELLED" ? ", after the order was cancelled" : "";
-        return { ...same, eventType: "payment.reported", message: `Customer reports${again} that they paid ${inr(a.amountInr)} by UPI${ref}${late}. Not checked yet` };
+        const old = a.amountInr !== o.totalInr ? `. Their page showed that amount; the order total is ${inr(o.totalInr)}` : "";
+        return { ...same, eventType: "payment.reported", message: `Customer reports${again} that they paid ${inr(a.amountInr)} by UPI${ref}${late}${old}. Not checked yet` };
       }
       // "Done" twice, a reload or a second tab changes nothing; a new reference does
       if (!a.reference || a.reference === o.paymentReport!.reference) return fail("ALREADY_REPORTED", "We already have this. We are checking your payment.");
+      if (marked && !o.unverifiedPayment && o.references.includes(refKey(a.reference)))
+        return { ...same, reportSettled: true, eventType: "payment.reference_given", message: `Customer gave the UPI reference ${a.reference}: that payment is already recorded, so there is no other payment to check` };
       return { ...same, eventType: "payment.reference_given", message: `Customer ${o.paymentReport!.reference ? "corrected" : "added"} the UPI reference: ${a.reference}` };
     }
     case "PAYMENT_RECEIVED": {
-      if (!Number.isFinite(a.amountInr) || a.amountInr <= 0) return fail("AMOUNT_REQUIRED", "Enter the amount that was received.");
+      if (marked && !o.unverifiedPayment) return fail("ALREADY_PAID", "The payment for this order is already recorded.");
       const reference = a.reference?.trim() ?? "";
-      if (reference.length < UTR_MIN || reference.length > UTR_MAX) return fail("REFERENCE_REQUIRED", `Enter the UPI reference number (UTR) of the payment, ${UTR_MIN} to ${UTR_MAX} characters.`);
-      const got = `Payment of ${inr(a.amountInr)} received by UPI (reference ${reference}), checked by staff`;
+      const bad = badAmount(a.amountInr) ?? badReference(reference);
+      if (bad) return bad;
+      const got = `Payment of ${inr(a.amountInr)} received by UPI (reference ${reference}), checked by staff${marked ? ". It replaces the simulated payment" : ""}`;
       const paid = { ok: true as const, kycStatus: o.kycStatus, paymentStatus: "PAID" as const, paymentMode: "ONLINE" as const, eventType: "payment.received" };
       if (o.status === "CANCELLED") return { ...paid, status: "CANCELLED", refundDue: true, message: `${got}. The order was already cancelled - refund due` };
       const approved = o.kycStatus === "APPROVED";
-      return { ...paid, status: approved ? "PAID" : o.status, message: approved ? got : `${got}. KYC approval still needed before hand-over` };
+      const released = o.status === "DISPATCHED" || o.status === "HANDED_OVER"; // only on a simulated payment
+      return { ...paid, status: approved && !released ? "PAID" : o.status, message: approved ? got : `${got}. KYC approval still needed before hand-over` };
+    }
+    case "EXTRA_PAYMENT_RECEIVED": {
+      if (!marked) return fail("NOT_PAID", "This order is not paid yet. Record this as its payment.");
+      if (o.unverifiedPayment) return noRealPayment;
+      const reference = refKey(a.reference);
+      const bad = badAmount(a.amountInr) ?? badReference(reference);
+      if (bad) return bad;
+      if (o.references.includes(reference)) return fail("REFERENCE_USED", "This payment is already recorded on this order. Check that this is another payment.");
+      if (a.report && !open) return fail("NO_PAYMENT_REPORT", "There is no reported payment to check on this order. Someone may have answered it already.");
+      if (open && a.report !== o.paymentReport!.version) return fail("REPORT_CHANGED", "The customer sent new payment details a moment ago. Check again before you answer.");
+      const from = a.payerName?.trim();
+      return { ...same, eventType: "payment.extra_received", message: `Another payment of ${inr(a.amountInr)} received by UPI (reference ${reference}${from ? `, from ${from}` : ""}), checked by staff. The order was already paid - to be returned` };
+    }
+    case "EXTRA_PAYMENT_RETURNED": {
+      const extra = o.extraPayments.find((e) => e.id === a.id);
+      if (!extra) return fail("NO_EXTRA_PAYMENT", "This extra payment was not found on the order.");
+      if (extra.returned) return fail("EXTRA_ALREADY_RETURNED", "This extra payment is already recorded as returned.");
+      const reference = a.reference?.trim() ?? "";
+      if (reference.length < UTR_MIN || reference.length > UTR_MAX) return fail("REFERENCE_REQUIRED", `Enter the bank reference (UTR) of the return, ${UTR_MIN} to ${UTR_MAX} characters.`);
+      return { ...same, eventType: "payment.extra_returned", message: `Extra payment of ${inr(extra.amountInr)} returned to the customer (reference ${reference})` };
     }
     case "PAYMENT_NOT_RECEIVED": {
+      if (marked && !o.paymentReport) return fail("ALREADY_PAID", "The payment for this order is already recorded.");
       if (!open) return fail("NO_PAYMENT_REPORT", "There is no reported payment to check on this order. Someone may have answered it already.");
       if (a.report !== o.paymentReport!.version) return fail("REPORT_CHANGED", "The customer sent new payment details a moment ago. Check again before you answer.");
       const reason = a.reason?.trim();
@@ -176,12 +243,12 @@ function upiStep(o: MachineOrder, a: Extract<Action, { type: "REPORT_PAYMENT" | 
 }
 
 export function transition(o: MachineOrder, a: Action): TransitionResult {
-  // the three UPI steps come first: they can also be needed on an order that was cancelled meanwhile
-  if (a.type === "REPORT_PAYMENT" || a.type === "PAYMENT_RECEIVED" || a.type === "PAYMENT_NOT_RECEIVED") return upiStep(o, a);
+  // the UPI steps come first: they can also be needed on an order that was closed meanwhile
+  if (isUpiStep(a)) return upiStep(o, a);
   // money that arrives for an order cancelled in the meantime must not be lost
   if (a.type === "MARK_PAID" && a.received && o.status === "CANCELLED" && o.side === "BUY" && o.paymentStatus !== "PAID")
     return { ok: true, status: "CANCELLED", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: "ONLINE", refundDue: true, eventType: "payment.paid", message: "Payment received after cancellation - refund due" };
-  // the only step a cancelled order can still take
+  // apart from the UPI steps, the only one a cancelled order can still take
   if (a.type === "REFUND_SENT") {
     if (o.refundSent) return fail("REFUND_ALREADY_SENT", "The refund for this order is already recorded as sent.");
     if (o.status !== "CANCELLED" || o.refundDueInr <= 0) return fail("NO_REFUND_DUE", "There is no refund due on this order.");
@@ -272,15 +339,17 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
         return { ok: true, status: "HANDED_OVER", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: mode, eventType: "order.handed_over", message: "Exchange completed and paid out" };
       }
 
-      // taking money at the counter now could make the customer pay twice
-      if (o.paymentReport?.state === "CHECKING")
+      // taking money at the counter now could make the customer pay twice (a report on a paid order is about extra money)
+      if (o.paymentReport?.state === "CHECKING" && (o.paymentStatus !== "PAID" || o.unverifiedPayment))
         return fail("PAYMENT_TO_CHECK", "The customer reported a UPI payment. Check the UPI app and record it as received or not received first.");
       // paid online while the hand-over dialog was open: do not let the counter take money as well
-      if (o.paymentStatus === "PAID" && a.paymentMode)
+      if (o.paymentStatus === "PAID" && !o.unverifiedPayment && a.paymentMode)
         return fail("ALREADY_PAID", "This order was already paid online. Do not take any payment at the counter; hand over without a payment mode.");
-      const blocked = moneyBlocker(o);
+      // money taken at the counter is a real payment: it replaces a simulated one
+      const payNow = o.unverifiedPayment && o.fulfilment === "STORE_PICKUP" && !!a.paymentMode;
+      const blocked = payNow ? null : moneyBlocker(o);
       if (blocked) return blocked;
-      if (o.paymentStatus === "PAID")
+      if (o.paymentStatus === "PAID" && !payNow)
         return { ok: true, status: "HANDED_OVER", kycStatus: o.kycStatus, paymentStatus: "PAID", eventType: "order.handed_over", message: "Handed over to applicant" };
       // unpaid BUY: only store pickup may pay at the counter
       if (o.fulfilment !== "STORE_PICKUP") return fail("NOT_PAID", "Payment must be recorded before hand-over.");
@@ -288,11 +357,16 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
       if (!mode || !STORE_BUY_MODES.includes(mode)) return fail("PAYMENT_MODE_REQUIRED", "Choose how the customer paid at the store.");
       if (mode === "CASH_AT_STORE" && !a.cashAtStoreAllowed)
         return fail("CASH_LIMIT", "Cash is not permitted above the PAY-1 limit for this customer.", "PAY-1");
-      return { ok: true, status: "HANDED_OVER", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: mode, eventType: "order.handed_over", message: "Paid at store and handed over" };
+      return { ok: true, status: "HANDED_OVER", kycStatus: o.kycStatus, paymentStatus: "PAID", paymentMode: mode, eventType: "order.handed_over", message: `Paid at store and handed over${payNow ? ". This replaces the simulated payment" : ""}` };
     }
     case "CANCEL": {
-      const refundDue = o.side === "BUY" && o.paymentStatus === "PAID";
-      const message = `${a.reason ? `Cancelled: ${a.reason}` : "Cancelled"}${refundDue ? " - refund due" : o.paymentReport?.state === "CHECKING" ? " - a reported UPI payment still has to be checked" : ""}`;
+      const refundDue = o.side === "BUY" && o.paymentStatus === "PAID" && !o.unverifiedPayment;
+      const notes = [
+        ...(refundDue ? ["refund due"] : []),
+        ...(o.unverifiedPayment ? ["the payment was simulated, so no refund is due"] : []),
+        ...(o.paymentReport?.state === "CHECKING" ? ["a reported UPI payment still has to be checked"] : []),
+      ];
+      const message = [a.reason ? `Cancelled: ${a.reason}` : "Cancelled", ...notes].join(" - ");
       return { ok: true, ...keep, status: "CANCELLED", ...(refundDue ? { refundDue: true as const } : {}), eventType: "order.cancelled", message };
     }
   }
@@ -339,19 +413,43 @@ export async function applyTransition(
   const { audit } = await import("@/lib/audit");
 
   const run = async (tx: Prisma.TransactionClient) => {
+    const newReference = action.type === "PAYMENT_RECEIVED" ? (action.reference?.trim() ?? "") : action.type === "EXTRA_PAYMENT_RECEIVED" ? refKey(action.reference) : null;
+    // The order lock does not stop two staff from recording one payment on two orders at the same moment.
+    // Always before the order lock: the other way round, two such requests could wait for each other.
+    if (newReference) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`payment-reference:${refKey(newReference)}`}))`;
     await lockOrder(tx, orderId);
-    const order = await tx.order.findUnique({ where: { id: orderId }, include: { kyc: true } });
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { kyc: true, extraPayments: true } });
     if (!order) throw new TransitionError("NOT_FOUND", "Order not found");
     // the hand-over dialog can confirm (or withdraw) the payer in the same step
     const payerMatchesApplicant = typeof extra.order?.payerMatchesApplicant === "boolean" ? extra.order.payerMatchesApplicant : order.payerMatchesApplicant;
     const m = toMachineOrder({ ...order, payerMatchesApplicant });
     const r = transition(m, action);
     if (!r.ok) throw new TransitionError(r.code, r.message, r.ruleId);
-    if (action.type === "PAYMENT_RECEIVED") {
-      const other = await tx.order.findFirst({ where: { id: { not: orderId }, paymentReference: action.reference.trim() }, select: { ref: true } });
+    if (newReference) {
+      const other =
+        (await tx.order.findFirst({ where: { id: { not: orderId }, paymentReference: newReference }, select: { ref: true } })) ??
+        (await tx.extraPayment.findFirst({ where: { orderId: { not: orderId }, reference: refKey(newReference) }, select: { order: { select: { ref: true } } } }))?.order;
       if (other) throw new TransitionError("REFERENCE_USED", `This payment reference is already recorded on order ${other.ref}. Check that this is another payment.`);
     }
+    // a balance that staff collected is part of the order's payment, but its reference is only in the event
+    const isExtra = m.paymentStatus === "PAID" && !m.unverifiedPayment && (action.type === "REPORT_PAYMENT" || action.type === "EXTRA_PAYMENT_RECEIVED");
+    if (isExtra && action.reference) {
+      const settled = await tx.orderEvent.findMany({ where: { orderId, type: "payment.balance_settled" }, select: { meta: true } });
+      if (settled.some((e) => refKey((e.meta as { reference?: string | null } | null)?.reference) === refKey(action.reference)))
+        throw action.type === "REPORT_PAYMENT"
+          ? new TransitionError("ALREADY_PAID", "This payment is already recorded.")
+          : new TransitionError("REFERENCE_USED", "This payment is already recorded on this order, as a balance that was settled. Check that this is another payment.");
+    }
     const takesPayment = action.type === "MARK_PAID" || action.type === "PAYMENT_RECEIVED";
+    /** the store takes the money during the hand-over */
+    const atCounter = action.type === "HAND_OVER" && order.side === "BUY" && (m.paymentStatus !== "PAID" || m.unverifiedPayment);
+    const replaced = m.unverifiedPayment && (takesPayment || atCounter) ? order.paymentReference : null;
+    const reportOpen = m.paymentReport?.state === "CHECKING";
+    const answersReport =
+      reportOpen &&
+      (takesPayment || !!r.reportSettled || action.type === "PAYMENT_NOT_RECEIVED" || action.type === "EXTRA_PAYMENT_RECEIVED" ||
+        // the reported money turned out to be the missing balance
+        (action.type === "SETTLE_BALANCE" && m.balanceInr > 0 && !!m.paymentReport!.reference && refKey(action.reference) === m.paymentReport!.reference));
     const payer = action.type === "PAYMENT_RECEIVED" ? action.payerName?.trim() || order.paymentReportName : action.type === "MARK_PAID" ? action.payerName : null;
     const now = new Date();
 
@@ -361,7 +459,9 @@ export async function applyTransition(
       ...(r.paymentMode ? { paymentMode: r.paymentMode } : {}),
       ...(action.type === "SUBMIT_KYC" ? { kycSubmittedAt: now } : {}),
       ...(action.type === "APPROVE_KYC" ? { kycApprovedAt: now } : {}),
-      ...(takesPayment || (action.type === "HAND_OVER" && m.paymentStatus !== "PAID") ? { paidAt: now } : {}),
+      ...(takesPayment || (action.type === "HAND_OVER" && m.paymentStatus !== "PAID") || atCounter ? { paidAt: now } : {}),
+      // what the simulated provider wrote must not stay beside the real payment
+      ...(replaced ? { paymentReference: null, payerAccount: null, payerName: null, refundDueAt: null, refundSentAt: null, refundSentInr: null, refundReference: null, refundSentBy: null } : {}),
       ...(action.type === "DISPATCH" ? { dispatchedAt: now, courierName: action.courierName.trim(), courierAwb: action.awb.trim() } : {}),
       ...(action.type === "HAND_OVER" ? { handedOverAt: now } : {}),
       ...(action.type === "CANCEL" ? { cancelledAt: now } : {}),
@@ -372,18 +472,28 @@ export async function applyTransition(
       ...(takesPayment ? { amountPaidInr: action.amountInr, payerName: payer } : {}),
       ...(action.type === "PAYMENT_RECEIVED" ? { paymentReference: action.reference.trim() } : {}),
       // a corrected reference keeps the time and the amount of the report it belongs to
-      ...(action.type === "REPORT_PAYMENT" && m.paymentReport?.state !== "CHECKING"
-        ? { paymentReportedAt: now, paymentReportedInr: action.amountInr, paymentNotFoundAt: null, paymentNotFoundReason: null }
+      ...(action.type === "REPORT_PAYMENT" && !reportOpen
+        ? { paymentReportedAt: now, paymentReportedInr: action.amountInr, paymentNotFoundAt: null, paymentNotFoundReason: null, ...(m.paymentStatus === "PAID" ? { paymentLateReport: "CHECKING", ...(m.paymentReport ? {} : { paymentReportRef: null }) } : {}) }
         : {}),
       ...(action.type === "REPORT_PAYMENT" && action.reference ? { paymentReportRef: action.reference } : {}),
       ...(action.type === "PAYMENT_NOT_RECEIVED" ? { paymentNotFoundAt: now, paymentNotFoundReason: action.reason?.trim() || null } : {}),
-      ...(action.type === "SETTLE_BALANCE" || (action.type === "HAND_OVER" && order.side === "BUY" && m.paymentStatus !== "PAID") ? { amountPaidInr: order.totalInr } : {}),
+      // "Done" pressed after staff found the money themselves is about that same payment, not about another one
+      ...(answersReport || takesPayment ? { paymentAttempt: m.paymentAttempt + 1 } : {}),
+      // an extra payment that turns up after all also ends "not found"
+      ...(action.type === "PAYMENT_NOT_RECEIVED" && m.paymentStatus === "PAID" ? { paymentLateReport: "NOT_FOUND" } : answersReport || action.type === "EXTRA_PAYMENT_RECEIVED" || replaced ? { paymentLateReport: null } : {}),
+      ...(action.type === "SETTLE_BALANCE" || atCounter ? { amountPaidInr: order.totalInr } : {}),
+      ...(action.type === "EXTRA_PAYMENT_RECEIVED"
+        ? { extraPayments: { create: { amountInr: action.amountInr, reference: newReference!, payerName: action.payerName?.trim() || null, receivedAt: now, receivedBy: actor.name } } }
+        : {}),
+      ...(action.type === "EXTRA_PAYMENT_RETURNED"
+        ? { extraPayments: { update: { where: { id: action.id }, data: { returnedAt: now, returnReference: action.reference.trim(), returnedBy: actor.name } } } }
+        : {}),
       // compared afresh whenever either name changes, so an earlier staff confirmation never carries over
       ...(takesPayment ? { payerMatchesApplicant: isKycName(payer ?? "", order.kyc?.fullName) } : {}),
       ...(action.type === "SUBMIT_KYC" && order.payerName ? { payerMatchesApplicant: isKycName(order.payerName, order.kyc?.fullName) } : {}),
       ...(extra.order ?? {}),
     };
-    const updated = await tx.order.update({ where: { id: orderId }, data: orderData });
+    const updated = await tx.order.update({ where: { id: orderId }, data: orderData, include: { extraPayments: true } });
 
     if (order.kyc) {
       const kycData: Prisma.KycRecordUpdateInput = {
@@ -400,12 +510,15 @@ export async function applyTransition(
 
     const refund = action.type === "REFUND_SENT" ? { refundSentInr: m.refundDueInr, reference: action.reference.trim() } : {};
     const upi =
-      action.type === "REPORT_PAYMENT" ? { amountInr: action.amountInr, reference: action.reference, totalInr: Number(order.totalInr) }
+      action.type === "REPORT_PAYMENT" ? { amountInr: action.amountInr, reference: action.reference, totalInr: m.totalInr, ...(isExtra ? { extra: true } : {}) }
+      : action.type === "EXTRA_PAYMENT_RECEIVED" ? { amountInr: action.amountInr, reference: newReference, payerName: action.payerName?.trim() || null }
+      : action.type === "EXTRA_PAYMENT_RETURNED" ? { extraPaymentId: action.id, amountInr: m.extraPayments.find((e) => e.id === action.id)!.amountInr, reference: action.reference.trim() }
       : action.type === "PAYMENT_RECEIVED" ? { amountInr: action.amountInr, reference: action.reference.trim(), payerName: payer, totalInr: Number(order.totalInr) }
       : action.type === "PAYMENT_NOT_RECEIVED" ? { reason: action.reason?.trim() || null, reference: m.paymentReport?.reference ?? null }
       : {};
+    const swap = replaced ? { replacedReference: replaced } : {};
     await tx.orderEvent.create({
-      data: { orderId, type: r.eventType, message: r.message, actor: actor.kind, meta: { ...(action.type === "SETTLE_BALANCE" ? { reference: action.reference ?? null } : {}), ...refund, ...upi, ...extra.meta } as Prisma.InputJsonValue },
+      data: { orderId, type: r.eventType, message: r.message, actor: actor.kind, meta: { ...(action.type === "SETTLE_BALANCE" ? { reference: action.reference ?? null } : {}), ...refund, ...upi, ...swap, ...extra.meta } as Prisma.InputJsonValue },
     });
     if (takesPayment || action.type === "SUBMIT_KYC") {
       const f = paymentFacts({ ...updated, kyc: order.kyc && { status: r.kycStatus, fullName: order.kyc.fullName } });
@@ -422,7 +535,7 @@ export async function applyTransition(
       action: `order.${action.type.toLowerCase()}`,
       entity: "Order",
       entityId: orderId,
-      before: { status: order.status, paymentStatus: order.paymentStatus, kycStatus: m.kycStatus },
+      before: { status: order.status, paymentStatus: order.paymentStatus, kycStatus: m.kycStatus, ...(replaced ? { paymentReference: replaced } : {}) },
       after: { status: r.status, paymentStatus: r.paymentStatus, kycStatus: r.kycStatus, ...refund, ...upi },
       ip: actor.ip,
     });

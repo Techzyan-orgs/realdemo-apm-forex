@@ -57,7 +57,7 @@ async function saveTravel(tx: Prisma.TransactionClient, orderId: string, t: { tr
  */
 async function saveUpiStart(tx: Prisma.TransactionClient, orderId: string, payerName: string, amountInr: number, ip: string) {
   await lockOrder(tx, orderId);
-  const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { kyc: true } });
+  const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { kyc: true, extraPayments: true } });
   if (fresh.paymentStatus === "PAID" || paymentFacts(fresh).paymentReport?.state === "CHECKING" || num(fresh.totalInr) !== amountInr)
     throw new IntakeError(409, "ORDER_CHANGED", "Your order was updated a moment ago. Please reload the page.");
   if (fresh.paymentReportName === payerName) return;
@@ -79,7 +79,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
   const { ref } = await params;
   const parsed = payStartSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return validationError(parsed.error);
-  const order = await prisma.order.findUnique({ where: { ref: ref.toUpperCase() }, include: { kyc: true } });
+  const order = await prisma.order.findUnique({ where: { ref: ref.toUpperCase() }, include: { kyc: true, extraPayments: true } });
   if (!order || !verifyOrderToken(order.ref, order.mobile, parsed.data.token)) return apiError(404, "NOT_FOUND", "Order not found.");
 
   const payable = canPayOnline({

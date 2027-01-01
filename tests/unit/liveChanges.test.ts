@@ -27,7 +27,8 @@ vi.mock("@/lib/db", () => {
     },
     kycRecord: { update: async ({ data }: { data: Rec }) => stamp(h.kyc, data), findFirst: async () => null },
     kycDocument: { findFirst: async () => null, findMany: async () => [], updateMany: async () => ({}) },
-    orderEvent: { findFirst: async () => null, create: async () => ({}) },
+    extraPayment: { findFirst: async () => null },
+    orderEvent: { findFirst: async () => null, findMany: async () => [], create: async () => ({}) },
     auditLog: { create: async () => ({}) },
     callbackRequest: {
       findUnique: async ({ where }: { where: Rec }) => h.callbacks.find((c) => c.id === where.id) ?? null,

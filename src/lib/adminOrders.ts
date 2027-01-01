@@ -4,7 +4,7 @@ import { prisma, num } from "@/lib/db";
 import { orderActions, type OrderActions } from "@/lib/adminOrderActions";
 import { changedFrom, newCursor } from "@/lib/adminCursor";
 import { liveOrderInclude, toLiveOrderDto, type LiveOrderDTO, type OrderWithLive } from "@/lib/orderDto";
-import { PAYMENT_TO_CHECK } from "@/lib/paymentFacts";
+import { PAYMENT_TO_CHECK, refundDueWhere } from "@/lib/paymentFacts";
 import { ORDER_STATUSES } from "@/lib/schemas";
 import { istDateKey } from "@/lib/compliance";
 
@@ -114,7 +114,7 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
   if (f.status.length) and.push({ status: { in: f.status } });
   if (f.chip === "ongoing") and.push({ status: { in: [...ONGOING_STATUSES] } });
   if (f.chip === "completed") and.push({ status: { in: COMPLETED_STATUSES } });
-  if (f.chip === "refund") and.push({ refundDueAt: { not: null }, refundSentAt: null });
+  if (f.chip === "refund") and.push(refundDueWhere());
   if (f.chip === "refund_sent") and.push({ refundSentAt: { not: null } });
   // reported by the customer, not checked yet; the only list that also finds the cancelled ones
   if (f.chip === "payment_check") and.push(PAYMENT_TO_CHECK);

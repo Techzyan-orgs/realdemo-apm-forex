@@ -15,7 +15,8 @@ vi.mock("@/lib/db", () => {
       update: async ({ data }: { data: Row }) => ({ ...Object.assign(db.order, data) }),
     },
     kycRecord: { update: async ({ data }: { data: Row }) => Object.assign(db.kyc, data) },
-    orderEvent: { findFirst: async () => null, create: async () => ({}) },
+    extraPayment: { findFirst: async () => null },
+    orderEvent: { findFirst: async () => null, findMany: async () => [], create: async () => ({}) },
   };
   // a refused action must leave nothing behind, as a real transaction does
   const $transaction = async (f: (t: typeof tx) => Promise<unknown>) => {

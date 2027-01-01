@@ -4,6 +4,7 @@ import { canPayOnline, canSubmitKyc, documentsAtDoor, toMachineOrder, transition
 const base: MachineOrder = {
   side: "BUY", status: "KYC_SUBMITTED", fulfilment: "COURIER", paymentStatus: "NOT_DUE", kycStatus: "SUBMITTED",
   originalsSighted: false, dispatched: false, travelMissing: false, addressMissing: false, payerMismatch: false, balanceInr: 0, refundDueInr: 0, refundSent: false, paymentStarted: false, paymentReport: null,
+  paymentAttempt: 1, totalInr: 1000, unverifiedPayment: false, references: [], extraPayments: [],
 };
 const handOver = { type: "HAND_OVER" as const, originalsSighted: true, inPerson: true, cashAtStoreAllowed: true };
 const dispatch = { type: "DISPATCH" as const, courierName: "BlueDart", awb: "AWB123" };
@@ -120,7 +121,7 @@ describe("courier documents checked at the door", () => {
     expect(states(canSubmitKyc)).toEqual(["placed", "placedPaid", "rejected", "rejectedPaid", "dispatchedNoKyc", "dispatchedRejected"]);
   });
   it("travel details count as missing only when the order was loaded without a departure date", () => {
-    const row = { side: "BUY", status: "PLACED", paymentStatus: "PAID", paymentMode: "ONLINE", payerName: null, payerMatchesApplicant: false, totalInr: 1, amountPaidInr: 1, refundDueAt: null, fulfilment: "COURIER", dispatchedAt: null, kyc: null };
+    const row = { paymentReference: null, extraPayments: [], side: "BUY", status: "PLACED", paymentStatus: "PAID", paymentMode: "ONLINE", payerName: null, payerMatchesApplicant: false, totalInr: 1, amountPaidInr: 1, refundDueAt: null, fulfilment: "COURIER", dispatchedAt: null, kyc: null };
     expect(toMachineOrder({ ...row, travelDate: null }).travelMissing).toBe(true);
     expect(toMachineOrder({ ...row, travelDate: new Date() }).travelMissing).toBe(false);
     expect(toMachineOrder(row).travelMissing).toBe(false);

@@ -34,6 +34,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
     prisma.kycRecord.findUnique({ where: { orderId: order.id }, include: { documents: { where: { superseded: false }, select: { type: true, reusedFromId: true } } } }),
     prisma.store.findMany({ select: { id: true, name: true, address: true, hours: true } }),
   ]);
+  const money = paymentFacts(order);
   // not by status: staff can reject a pickup order before any KYC was sent
   const firstKyc = !kyc?.submittedAt;
 
@@ -64,7 +65,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
             grossInr: num(order.grossInr),
             usdEquivalent: num(order.usdEquivalent),
             totalInr: num(order.totalInr),
-            paid: s.paid ? paymentFacts(order) : null,
+            paid: s.paid ? { amountPaidInr: money.amountPaidInr, balanceDueInr: money.balanceDueInr, excessPaidInr: money.excessPaidInr } : null, // the rest is for staff
             travelDate: order.travelDate?.toISOString().slice(0, 10) ?? null,
             storeId: order.storeId,
             pickupDate: order.pickupDate?.toISOString().slice(0, 10) ?? null,

@@ -170,9 +170,18 @@ order: the payee in `src/config/upi.ts`, the exact amount and the order ID. The 
   `src/config/ownAccount.ts`. A different name is not blocked (spellings differ), but staff must confirm it.
 - Staff run `PAYMENT_RECEIVED` (amount and reference as in their UPI app; works without a report, and on a cancelled
   order, which then shows a refund due) or `PAYMENT_NOT_RECEIVED` (the customer is told, and can report again).
-- All three are in `src/lib/orderMachine.ts`, each with an order event and an audit row. `paymentFacts()` gives the open
+- On a paid order, `REPORT_PAYMENT` reports **another** payment (`paymentReport.extra`). Staff answer with
+  `EXTRA_PAYMENT_RECEIVED` (a row in `extra_payments`, to be returned; also possible without a report) or
+  `PAYMENT_NOT_RECEIVED`, and record the return with `EXTRA_PAYMENT_RETURNED`. The order's own payment never changes.
+- `paymentAttempt` counts the tries. It goes into the payment ID (`tr`), and shows that "Done" in an old tab is about a
+  payment that staff have already answered.
+- A simulated payment (reference `mock_...`) on a live server is `paymentFacts().unverifiedPayment`: it blocks release
+  (`SIMULATED_PAYMENT`) until `PAYMENT_RECEIVED`, or money taken at the counter, replaces it.
+- All of these are in `src/lib/orderMachine.ts`, each with an order event and an audit row. `paymentFacts()` gives the open
   report as `paymentReport`, and `orderActions()` says which buttons to offer.
 - `paymentStatus` keeps its meaning: `PENDING` is "documents approved, payment due", not "reported".
+- `tests/unit/paymentDb.test.ts` runs simultaneous actions on a real local database. It is skipped unless
+  `TEST_DATABASE_URL` is set, and removes what it writes.
 - The live rule is `isLive()` in `src/lib/liveServer.ts`, shared with the OTP setting.
 
 ## Plugging in a real payment provider

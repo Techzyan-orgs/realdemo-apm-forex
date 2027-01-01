@@ -294,6 +294,8 @@ export const payStartSchema = z.object({
 export const payReportSchema = z.object({
   token: z.string().min(10),
   amount_inr: z.number().positive().max(100_000_000),
+  /** the try to pay that the page showed; missing from a page opened before this existed */
+  attempt: z.number().int().min(1).max(10_000).optional(),
   reference: z
     .string()
     .max(40)

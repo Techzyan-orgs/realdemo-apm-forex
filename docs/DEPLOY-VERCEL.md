@@ -99,8 +99,29 @@ customer was shown.
   out `mc`, `sendReference: false` leaves out `tr`. Then test again.
 - **Banks and apps limit UPI amounts**, and the limits differ. The page tells customers to call or to pay at the store
   if their app refuses. They should not split a payment.
-- **Orders paid online before this release:** with `mock` the site marked them paid without any money. Their payment
-  reference starts with `mock_`. Check each one against the bank account before handing over forex.
+- **Orders paid online before UPI:** with `mock` the site marked them paid without any money. Their payment reference
+  starts with `mock_`. The live site no longer lets staff dispatch or hand over such an order (error
+  `SIMULATED_PAYMENT`) until they record the real payment, which replaces the simulated one; the old reference stays in
+  the order's events and the audit log. Cancelling one shows no refund due. Before the release, list them and check
+  each one against the bank account:
+  `SELECT ref, status, customer_name, total_inr FROM orders WHERE payment_reference LIKE 'mock\_%' ORDER BY created_at;`
+  In local work simulated payments still count as paid. To see the live behaviour there, start the site with
+  `VERCEL_ENV=preview`.
+
+### Another payment on a paid order, and changed amounts
+- **Database:** `20270102090000_extra_payment` adds a table, `extra_payments`, and two columns to `orders`, and moves
+  orders whose UPI report was already answered on to their next payment ID. The version before it keeps working.
+- **Release it together with the admin buttons** for an extra payment ("received", "returned"). Without them staff see
+  the customer's report but can only answer "not received".
+- **A customer who paid twice** can report the second payment on the payment page. The order stays paid and its own
+  payment is not changed. Staff record the extra money as received, which makes it an amount to return, and later record
+  the return with its reference. The site returns no money itself, and tells the customer only that the team will contact
+  them. Extra money does not stop the hand-over of a paid order.
+- **Payment ID:** each try after "not received" has a new one in the QR code (`tr`: APB2701010001, then
+  APB2701010001T2), because some UPI apps refuse one they have seen. The order ID in the note stays the same, so search
+  the UPI app by the note.
+- **If a total changes while the customer pays**, the page shows the new amount with a warning and asks which amount they
+  paid. Staff see the amount the customer saw and the difference; record what really arrived.
 
 ## Switching to real SMS (StartMessaging)
 1. **Approval received.** At https://app.startmessaging.com: create the account, verify the mobile number and

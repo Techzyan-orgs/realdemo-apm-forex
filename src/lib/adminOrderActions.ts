@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { istDateKey } from "@/lib/compliance";
 import type { StoredAddress } from "@/lib/deliveryAddress";
 import { lockOrder, toMachineOrder, transition, TransitionError, type Action } from "@/lib/orderMachine";
-import { paymentFacts, type PaymentReport, type PaymentRow } from "@/lib/paymentFacts";
+import { isSimulatedPayment, paymentFacts, type ExtraPayment, type PaymentReport, type PaymentRow } from "@/lib/paymentFacts";
 import { staffCanEnterKyc } from "@/lib/staffKyc";
 
 /**
@@ -31,10 +31,18 @@ export type OrderActions = {
   settle: { kind: "COLLECT" | "RETURN"; amountInr: number } | null;
   /**
    * "Payment received" (PAYMENT_RECEIVED): any unpaid Buy order, also one the customer never reported, and a
-   * cancelled one (the money then becomes "Refund due"). totalInr: what should have arrived.
+   * cancelled one (the money then becomes "Refund due"). Also, live, an order with a simulated payment, in every
+   * status: this replaces it. totalInr: what should have arrived.
    */
   paymentReceived: { totalInr: number; report: PaymentReport | null; afterCancel: boolean; /** KYC name; null while there is no KYC */ traveller: string | null } | null;
-  /** "Not received" (PAYMENT_NOT_RECEIVED): only while a reported payment waits to be checked. Send report.version back. */
+  /**
+   * EXTRA_PAYMENT_RECEIVED: money on top of the payment already recorded, in every status. Offered on each paid Buy
+   * order; `report` is set while the customer's report of it is open, or was answered "not received".
+   */
+  extraPaymentReceived: { report: PaymentReport | null; /** what to send back: report.version while it is open, else null */ reportVersion: string | null; traveller: string | null } | null;
+  /** EXTRA_PAYMENT_RETURNED: extra payments not recorded as returned yet, oldest first. Empty if none. */
+  extraPaymentsToReturn: ExtraPayment[];
+  /** "Not received" (PAYMENT_NOT_RECEIVED): only while a reported payment waits to be checked (report.extra: another one than the order's own). Send report.version back. */
   paymentNotReceived: { report: PaymentReport } | null;
   /** refundInr: what becomes "Refund due" when the order is cancelled. paymentToCheck: a reported payment is still open */
   cancel: { refundInr: number; dispatched: boolean; paymentToCheck: boolean } | null;
@@ -42,7 +50,10 @@ export type OrderActions = {
   refund: { amountInr: number; customer: string | null; payer: string | null } | null;
   /** the customer still has something to do or see on their order page: staff may send them its link */
   customerLink: boolean;
-  /** marked paid by the simulated payment used before UPI: no money came in through the site */
+  /**
+   * marked paid by the simulated payment used before UPI: no money came in through the site. On a live server
+   * (PaymentFacts.unverifiedPayment) nothing is released until `paymentReceived` has replaced it.
+   */
   simulatedPayment: boolean;
 };
 
@@ -50,7 +61,6 @@ export type ActionRow = PaymentRow & {
   fulfilment: string;
   dispatchedAt: Date | null;
   travelDate?: Date | null;
-  paymentReference?: string | null;
   kyc: ({ status: string; fullName: string | null; originalsSighted: boolean } & StoredAddress) | null;
 };
 
@@ -62,16 +72,13 @@ const WAITING_FOR: Record<string, string> = {
   BALANCE_DUE: "after the balance is settled",
   EXCESS_PAID: "after the excess is returned",
   PAYMENT_TO_CHECK: "after the reported payment is checked",
+  SIMULATED_PAYMENT: "after a real payment is recorded",
 };
 const DOOR_NOTE: Record<DoorCheckStep, string> = {
   RECORD: "Record the door check before hand-over",
   DETAILS: "Door check recorded. Enter the KYC details, then approve",
   APPROVE: "Approve the KYC, then hand over",
 };
-
-/** MockProvider (src/lib/payments.ts) writes these references; a real one never looks like this. */
-export const isSimulatedPayment = (o: { paymentStatus: string; paymentReference?: string | null }) =>
-  o.paymentStatus === "PAID" && !!o.paymentReference?.startsWith("mock_");
 
 export function doorCheckStep(o: { fulfilment: string; status: string; kyc: { status: string; originalsSighted: boolean } | null }): DoorCheckStep | null {
   if (o.fulfilment !== "COURIER" || o.status !== "DISPATCHED") return null;
@@ -118,6 +125,9 @@ export function orderActions(o: ActionRow): OrderActions {
     };
   }
 
+  const traveller = (m.kycStatus !== "NOT_SUBMITTED" && o.kyc?.fullName) || null;
+  const reportVersion = f.paymentReport?.state === "CHECKING" ? f.paymentReport.version : null;
+
   const refundOpen = allowed({ type: "REFUND_SENT", reference: "any reference" });
   return {
     release,
@@ -129,8 +139,12 @@ export function orderActions(o: ActionRow): OrderActions {
       ? { kind: f.balanceDueInr > 0 ? "COLLECT" : "RETURN", amountInr: f.balanceDueInr || f.excessPaidInr }
       : null,
     paymentReceived: allowed({ type: "PAYMENT_RECEIVED", amountInr: 1, reference: "any reference" })
-      ? { totalInr: Number(o.totalInr), report: f.paymentReport, afterCancel: m.status === "CANCELLED", traveller: (m.kycStatus !== "NOT_SUBMITTED" && o.kyc?.fullName) || null }
+      ? { totalInr: Number(o.totalInr), report: f.paymentReport, afterCancel: m.status === "CANCELLED", traveller }
       : null,
+    extraPaymentReceived: allowed({ type: "EXTRA_PAYMENT_RECEIVED", amountInr: 1, reference: "any reference", payerName: null, report: reportVersion })
+      ? { report: f.paymentReport, reportVersion, traveller }
+      : null,
+    extraPaymentsToReturn: f.extraPayments.filter((e) => !e.returnedAt),
     paymentNotReceived:
       f.paymentReport && allowed({ type: "PAYMENT_NOT_RECEIVED", report: f.paymentReport.version }) ? { report: f.paymentReport } : null,
     cancel: allowed({ type: "CANCEL" }) ? { refundInr: f.amountPaidInr ?? 0, dispatched: m.dispatched, paymentToCheck: f.paymentReport?.state === "CHECKING" } : null,
@@ -145,7 +159,7 @@ export function orderActions(o: ActionRow): OrderActions {
 /** Lock the order for the rest of the transaction and read what can be done with it now. */
 export async function lockedOrderActions(tx: Prisma.TransactionClient, id: string) {
   await lockOrder(tx, id);
-  const order = await tx.order.findUnique({ where: { id }, include: { kyc: true } });
+  const order = await tx.order.findUnique({ where: { id }, include: { kyc: true, extraPayments: true } });
   if (!order) throw new TransitionError("NOT_FOUND", "Order not found");
   return { order, actions: orderActions(order) };
 }

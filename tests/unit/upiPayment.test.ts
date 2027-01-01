@@ -19,7 +19,8 @@ vi.mock("@/lib/db", () => {
       update: async ({ data }: { data: Row }) => Object.assign(db.kyc, data),
       updateMany: async ({ data }: { data: Row }) => (Object.assign(db.kyc, data), { count: 1 }),
     },
-    orderEvent: { findFirst: async () => null, create: async ({ data }: { data: Row }) => db.events.push(data) },
+    extraPayment: { findFirst: async () => null },
+    orderEvent: { findFirst: async () => null, findMany: async () => [], create: async ({ data }: { data: Row }) => db.events.push(data) },
   };
   return { prisma: { ...tx, $transaction: (f: (t: typeof tx) => unknown) => f(tx) }, num: Number };
 });
@@ -297,7 +298,7 @@ describe("the order moves on while a payment is reported", () => {
   });
   it("staff can find every open report in Order History, cancelled ones too", () => {
     expect(historyWhere(parseHistoryFilters({ chip: "payment_check" }))).toEqual({
-      AND: [{ side: "BUY", paymentStatus: { not: "PAID" }, paymentReportedAt: { not: null }, paymentNotFoundAt: null }],
+      AND: [{ side: "BUY", paymentReportedAt: { not: null }, OR: [{ paymentStatus: { not: "PAID" }, paymentNotFoundAt: null }, { paymentStatus: "PAID", paymentLateReport: "CHECKING" }] }],
     });
   });
   it("the live list carries the report", async () => {

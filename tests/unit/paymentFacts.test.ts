@@ -6,7 +6,7 @@ import { paymentFacts, type PaymentRow } from "@/lib/paymentFacts";
 
 const row = (o: Partial<PaymentRow> = {}): PaymentRow => ({
   side: "BUY", status: "PAID", paymentStatus: "PAID", paymentMode: "ONLINE", payerName: "Asha Verma", payerMatchesApplicant: false,
-  totalInr: 50000, amountPaidInr: 50000, refundDueAt: null, kyc: { status: "APPROVED", fullName: "Asha Verma" }, ...o,
+  totalInr: 50000, amountPaidInr: 50000, refundDueAt: null, paymentReference: null, extraPayments: [], kyc: { status: "APPROVED", fullName: "Asha Verma" }, ...o,
 });
 const kyc = (fullName: string | null, status = "SUBMITTED") => ({ status, fullName });
 

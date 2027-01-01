@@ -22,6 +22,7 @@ export async function loadOrder(id: string) {
   return prisma.order.findUnique({
     where: { id },
     include: {
+      extraPayments: true,
       lines: { orderBy: { position: "asc" } },
       // files sent together share one createdAt: keep those of one type next to each other
       kyc: { include: { ...reuseInclude, documents: { ...reuseInclude.documents, orderBy: [{ createdAt: "asc" }, { type: "asc" }, { id: "asc" }] } } },

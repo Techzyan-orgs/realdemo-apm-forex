@@ -68,6 +68,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                 <CreditCard className="h-4 w-4" /> {s.paymentReported === "CHECKING" ? "Payment details" : "Check your payment"}
               </Link>
             )}
+            {s.extraReported && (
+              <Link href={`/order/${s.ref}/pay${q}`} className={buttonClass("secondary", "md")} data-testid="extra-payment-details">
+                <CreditCard className="h-4 w-4" /> Your other payment
+              </Link>
+            )}
             {s.needsKyc && (
               <Link href={`/order/${s.ref}/kyc${q}`} className={buttonClass(s.canPay ? "secondary" : "primary", "md")} data-testid="reupload-kyc">
                 <Upload className="h-4 w-4" /> {s.kycRejected ? "Upload again" : "Upload documents"}
@@ -81,6 +86,14 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             {s.notices.map((n) => (
               <li key={n}>{n}</li>
             ))}
+            {refund.extraPayments.map(
+              (e) =>
+                e.returnReference && (
+                  <li key={e.id} data-testid="extra-return-reference">
+                    Reference of the returned {formatInr(e.amountInr, 0)}: <span className="num break-all font-semibold">{e.returnReference}</span>
+                  </li>
+                ),
+            )}
             {refund.refundReference && (
               <li data-testid="refund-reference">
                 Refund reference: <span className="num break-all font-semibold">{refund.refundReference}</span>
