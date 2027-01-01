@@ -127,7 +127,7 @@ export function PaymentReportPanel({ order, check, className }: { order: Order; 
         {!another && data.afterCancel && <strong> This order is cancelled: money that arrived has to be returned.</strong>}
       </p>
       {difference && <p className="mt-1" data-testid="difference"><strong>{difference}</strong> Record the amount that really arrived.</p>}
-      {another && settle?.kind === "COLLECT" && <p className="mt-1"><strong>A balance of {formatMoney(settle.amountInr)} is due on this order.</strong> If this payment is that balance, use Settle balance with its UPI reference instead.</p>}
+      {another && settle?.kind === "COLLECT" && <p className="mt-1"><strong>A balance of {formatMoney(settle.amountInr)} is due on this order.</strong> If this payment is that balance, use Settle balance and tick that it is the reported payment.</p>}
       <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 @2xl:grid-cols-3 @4xl:grid-cols-6">
         {rows.map(([k, v]) => (
           <div key={k} className="min-w-0">

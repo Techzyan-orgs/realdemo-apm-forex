@@ -27,8 +27,8 @@ export type OrderActions = {
   confirmPayer: { payerName: string; kycName: string } | null;
   /** a confirmation that can still be taken back */
   withdrawPayer: { payerName: string; kycName: string } | null;
-  /** money still open after KYC changed the total of a paid order */
-  settle: { kind: "COLLECT" | "RETURN"; amountInr: number } | null;
+  /** money still open on a paid order, also once it is handed over: the KYC changed the total, or another amount arrived */
+  settle: { kind: "COLLECT" | "RETURN"; amountInr: number; /** COLLECT: an open report that may be this money. To close it in the same step, send its version back */ report: PaymentReport | null } | null;
   /**
    * "Payment received" (PAYMENT_RECEIVED): any unpaid Buy order, also one the customer never reported, and a
    * cancelled one (the money then becomes "Refund due"). Also, live, an order with a simulated payment, in every
@@ -143,7 +143,7 @@ export function orderActions(o: ActionRow): OrderActions {
     confirmPayer: !closed && f.payerCheck === "MISMATCH" ? names : null,
     withdrawPayer: !closed && f.payerCheck === "MISMATCH_CONFIRMED" ? names : null,
     settle: allowed({ type: "SETTLE_BALANCE" })
-      ? { kind: f.balanceDueInr > 0 ? "COLLECT" : "RETURN", amountInr: f.balanceDueInr || f.excessPaidInr }
+      ? { kind: f.balanceDueInr > 0 ? "COLLECT" : "RETURN", amountInr: f.balanceDueInr || f.excessPaidInr, report: f.balanceDueInr > 0 && reportVersion ? f.paymentReport : null }
       : null,
     paymentReceived: allowed({ type: "PAYMENT_RECEIVED", amountInr: 1, reference: "any reference" })
       ? { totalInr: Number(o.totalInr), report: f.paymentReport, afterCancel: m.status === "CANCELLED", afterHandOver: m.status === "HANDED_OVER", replacesSimulated: f.unverifiedPayment, traveller }

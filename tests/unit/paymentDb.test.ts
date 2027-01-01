@@ -123,6 +123,50 @@ describe.skipIf(!local)("payments at the same moment, on a real database", () =>
     expect(o.events.find((e) => e.type === "payment.received")!.meta).toMatchObject({ replacedReference: "mock_1" });
     expect((await prisma.auditLog.findFirstOrThrow({ where: { entityId: id } })).before).toMatchObject({ paymentReference: "mock_1" });
   });
+  const settle = (version?: string, reference = "UPI 4411") => ({ type: "SETTLE_BALANCE" as const, reference, report: version });
+  it("handed over on a simulated payment, then a smaller real one: the balance is settled once", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    const id = await create({ ...paid, paymentReference: "mock_2", status: "HANDED_OVER", handedOverAt: new Date(), paymentAttempt: 1 });
+    await act(id, { ...received(), amountInr: 45000 });
+    expect(facts(await load(id)).balanceDueInr).toBe(2000);
+    expect(await together(act(id, settle()), act(id, settle()))).toEqual(["NO_BALANCE", "OK"]);
+    const o = await load(id);
+    expect(o).toMatchObject({ status: "HANDED_OVER", paymentReference: UTR });
+    expect(facts(o)).toMatchObject({ balanceDueInr: 0, amountPaidInr: 47000 });
+    expect(o.events.filter((e) => e.type === "payment.balance_settled")).toHaveLength(1);
+    expect(await prisma.auditLog.count({ where: { entityId: id, action: "order.settle_balance" } })).toBe(1);
+  });
+  it("settling closes the named report and no other, also when the customer or a colleague is faster", async () => {
+    for (let i = 0; i < 5; i++) {
+      const [a, b, c] = [await create({ ...paid, totalInr: 50000 }), await create({ ...paid, totalInr: 50000, paymentReference: "712345678901" }), await create({ ...paid, totalInr: 50000, paymentReference: "712345678902" })];
+      for (const id of [a, b, c]) await act(id, report(null, 2));
+      const seen = async (id: string) => facts(await load(id)).paymentReport!.version;
+      // without the choice the report stays open
+      await act(a, settle());
+      expect(facts(await load(a))).toMatchObject({ balanceDueInr: 0, paymentReport: { state: "CHECKING" } });
+      // the customer corrects the reference at the same moment
+      const codes = await together(act(b, settle(await seen(b))), act(b, report("612345678901", 2)));
+      const o = facts(await load(b));
+      if (codes.includes("REPORT_CHANGED")) expect(o).toMatchObject({ balanceDueInr: 3000, paymentReport: { reference: "612345678901" } });
+      else expect([codes, o.balanceDueInr, o.paymentReport?.reference]).toEqual([["OK", "OK"], 0, "612345678901"]);
+      // a colleague answers "not received" at the same moment
+      const v = await seen(c);
+      const both = await together(act(c, settle(v)), act(c, { type: "PAYMENT_NOT_RECEIVED", report: v }));
+      expect(both.filter((x) => x === "OK")).toHaveLength(1);
+      const end = facts(await load(c));
+      expect([[0, undefined], [3000, "NOT_FOUND"]]).toContainEqual([end.balanceDueInr, end.paymentReport?.state]);
+      await clean();
+    }
+  });
+  it("after the report is closed, Done in the old tab makes no new alert", async () => {
+    const id = await create({ ...paid, totalInr: 50000 });
+    await act(id, report(null, 2));
+    await act(id, settle(facts(await load(id)).paymentReport!.version));
+    const o = await load(id);
+    expect([facts(o).paymentReport, o.paymentAttempt]).toEqual([null, 3]);
+    expect(o.events.at(-1)).toMatchObject({ type: "payment.balance_settled", meta: { reference: "UPI 4411", answersReport: true } });
+    await expect(act(id, report(null, 2))).rejects.toMatchObject({ code: "ALREADY_PAID" });
+  });
   it("an extra payment given the reference of a settled balance is refused", async () => {
     const id = await create({ ...paid, totalInr: 50000 });
     await act(id, { type: "SETTLE_BALANCE", reference: UTR2 });

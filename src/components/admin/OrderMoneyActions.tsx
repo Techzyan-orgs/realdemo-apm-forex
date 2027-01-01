@@ -122,7 +122,9 @@ function PayerDialog({ order, data, confirm, onClose }: DialogProps<{ payerName:
 
 function SettleDialog({ order, data, onClose }: DialogProps<NonNullable<OrderActions["settle"]>>) {
   const toast = useToast();
+  const { report } = data;
   const [reference, setReference] = useState("");
+  const [answers, setAnswers] = useState(false);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,7 +134,7 @@ function SettleDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/settle-balance`, { reference, kind: data.kind, amount_inr: data.amountInr });
+    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/settle-balance`, { reference, kind: data.kind, amount_inr: data.amountInr, report: answers ? report!.version : null });
     setBusy(false);
     if (!ok) return setError(json.error?.fields?.reference ?? json.error?.message ?? "Not saved");
     toast({ title: `${collect ? "Balance" : "Excess"} of ${amount} settled - ${order.ref}`, tone: "success" });
@@ -156,6 +158,18 @@ function SettleDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
           <input type="checkbox" className="mt-0.5" checked={done} onChange={(e) => setDone(e.target.checked)} />
           {collect ? `I have received ${amount} from the customer` : `I have returned ${amount} to the customer`}
         </label>
+        {report && (
+          <div className="rounded-xl border border-danger/30 bg-danger/5 p-3 text-sm" data-testid="settle-report">
+            <p>
+              The customer reported a payment of <strong className="num">{formatMoney(report.amountInr)}</strong> on {formatDateTime(report.reportedAt)} (UPI reference: <span className="num">{report.reference ?? "not given"}</span>).
+            </p>
+            <label className="mt-2 flex items-start gap-2 font-medium">
+              <input type="checkbox" className="mt-0.5" checked={answers} onChange={(e) => setAnswers(e.target.checked)} />
+              This balance is that payment. Close the report.
+            </label>
+            <p className="mt-1 text-xs text-ink-muted">Leave it off if it is other money, or if you are not sure: the report then stays open for you to check.</p>
+          </div>
+        )}
         <p aria-live="polite" className="text-sm text-danger">{error}</p>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Close</Button>

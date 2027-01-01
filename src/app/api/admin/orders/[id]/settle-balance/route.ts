@@ -13,6 +13,8 @@ const schema = z.object({
   /** what staff saw and dealt with; refused if the open amount has changed since */
   kind: z.enum(["COLLECT", "RETURN"]),
   amount_inr: z.number().positive(),
+  /** paymentReport.version, only if staff say that the payment the customer reported is this balance: closes that report */
+  report: z.string().min(1).max(100).nullish(),
 });
 
 /** Record that the open balance was collected, or the excess returned. Moves no money itself. */
@@ -22,13 +24,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return validationError(parsed.error);
-  const { reference, kind, amount_inr } = parsed.data;
+  const { reference, kind, amount_inr, report } = parsed.data;
   try {
     const { order } = await prisma.$transaction(async (tx) => {
       const { settle } = (await lockedOrderActions(tx, id)).actions;
       if (settle && (settle.kind !== kind || settle.amountInr !== amount_inr))
         throw new TransitionError("AMOUNT_CHANGED", "The open amount has changed. Close this and check it again.");
-      return applyTransition(id, { type: "SETTLE_BALANCE", reference }, adminActor(g.admin, req), { meta: { kind, amountInr: amount_inr }, tx });
+      return applyTransition(id, { type: "SETTLE_BALANCE", reference, report }, adminActor(g.admin, req), { meta: { kind, amountInr: amount_inr }, tx });
     });
     return json({ ok: true, status: order.status });
   } catch (e) {

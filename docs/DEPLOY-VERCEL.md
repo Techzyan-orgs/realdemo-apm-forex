@@ -122,6 +122,9 @@ customer was shown.
   the UPI app by the note.
 - **If a total changes while the customer pays**, the page shows the new amount with a warning and asks which amount they
   paid. Staff see the amount the customer saw and the difference; record what really arrived.
+- **A missing balance paid by UPI:** record it with **Settle balance**. If the customer reported that payment, tick that it
+  is the one, which also closes the report. Otherwise the report stays open. A balance can also be settled after the
+  hand-over; on a cancelled order only the refund settles money.
 
 ## Switching to real SMS (StartMessaging)
 1. **Approval received.** At https://app.startmessaging.com: create the account, verify the mobile number and

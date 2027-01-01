@@ -92,7 +92,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                       {/* first column: always in view, the table can be wider than the screen */}
                       <div className="mt-1.5 flex flex-wrap gap-1.5 pl-9 empty:hidden">
                         <ReportedPaymentActions order={o} />
-                        {o.actions.refund && <OrderMoneyActions order={o} />}
+                        {(o.actions.refund || o.actions.settle) && <OrderMoneyActions order={o} />}
                       </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap text-ink-muted num">{formatDateTime(o.createdAt)}</td>

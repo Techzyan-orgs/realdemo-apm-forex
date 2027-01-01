@@ -260,7 +260,7 @@ export function toPublicStatus(o: OrderWithLive): PublicOrderStatus {
     ...(money.extraToReturnInr ? [`${alreadyPaid} We received another ${formatInr(money.extraToReturnInr, 0)} for it. Our team will contact you about this money. Please do not pay again.`] : []),
     ...money.extraPayments.filter((e) => e.returnedAt).map((e) => `Extra payment returned: ${formatInr(e.amountInr, 0)} on ${formatDate(e.returnedAt!)}.`),
     ...(noCash ? [`Cash cannot be accepted for this order: the limit is ${formatInr(COMPLIANCE.pay.cashAcceptanceLimitInr, 0)} in total over ${COMPLIANCE.pay.aggregationWindowDays} days. Pay online, or by card, UPI or cheque/DD at the store.`] : []),
-    ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. We received less than the order total, or the details in your KYC changed the tax (TCS) after you paid. Our team will contact you to collect it before we hand over your order.`] : []),
+    ...(money.balanceDueInr ? [`Balance due: ${formatInr(money.balanceDueInr, 0)}. We received less than the order total, or the details in your KYC changed the tax (TCS) after you paid. Our team will contact you to collect it${status === "HANDED_OVER" ? "" : " before we hand over your order"}.`] : []),
     ...(money.excessPaidInr ? [`You paid ${formatInr(money.excessPaidInr, 0)} more than is due, or the details in your KYC lowered the tax (TCS) after you paid. Our team will contact you to return it.`] : []),
     ...(money.payerCheck === "MISMATCH" && status !== "CANCELLED" ? [OWN_ACCOUNT.nameDiffersPaid] : []),
     // never the reference: this also goes to Track Order (the order page adds it)

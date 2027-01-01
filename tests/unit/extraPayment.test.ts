@@ -91,6 +91,45 @@ describe("another payment on a paid order", () => {
   });
 });
 
+describe("settling a balance", () => {
+  const settle = (report?: string | null, reference = "UPI 4411"): Action => ({ type: "SETTLE_BALANCE", reference, report });
+  const due = { totalInr: 50000 };
+  const over = { totalInr: 45000 };
+  it("is possible after dispatch and hand-over, and never changes the status", () => {
+    for (const o of [due, over])
+      for (const [status, fulfilment] of [["PAID", "STORE_PICKUP"], ["DISPATCHED", "COURIER"], ["HANDED_OVER", "COURIER"], ["HANDED_OVER", "STORE_PICKUP"]]) {
+        expect(run({ ...o, status, fulfilment }, settle())).toMatchObject({ ok: true, status, kycStatus: "APPROVED", paymentStatus: "PAID", eventType: "payment.balance_settled" });
+        expect(orderActions(order({ ...o, status, fulfilment })).settle).toMatchObject({ amountInr: o === due ? 3000 : 2000 });
+      }
+    expect(code({ status: "HANDED_OVER" }, settle())).toBe("NO_BALANCE");
+    expect(code({ ...due, status: "HANDED_OVER", side: "SELL" }, settle())).toBe("NO_BALANCE");
+  });
+  it("a cancelled order only takes the refund, and a handed-over one takes nothing else", () => {
+    for (const o of [due, over]) {
+      expect(code({ ...o, status: "CANCELLED", refundDueAt: T }, settle())).toBe("TERMINAL");
+      expect(orderActions(order({ ...o, status: "CANCELLED", refundDueAt: T }))).toMatchObject({ settle: null, refund: { amountInr: 47000 } });
+      for (const a of [handOver(), { type: "DISPATCH", courierName: "Blue", awb: "1" }, { type: "CANCEL" }, { type: "APPROVE_KYC" }] as Action[]) expect(code({ ...o, status: "HANDED_OVER" }, a)).toBe("TERMINAL");
+    }
+  });
+  it("closes the customer's report only when staff name the version they checked, or the reference is the same", () => {
+    const o = { ...due, ...LATE };
+    const version = paymentFacts(order(o)).paymentReport!.version;
+    const closes = (x: Row, a: Action) => ((r) => r.ok && r.message.includes("the customer reported"))(run(x, a));
+    expect([closes(o, settle(version)), closes(o, settle()), closes(o, settle(null))]).toEqual([true, false, false]);
+    expect(closes({ ...o, paymentReportRef: "512345678901" }, settle(null, "5123 4567 8901"))).toBe(true);
+    expect(code({ ...o, paymentReportRef: "512345678901" }, settle(version))).toBe("REPORT_CHANGED");
+    expect(code(due, settle(version))).toBe("NO_PAYMENT_REPORT");
+    expect(code({ ...o, paymentLateReport: "NOT_FOUND" }, settle(version))).toBe("NO_PAYMENT_REPORT");
+    expect(code({ ...over, ...LATE }, settle(version))).toBe("ILLEGAL_TRANSITION");
+    expect(orderActions(order(o)).settle).toMatchObject({ kind: "COLLECT", report: { version } });
+    expect(orderActions(order({ ...over, ...LATE })).settle).toMatchObject({ kind: "RETURN", report: null });
+  });
+  it("does not tell a customer who has the forex that it is still held back", () => {
+    expect(texts({ ...due, status: "HANDED_OVER" })).toMatch(/Balance due.*to collect it\./);
+    expect(texts(due)).toMatch(/before we hand over/);
+  });
+});
+
 describe("simulated payments", () => {
   const live = () => vi.stubEnv("VERCEL_ENV", "production");
   const courier = { ...SIMULATED, fulfilment: "COURIER", kyc: { status: "APPROVED", fullName: "Asha Verma", originalsSighted: false, addressLine1: "1 Test Road", city: "Kolkata", state: "WB", pincode: "700001" } };

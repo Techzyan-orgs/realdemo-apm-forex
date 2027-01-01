@@ -107,7 +107,7 @@ export type Action =
   /** staff looked for a reported payment (the order's own, or an extra one) and it is not there */
   | { type: "PAYMENT_NOT_RECEIVED"; /** paymentReport.version of the report they checked */ report: string; /** for staff only */ reason?: string }
   /** staff collected the balance (or returned the excess) after KYC changed the total of a paid order */
-  | { type: "SETTLE_BALANCE"; reference?: string }
+  | { type: "SETTLE_BALANCE"; reference?: string; /** paymentReport.version, if staff say that the reported payment IS this balance; without it an open report stays open */ report?: string | null }
   | { type: "DISPATCH"; courierName: string; awb: string }
   | {
       type: "HAND_OVER";
@@ -144,6 +144,10 @@ function moneyBlocker(o: MachineOrder): TransitionResult | null {
   if (o.balanceInr < 0) return fail("EXCESS_PAID", `The customer paid ${inr(-o.balanceInr)} too much. Return and settle it first.`);
   return null;
 }
+
+/** The open report is about the balance being settled: staff said so, or both have the same reference. */
+const answersWithBalance = (o: MachineOrder, a: Extract<Action, { type: "SETTLE_BALANCE" }>) =>
+  o.balanceInr > 0 && o.paymentReport?.state === "CHECKING" && (!!a.report || (!!o.paymentReport.reference && refKey(a.reference) === refKey(o.paymentReport.reference)));
 
 /** A dispatched courier order that still has no approved KYC: KYC steps move kycStatus only. */
 const kycOpenAfterDispatch = (o: MachineOrder) => o.fulfilment === "COURIER" && o.status === "DISPATCHED" && o.kycStatus !== "APPROVED";
@@ -259,7 +263,9 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
       eventType: "payment.refund_sent", message: `Refund of ${inr(o.refundDueInr)} sent (reference ${reference})`,
     };
   }
-  if (TERMINAL.includes(o.status)) return fail("TERMINAL", `Order is already ${o.status.toLowerCase().replace("_", " ")}.`);
+  // a simulated payment replaced after the hand-over can leave a balance; on a cancelled order only the refund settles money
+  const settlesAfterHandOver = a.type === "SETTLE_BALANCE" && o.status === "HANDED_OVER";
+  if (TERMINAL.includes(o.status) && !settlesAfterHandOver) return fail("TERMINAL", `Order is already ${o.status.toLowerCase().replace("_", " ")}.`);
   const keep = { kycStatus: o.kycStatus, paymentStatus: o.paymentStatus };
 
   switch (a.type) {
@@ -302,9 +308,14 @@ export function transition(o: MachineOrder, a: Action): TransitionResult {
     }
     case "SETTLE_BALANCE": {
       if (o.paymentStatus !== "PAID" || o.balanceInr === 0) return fail("NO_BALANCE", "There is no balance to settle on this order.");
+      if (a.report) {
+        if (o.balanceInr < 0) return fail("ILLEGAL_TRANSITION", "Returning an excess does not answer the payment the customer reported. Check that payment separately.");
+        if (o.paymentReport?.state !== "CHECKING") return fail("NO_PAYMENT_REPORT", "There is no reported payment to check on this order. Someone may have answered it already.");
+        if (a.report !== o.paymentReport.version) return fail("REPORT_CHANGED", "The customer sent new payment details a moment ago. Check again before you answer.");
+      }
       return {
         ok: true, ...keep, status: o.status, eventType: "payment.balance_settled",
-        message: o.balanceInr > 0 ? `Balance of ${inr(o.balanceInr)} received` : `Excess of ${inr(-o.balanceInr)} returned to the customer`,
+        message: o.balanceInr > 0 ? `Balance of ${inr(o.balanceInr)} received${answersWithBalance(o, a) ? ". This is the payment the customer reported" : ""}` : `Excess of ${inr(-o.balanceInr)} returned to the customer`,
       };
     }
     case "DISPATCH": {
@@ -448,8 +459,7 @@ export async function applyTransition(
     const answersReport =
       reportOpen &&
       (takesPayment || !!r.reportSettled || action.type === "PAYMENT_NOT_RECEIVED" || action.type === "EXTRA_PAYMENT_RECEIVED" ||
-        // the reported money turned out to be the missing balance
-        (action.type === "SETTLE_BALANCE" && m.balanceInr > 0 && !!m.paymentReport!.reference && refKey(action.reference) === m.paymentReport!.reference));
+        (action.type === "SETTLE_BALANCE" && answersWithBalance(m, action)));
     const payer = action.type === "PAYMENT_RECEIVED" ? action.payerName?.trim() || order.paymentReportName : action.type === "MARK_PAID" ? action.payerName : null;
     const now = new Date();
 
@@ -518,7 +528,7 @@ export async function applyTransition(
       : {};
     const swap = replaced ? { replacedReference: replaced } : {};
     await tx.orderEvent.create({
-      data: { orderId, type: r.eventType, message: r.message, actor: actor.kind, meta: { ...(action.type === "SETTLE_BALANCE" ? { reference: action.reference ?? null } : {}), ...refund, ...upi, ...swap, ...extra.meta } as Prisma.InputJsonValue },
+      data: { orderId, type: r.eventType, message: r.message, actor: actor.kind, meta: { ...(action.type === "SETTLE_BALANCE" ? { reference: action.reference ?? null, ...(answersReport ? { answersReport: true } : {}) } : {}), ...refund, ...upi, ...swap, ...extra.meta } as Prisma.InputJsonValue },
     });
     if (takesPayment || action.type === "SUBMIT_KYC") {
       const f = paymentFacts({ ...updated, kyc: order.kyc && { status: r.kycStatus, fullName: order.kyc.fullName } });
