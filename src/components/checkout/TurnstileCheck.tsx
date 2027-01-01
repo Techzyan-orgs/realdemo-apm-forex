@@ -1,12 +1,13 @@
 "use client";
 /**
- * Cloudflare Turnstile, shown only where a code is asked for at checkout. It gives one fresh token and is then
- * taken away again: every new code mounts a new check, because a token works once. Most customers see only
- * the short text; the box appears when Cloudflare wants a click.
+ * Cloudflare Turnstile at checkout: before a code is sent, or, without codes, when the order is placed. It gives
+ * one fresh token and is then taken away again: every new try mounts a new check, because a token works once.
+ * Most customers see only the short text; the box appears when Cloudflare wants a click.
  */
 import { Loader2, ShieldCheck } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { TURNSTILE_ACTION } from "@/lib/turnstileAction";
+import { cn } from "@/lib/format";
+import { TURNSTILE_ACTION, type CheckFor } from "@/lib/turnstileAction";
 
 type Options = {
   sitekey: string;
@@ -36,7 +37,7 @@ const ANSWER_TIMEOUT_MS = 25_000;
 const BLOCKED = "The security check could not load. Check your internet connection, switch off any ad blocker for this site, and try again.";
 const SLOW = "The security check is taking too long. Please try again.";
 const OLD_BROWSER = "This browser cannot run the security check. Please open the site in an up-to-date browser.";
-const failed = (code: string) => `The security check did not finish${code ? ` (code ${code})` : ""}. Please try again.`;
+const failed = (code: string) => `The security check did not finish${code ? ` (error ${code})` : ""}. Please try again.`;
 /** wrong key, wrong site, wrong clock: trying again by itself does not help */
 const FINAL = /^(110[12]|200100|400)/;
 
@@ -63,9 +64,10 @@ function load(): Promise<Turnstile> {
   return loading;
 }
 
-export function TurnstileCheck({ siteKey, onToken, onProblem }: { siteKey: string; onToken: (token: string) => void; onProblem: (message: string) => void }) {
+export function TurnstileCheck({ siteKey, use, onToken, onProblem }: { siteKey: string; use: CheckFor; onToken: (token: string) => void; onProblem: (message: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
-  const [asks, setAsks] = useState(false);
+  /** the size of the box, once Cloudflare wants a click */
+  const [asks, setAsks] = useState<"flexible" | "compact" | null>(null);
   const token = useEffectEvent(onToken);
   const problem = useEffectEvent(onProblem);
 
@@ -85,13 +87,14 @@ export function TurnstileCheck({ siteKey, onToken, onProblem }: { siteKey: strin
       (t) => {
         if (!live || !box.current) return;
         api = t;
+        // "flexible" needs 300 px; the smallest phones get the narrow box
+        const size = box.current.clientWidth >= 300 ? "flexible" : "compact";
         timer = setTimeout(() => end(() => problem(SLOW)), ANSWER_TIMEOUT_MS);
         id = t.render(box.current, {
           sitekey: siteKey,
-          action: TURNSTILE_ACTION,
+          action: TURNSTILE_ACTION[use],
           theme: "light",
-          // "flexible" needs 300 px; the smallest phones get the narrow box
-          size: box.current.clientWidth >= 300 ? "flexible" : "compact",
+          size,
           appearance: "interaction-only",
           "response-field": false,
           "retry-interval": 2000,
@@ -105,7 +108,7 @@ export function TurnstileCheck({ siteKey, onToken, onProblem }: { siteKey: strin
           "unsupported-callback": () => end(() => problem(OLD_BROWSER)),
           "before-interactive-callback": () => {
             clearTimeout(timer); // now it waits for the customer
-            if (live) setAsks(true);
+            if (live) setAsks(size);
           },
         });
       },
@@ -116,16 +119,25 @@ export function TurnstileCheck({ siteKey, onToken, onProblem }: { siteKey: strin
       clearTimeout(timer);
       if (api && id) api.remove(id);
     };
-  }, [siteKey]);
+  }, [siteKey, use]);
 
   return (
-    <div data-testid="otp-check">
+    <div data-testid="bot-check">
       <p role="status" className="flex items-center gap-2 py-1 text-sm text-ink-muted">
         {asks ? <ShieldCheck className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" /> : <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />}
-        {asks ? "Please confirm below that you are human. Then we send your code." : "Quick security check…"}
+        {asks ? `Please confirm below that you are human. Then we ${use === "code" ? "send your code" : "place your order"}.` : "Quick security check…"}
       </p>
       {/* a little wider than the text, so that the box fits on a 360 px screen */}
-      <div ref={box} className="-mx-2.5 [&:not(:empty)]:mt-2" />
+      <div className={cn("relative -mx-2.5", asks && "mt-2", asks === "flexible" && "min-h-[65px]", asks === "compact" && "min-h-[140px]")}>
+        {/* Cloudflare's box can take several seconds to draw, and a page is not told when it has. So this lies
+            behind it: seen through the frame while that is still empty, covered by the box afterwards. */}
+        {asks && (
+          <p aria-hidden="true" className={cn("absolute inset-y-0 left-0 flex items-center justify-center gap-2 text-center text-sm text-ink-muted", asks === "compact" ? "w-[150px] flex-col px-2" : "w-full")} data-testid="bot-check-loading">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading the check…
+          </p>
+        )}
+        <div ref={box} className="relative" />
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 /**
- * Settings of Cloudflare Turnstile, the bot check before a code is sent at checkout. next.config.ts calls
- * turnstileKeys(), so a half-finished setup stops the build. No imports, so next.config.ts can load it.
+ * Settings of Cloudflare Turnstile, the bot check at checkout: before a code is sent, or, while codes are
+ * switched off, when the order is placed. next.config.ts calls turnstileKeys(), so a half-finished setup stops the build. No imports, so next.config.ts can load it.
  */
 type Env = Record<string, string | undefined>;
 export type TurnstileKeys = { siteKey: string; secret: string };

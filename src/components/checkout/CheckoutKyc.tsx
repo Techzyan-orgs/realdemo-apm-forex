@@ -14,6 +14,7 @@ import { DocumentsLaterList } from "./DocumentsLater";
 import { KycForm, type StoreOpt, type SubmitResult, type UnlockResult } from "./KycForm";
 import { loadSavedDetails } from "./loadSavedDetails";
 import { OrderSummary } from "./OrderSummary";
+import { useOrderCheck } from "./useOrderCheck";
 import { useOtpStep } from "./useOtpStep";
 
 const noop = () => () => {};
@@ -30,7 +31,7 @@ type Watched = Pick<
   | "address_differs_from_passport"
 >;
 
-export function CheckoutKyc({ stores, savedDetails, turnstileSiteKey }: { stores: StoreOpt[]; /** offer returning customers their saved details */ savedDetails: boolean; /** bot check before a code is sent; undefined: off */ turnstileSiteKey?: string }) {
+export function CheckoutKyc({ stores, otpOn, savedDetails, turnstileSiteKey }: { stores: StoreOpt[]; /** is the mobile number verified with a code? The server decides, and checks it again with the order */ otpOn: boolean; /** offer returning customers their saved details */ savedDetails: boolean; /** bot check before a code is sent, or without codes when the order is placed; undefined: off */ turnstileSiteKey?: string }) {
   const isClient = useIsClient();
   const router = useRouter();
   const draft = useOrderDraft();
@@ -44,6 +45,7 @@ export function CheckoutKyc({ stores, savedDetails, turnstileSiteKey }: { stores
   /** everything typed so far; kept in this tab if the customer skips KYC */
   const typedRef = useRef<KycValues>({});
   const otp = useOtpStep(turnstileSiteKey);
+  const check = useOrderCheck(turnstileSiteKey);
 
   const fulfilment = draft.side === "SELL" ? "STORE_PICKUP" : (draft.fulfilment ?? "COURIER");
   const lines = draft.lines.filter((l) => l.amount && l.amount > 0).map((l) => ({ currency: l.currency, amount: l.amount as number }));
@@ -126,13 +128,20 @@ export function CheckoutKyc({ stores, savedDetails, turnstileSiteKey }: { stores
     return r;
   };
 
-  /** Called once KycForm's own validation has passed: OTP first, then the order. */
+  /** Called once KycForm's own validation has passed: the code or the bot check first, then the order. */
   const placeOrder = async (fd: FormData, kind: "FULL" | "SKIP"): Promise<SubmitResult> => {
     const blocked = loading ? undefined : result?.compliance.results.find((r) => r.status === "fail");
     if (blocked) return { ok: false, message: blocked.message, ruleId: blocked.ruleId };
-    const proof = await otp.verify(draft.mobile);
-    if (!proof) return { ok: false, message: "Your order has not been placed. Verify your mobile number to place it." };
-    fd.set("otp", proof);
+    if (otpOn) {
+      const proof = await otp.verify(draft.mobile);
+      if (!proof) return { ok: false, message: "Your order has not been placed. Verify your mobile number to place it." };
+      fd.set("otp", proof);
+    } else {
+      const passed = await check.run();
+      if (!passed) return { ok: false, message: "Your order has not been placed. You can place it again whenever you are ready." };
+      if (passed.token) fd.set("turnstile_token", passed.token);
+    }
+    const finish = (usable: boolean) => (otpOn ? otp.finish({ usable }) : check.finish());
     fd.set(
       "draft",
       JSON.stringify({
@@ -149,7 +158,9 @@ export function CheckoutKyc({ stores, savedDetails, turnstileSiteKey }: { stores
       const res = await fetch("/api/orders", { method: "POST", body: fd });
       const j = await res.json().catch(() => null);
       if (!res.ok) {
-        otp.finish({ usable: !String(j?.error?.code ?? "").startsWith("OTP_") });
+        finish(!String(j?.error?.code ?? "").startsWith("OTP_"));
+        // codes were switched on after this page was opened
+        if (!otpOn && j?.error?.code === "OTP_REQUIRED") return { ok: false, message: "Your order has not been placed. Please reload the page and place it again." };
         return { ok: false, message: j?.error?.message ?? "Could not place the order.", fields: j?.error?.fields, ruleId: j?.error?.rule_id, code: j?.error?.code };
       }
       if (kind === "SKIP") saveKycDraft(j.ref, typedRef.current);
@@ -158,7 +169,7 @@ export function CheckoutKyc({ stores, savedDetails, turnstileSiteKey }: { stores
       router.push(j.redirect);
       return { ok: true };
     } catch {
-      otp.finish({ usable: true });
+      finish(true);
       return { ok: false, message: "Network error - please try again." };
     }
   };
@@ -294,7 +305,7 @@ export function CheckoutKyc({ stores, savedDetails, turnstileSiteKey }: { stores
         destination={destination}
         onEdit={() => openCalculator({ screen: "list" })}
       />
-      {otp.dialog}
+      {otpOn ? otp.dialog : check.dialog}
     </div>
   );
 }

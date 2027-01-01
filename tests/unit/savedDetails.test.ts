@@ -127,10 +127,12 @@ describe("unlocking", () => {
   });
   it("switch: on by default, off closes the route, the submission and the payment page", async () => {
     expect([undefined, "", "on", "off", "OFF", "false"].map((v) => S.savedDetailsEnabled(v))).toEqual([true, true, true, false, false, false]);
+    const version = S.savedVersion(M, await source());
     process.env.SAVED_DETAILS = "off";
+    expect(await S.loadSaved(M)).toBeNull();
     expect((await call()).status).toBe(404);
     const f = new FormData();
-    f.set("saved", JSON.stringify({ version: S.savedVersion(M, await source()), reuse: [] }));
+    f.set("saved", JSON.stringify({ version, reuse: [] }));
     await expect(S.savedForSubmit(f, M)).rejects.toMatchObject({ code: "SAVED_CHANGED" });
     expect(await S.savedForPayment({ id: "1", mobile: M, kyc: null })).toBeNull();
   });

@@ -62,7 +62,7 @@ describe("asking for a code at checkout", () => {
     ["expired or used before", no("timeout-or-duplicate"), 403, "OTP_CHECK_EXPIRED", /has expired/],
     ["no reason", { success: false }, 403, "OTP_CHECK_FAILED", /did not pass/],
     ["solved on another site", { ...good, hostname: "evil.example" }, 403, "OTP_CHECK_FAILED", /did not pass/],
-    ["solved for something else", { ...good, action: "login" }, 403, "OTP_CHECK_FAILED", /did not pass/],
+    ["solved for placing an order", { ...good, action: "place-order" }, 403, "OTP_CHECK_FAILED", /did not pass/],
     ["an answer without an action", { success: true, hostname: "shop.example" }, 403, "OTP_CHECK_FAILED", /did not pass/],
   ])("%s: refused with a clear message, nothing is sent", async (_n, answer, status, c, text) => {
     cloudflare(answer);
@@ -100,21 +100,21 @@ describe("Cloudflare cannot be reached from the server", () => {
     ["internal-error", no("internal-error")],
   ])("%s: tried twice as one question, then let through and logged", async (_n, answer) => {
     cloudflare(answer);
-    expect(await checkTurnstile(SECRET, TOKEN, "shop.example", quick)).toEqual({ ok: true, unconfirmed: true });
+    expect(await checkTurnstile(SECRET, TOKEN, "shop.example", "code", quick)).toEqual({ ok: true, unconfirmed: true });
     expect(asked).toHaveLength(2);
     expect(asked[0].body.idempotency_key).toBe(asked[1].body.idempotency_key);
     expect(logged.join()).toContain("let through without confirmation");
   });
   it("a short problem: the second answer counts", async () => {
     cloudflare(new TypeError("fetch failed"), no("invalid-input-response"));
-    expect(await checkTurnstile(SECRET, TOKEN, "shop.example", quick)).toMatchObject({ ok: false, code: "OTP_CHECK_FAILED" });
+    expect(await checkTurnstile(SECRET, TOKEN, "shop.example", "code", quick)).toMatchObject({ ok: false, code: "OTP_CHECK_FAILED" });
   });
   it("still no code without a token, and an unreadable refusal is not taken for an outage", async () => {
     cloudflare(new TypeError("fetch failed"));
-    expect(await checkTurnstile(SECRET, undefined, "shop.example", quick)).toMatchObject({ code: "OTP_CHECK_REQUIRED" });
+    expect(await checkTurnstile(SECRET, undefined, "shop.example", "code", quick)).toMatchObject({ code: "OTP_CHECK_REQUIRED" });
     for (const r of [new Response("<html>blocked</html>", { status: 403 }), new Response("{}", { status: 400 })]) {
       cloudflare(r);
-      expect(await checkTurnstile(SECRET, TOKEN, "shop.example", quick)).toMatchObject({ code: "OTP_CHECK_FAILED" });
+      expect(await checkTurnstile(SECRET, TOKEN, "shop.example", "code", quick)).toMatchObject({ code: "OTP_CHECK_FAILED" });
     }
   });
 });
@@ -164,6 +164,6 @@ describe("settings", () => {
     expect(turnstileKeys({ ...test, VERCEL_ENV: "preview" })).not.toBeNull();
     for (const k of Object.keys(test) as (keyof typeof test)[]) expect(() => turnstileKeys({ ...both, [k]: test[k], VERCEL_ENV: "production" })).toThrow(/test keys/);
     cloudflare({ success: true, hostname: "example.com", "error-codes": [] }); // as documented: no action, their host name
-    expect(await checkTurnstile(test.TURNSTILE_SECRET_KEY, TOKEN, "localhost")).toEqual({ ok: true });
+    expect(await checkTurnstile(test.TURNSTILE_SECRET_KEY, TOKEN, "localhost", "code")).toEqual({ ok: true });
   });
 });

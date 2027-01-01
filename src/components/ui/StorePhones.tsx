@@ -1,13 +1,14 @@
+import { Fragment } from "react";
 import { SUPPORT_PHONES, telHref } from "@/lib/site";
 
-/** The store's numbers as call links: "a or b". */
+/** The store's numbers as call links: "a or b". A line may break between them, never inside one. */
 export function StorePhones() {
   return SUPPORT_PHONES.map((p, i) => (
-    <span key={p} className="whitespace-nowrap">
+    <Fragment key={p}>
       {i > 0 && " or "}
-      <a href={telHref(p)} className="font-medium text-accent underline">
+      <a href={telHref(p)} className="whitespace-nowrap font-medium text-accent underline">
         {p}
       </a>
-    </span>
+    </Fragment>
   ));
 }

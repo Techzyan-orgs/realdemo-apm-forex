@@ -14,7 +14,7 @@ import { decideIdentity } from "@/lib/identity";
 import { formatDate } from "@/lib/format";
 import type { KycValues } from "@/lib/kycValidation";
 import { assertOtpVerified, consumeOtp } from "@/lib/otp";
-import { paidPan, reuseDocuments, savedForSubmit, savedPerson, savedUseEvent, staleDocuments, usesSaved } from "@/lib/savedDetails";
+import { paidPan, reuseDocuments, savedDetailsEnabled, savedForSubmit, savedPerson, savedUseEvent, staleDocuments, usesSaved } from "@/lib/savedDetails";
 import { aggregatePriorBuyInr } from "@/lib/quoteService";
 import { roundToRupee, tcsAmount, tcsRatePercent, type PricingSettings, type Quote } from "@/lib/pricing";
 
@@ -96,7 +96,8 @@ export async function submitKycForOrder(
   const otpField = form.get("otp");
   const otpProof = typeof otpField === "string" ? otpField : null;
   const wantsSaved = !by.staff && usesSaved(form);
-  if (wantsSaved) await assertOtpVerified(otpProof, order.mobile, now);
+  // switched off since the form was opened: savedForSubmit() says so, and the form clears them
+  if (wantsSaved && savedDetailsEnabled()) await assertOtpVerified(otpProof, order.mobile, now);
   if (wantsSaved && order.kyc.submittedAt) throw new IntakeError(409, "NOT_OFFERED", "Saved details can only be used for the first KYC of an order. Please reload the page.");
   const saved = wantsSaved ? await savedForSubmit(form, order.mobile, order.id) : null;
 

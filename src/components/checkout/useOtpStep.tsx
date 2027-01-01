@@ -1,6 +1,6 @@
 "use client";
 /**
- * Mobile verification: before an order is placed, before saved details are shown, before a late KYC
+ * Mobile verification, while codes are on (src/lib/otpEnv.ts; otherwise no page calls verify()): before an order is placed, before saved details are shown, before a late KYC
  * filled from them is sent, and before Track Order opens an order. `verify()` opens the dialog and resolves with a proof, or null if the
  * customer closes it. A proof stays usable for a while, so the next step needs no second code. The KYC
  * form stays mounted underneath, so typed details and chosen files are untouched either way.
@@ -209,7 +209,7 @@ export function useOtpStep(siteKey?: string) {
               </div>
             )}
             {check ? (
-              <TurnstileCheck key={check.n} siteKey={siteKey!} onToken={(t) => void send(check.to, t)} onProblem={checkProblem} />
+              <TurnstileCheck key={check.n} siteKey={siteKey!} use="code" onToken={(t) => void send(check.to, t)} onProblem={checkProblem} />
             ) : busy === "send" ? (
               <p role="status" className="flex items-center gap-2 py-3 text-sm text-ink-muted">
                 <Loader2 className="h-4 w-4 animate-spin" /> Getting your code…

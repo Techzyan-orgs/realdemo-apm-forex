@@ -114,6 +114,14 @@ export const COMPLIANCE = {
     maxPerIp: 20,
   },
 
+  /** Orders really placed, counted in Postgres, so this holds across instances. */
+  orderLimits: {
+    windowMs: 60 * 60 * 1000,
+    maxPerMobile: 5,
+    /** many customers can share the address of a shop or a mobile network */
+    maxPerIp: 30,
+  },
+
   /** Rate limits (in-memory token bucket). */
   rateLimits: {
     track: { capacity: 5, windowMs: 10 * 60 * 1000 },
@@ -121,7 +129,10 @@ export const COMPLIANCE = {
     trackOpen: { capacity: 10, windowMs: 10 * 60 * 1000 },
     /** codes for the number of an existing order: how often an order ID may be tried */
     otpForOrder: { capacity: 10, windowMs: 10 * 60 * 1000 },
-    orders: { capacity: 10, windowMs: 10 * 60 * 1000 },
+    /** tries to place an order, also those refused for a form error: a shop or mobile network shares one address */
+    orders: { capacity: 30, windowMs: 10 * 60 * 1000 },
+    /** late or repeated KYC */
+    lateKyc: { capacity: 20, windowMs: 10 * 60 * 1000 },
     /** opening saved details; the OTP before it has its own limits in Postgres */
     savedDetails: { capacity: 10, windowMs: 10 * 60 * 1000 },
     callbacks: { capacity: 5, windowMs: 10 * 60 * 1000 },

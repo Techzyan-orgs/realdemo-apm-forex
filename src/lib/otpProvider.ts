@@ -1,6 +1,7 @@
 /**
  * OtpProvider: how a verification code reaches the customer. Chosen by OTP_PROVIDER.
- *  - "demo" sends nothing; the code is shown on screen instead (codeForScreen).
+ *  - "demo" sends nothing; the code is shown on screen instead (codeForScreen). Local work only.
+ *  - "off" has no provider: nobody may ask for a code.
  *  - "startmessaging" sends a real SMS through https://startmessaging.com.
  * A provider only delivers. The code itself, its hash, expiry, attempts, limits and the single-use proof
  * stay ours (src/lib/otp.ts), whichever provider is used. Never log a code or a phone number here.
@@ -129,5 +130,12 @@ export const codeForScreen = (p: OtpProvider, code: string): string | undefined 
 
 /** Throws on an unknown name or a missing key: there is no fall back to demo mode, which reveals codes. */
 export function otpProvider(name = process.env.OTP_PROVIDER): OtpProvider {
-  return otpProviderName({ OTP_PROVIDER: name }) === "startmessaging" ? new StartMessagingOtpProvider(startMessagingKey()) : new DemoOtpProvider();
+  switch (otpProviderName({ ...process.env, OTP_PROVIDER: name })) {
+    case "startmessaging":
+      return new StartMessagingOtpProvider(startMessagingKey());
+    case "demo":
+      return new DemoOtpProvider();
+    case "off":
+      throw new Error("Codes are switched off");
+  }
 }

@@ -1,6 +1,6 @@
 /**
  * Order creation (POST /api/orders). Re-validates everything server-side, re-prices via buildQuote,
- * runs compliance checks, requires a verified mobile (src/lib/otp.ts), and writes Order + lines + KycRecord + documents + events in one transaction.
+ * runs compliance checks, requires a verified mobile (src/lib/otp.ts) unless codes are switched off, and writes Order + lines + KycRecord + documents + events in one transaction.
  */
 import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
@@ -19,12 +19,13 @@ import {
 } from "@/lib/kycIntake";
 import { nextOrderRef } from "@/lib/orderRef";
 import { assertOtpVerified, consumeOtp } from "@/lib/otp";
-import { verifiedMessage } from "@/lib/mobileVerified";
+import { mobileEvent } from "@/lib/mobileVerified";
+import { otpOn } from "@/lib/otpEnv";
 import { buildQuote } from "@/lib/quoteService";
 import { decideIdentity } from "@/lib/identity";
 import { reuseDocuments, savedForSubmit, savedPerson, savedUseEvent } from "@/lib/savedDetails";
 import { orderDraftSchema } from "@/lib/schemas";
-import { orderToken } from "@/lib/tokens";
+import { keyedHash, orderToken } from "@/lib/tokens";
 import { zodFields } from "@/lib/api";
 
 export type CreateOrderMeta = { ip: string; userAgent: string; now?: Date };
@@ -41,6 +42,25 @@ export async function hasRecentRelatedOrder(ids: { pan?: string | null; passport
   return n > 0;
 }
 
+/** Only a keyed hash of the address is kept, with the "order.created" event. */
+const addressHash = (ip: string) => keyedHash("order-ip", ip);
+
+/**
+ * How many orders one number and one address may place in an hour. Counted before anything is stored and
+ * without a lock: a few requests at the same moment can go over it, which the limit per instance then ends.
+ */
+async function assertOrderLimits(mobile: string, ip: string, now: Date) {
+  if (process.env.DISABLE_RATE_LIMIT === "true") return;
+  const { windowMs, maxPerMobile, maxPerIp } = COMPLIANCE.orderLimits;
+  const createdAt = { gt: new Date(now.getTime() - windowMs) };
+  const [forMobile, forIp] = await Promise.all([
+    prisma.order.count({ where: { mobile, createdAt } }),
+    prisma.orderEvent.count({ where: { type: "order.created", order: { createdAt }, meta: { path: ["from"], equals: addressHash(ip) } } }),
+  ]);
+  if (forMobile >= maxPerMobile || forIp >= maxPerIp)
+    throw new IntakeError(429, "RATE_LIMITED", `Too many orders were placed ${forMobile >= maxPerMobile ? "with this mobile number" : "from this network"} in the last hour. Please try again later, or call the store.`);
+}
+
 export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   const now = meta.now ?? new Date();
   const draftParsed = orderDraftSchema.safeParse(parseJsonField(form, "draft"));
@@ -50,7 +70,9 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   const v = parseKycValues(parseJsonField(form, "kyc"));
   const otpField = form.get("otp");
   const otpProof = typeof otpField === "string" ? otpField : null;
-  await assertOtpVerified(otpProof, draft.mobile);
+  const withCode = otpOn();
+  if (withCode) await assertOtpVerified(otpProof, draft.mobile);
+  await assertOrderLimits(draft.mobile, meta.ip, now);
 
   if (draft.side === "SELL" && draft.fulfilment === "COURIER")
     throw new IntakeError(400, "VALIDATION", "Selling forex is available for Store Pickup only.");
@@ -60,7 +82,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   v.mobile = draft.mobile;
   if (mode === "SKIP") v.travel_date = undefined; // asked on the payment page, with the return date and ticket
 
-  // the OTP above also proves whose saved details these are
+  // the OTP above also proves whose saved details these are; without codes they are closed
   const saved = mode === "FULL" ? await savedForSubmit(form, draft.mobile) : null;
   const who = decideIdentity({
     now: { name: v.full_name, pan: v.pan, passport: v.passport_number, payout: v.payout_account_number, payoutAsked: v.payout_mode === "BANK_TRANSFER_PAYOUT" },
@@ -116,7 +138,7 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
   // fails, the ID stays unused: a gap in the numbers, but never two orders with one ID
   const reserved = files.length ? await nextOrderRef(prisma, now) : null;
   const create = (stored: StoredDoc[]) => prisma.$transaction(async (tx) => {
-    await consumeOtp(tx, otpProof, draft.mobile);
+    if (withCode) await consumeOtp(tx, otpProof, draft.mobile);
     const ref = reserved ?? (await nextOrderRef(tx, now));
     return tx.order.create({
       data: {
@@ -156,8 +178,8 @@ export async function createOrder(form: FormData, meta: CreateOrderMeta) {
         },
         events: {
           create: [
-            { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - documents online or at the door" : "Order placed - documents online or at the store", actor: "CUSTOMER", meta: { mode } },
-            { type: "mobile.verified", message: verifiedMessage(), actor: "CUSTOMER", meta: {} },
+            { type: "order.created", message: full ? "Order placed with online KYC" : draft.fulfilment === "COURIER" ? "Order placed - documents online or at the door" : "Order placed - documents online or at the store", actor: "CUSTOMER", meta: { mode, from: addressHash(meta.ip) } },
+            { ...mobileEvent(), actor: "CUSTOMER", meta: {} },
             ...(full ? [{ type: "kyc.submitted", message: "KYC submitted online", actor: "CUSTOMER", meta: { documents: stored.length + (reuse?.length ?? 0) } }] : []),
             ...(returning && reuse ? [savedUseEvent(returning, reuse)] : []),
           ],

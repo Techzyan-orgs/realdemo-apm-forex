@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { COMPLIANCE } from "@/config/compliance";
 import { LegalPage } from "@/components/legal/LegalPage";
-import { otpProviderName } from "@/lib/otpEnv";
+import { otpOn, otpProviderName } from "@/lib/otpEnv";
+import { savedDetailsEnabled } from "@/lib/savedDetails";
 import { SITE } from "@/lib/site";
 import { cloudinaryKeys } from "@/lib/storageEnv";
 import { turnstileKeys } from "@/lib/turnstileEnv";
@@ -10,7 +11,7 @@ export const metadata: Metadata = { title: "Privacy Policy", alternates: { canon
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="31 December 2026">
+    <LegalPage title="Privacy Policy" updated="1 January 2027">
       <p>
         This policy explains how {SITE.legalName} (&quot;we&quot;) collects and processes personal data when you use this website to buy or sell
         foreign currency, in line with the Digital Personal Data Protection Act, 2023 (DPDP Act) and RBI KYC / AML requirements.
@@ -26,7 +27,7 @@ export default function PrivacyPage() {
       <ul>
         <li>To verify your identity and comply with RBI, FEMA, PMLA and tax obligations.</li>
         <li>To process, deliver and support your order.</li>
-        <li>To fill in the form for your next order, if you ask for it and verify your mobile number.</li>
+        {savedDetailsEnabled() && <li>To fill in the form for your next order, if you ask for it and verify your mobile number.</li>}
         {otpProviderName() === "startmessaging" && <li>To protect your order: when you look it up in Track Order, its details open only after a code sent to your mobile number.</li>}
         <li>To respond to callback and enquiry requests you make.</li>
       </ul>
@@ -57,7 +58,7 @@ export default function PrivacyPage() {
         <>
           <h2>Security check</h2>
           <p>
-            Before we send a code at checkout, Cloudflare Turnstile checks that the request comes from a person and not from a program. Cloudflare receives your IP
+            {otpOn() ? "Before we send a code at checkout" : "When you place an order"}, Cloudflare Turnstile checks that the request comes from a person and not from a program. Cloudflare receives your IP
             address and technical details of your browser, not your mobile number or your order. See Cloudflare&apos;s{" "}
             <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" className="text-accent underline">
               Turnstile privacy addendum

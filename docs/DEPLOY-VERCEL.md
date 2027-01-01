@@ -30,12 +30,12 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `NEXT_PUBLIC_*` contact values | as in `.env.example` |
    | `SHOW_SAMPLE_REVIEWS` | `true` (otherwise the reviews section is empty) |
    | `PAYMENT_PROVIDER` | `mock` |
-   | `OTP_PROVIDER` | `demo` (shows the code on screen, sends no SMS; also the default when unset) or `startmessaging` (real SMS, see "Switching to real SMS") |
+   | `OTP_PROVIDER` | `off`, or leave it as it is: on Vercel `demo` and an empty value also mean `off` (no codes, see "Real customers before real SMS"). `startmessaging` sends real SMS (see "Switching to real SMS") |
    | `STARTMESSAGING_API_KEY` | only with `startmessaging`: the key from their dashboard, marked **Sensitive** |
    | `OTP_DAILY_LIMIT` | only with `startmessaging`: most SMS in 24 hours, over all customers. `500` when unset |
    | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | empty, or both for the bot check at checkout (see "Bot check at checkout") |
-   | `SAVED_DETAILS` | `on` for the demo with made-up customers. **`off` before real customers use the site, unless real SMS is connected** (see below) |
-   | `TRACK_ORDER_DETAILS` | `on` (also when unset): Track Order opens an order after a code. **`off` with real customers while `OTP_PROVIDER` is `demo`**: status only |
+   | `SAVED_DETAILS` | `on` or `off`. Counts only with real SMS, otherwise always closed |
+   | `TRACK_ORDER_DETAILS` | `on` (also when unset): Track Order opens an order after a code. Counts only with real SMS, otherwise status only |
    | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | empty, or all three for KYC documents on Cloudinary (see "KYC documents on Cloudinary") |
 
    `NEXT_PUBLIC_*` values are baked in at build time: redeploy after changing them.
@@ -55,7 +55,7 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 1. Home page loads: rates, banners, reviews (labelled samples), store map, footer with licence/CIN/GSTIN.
 2. Admin: open `/admin` → redirected to login → sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 3. Keep `/admin` open in one window. In another (or a phone): place a Store Pickup order with
-   "Skip and place order", entering the demo code shown on screen → it appears on the dashboard within ~12 s and the sound plays.
+   "Skip and place order" → it appears on the dashboard within ~12 s and the sound plays.
 4. Place a Courier order with full KYC and photo uploads → open it in admin → document previews load
    (served from Blob through the guarded route) → approve KYC → mock payment → dispatch.
 5. Request a callback from the site → it shows in the Callbacks panel within ~12 s.
@@ -63,42 +63,54 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 7. Download the KYC dossier PDF and the CSV export from Order History.
 
 ## Real customers before real SMS
-Set `OTP_PROVIDER` = `demo`, `SAVED_DETAILS` = `off`, `TRACK_ORDER_DETAILS` = `off`, then redeploy. The code is on
-screen, so it does not prove who owns a number; the order timeline in the admin says "demo code, no SMS".
-Track Order then shows the status only. Customers use the order page that opened when they ordered (it asks
-them to bookmark it). If they lose it, staff open the order in the admin and use **Copy customer link**, which can
-also send it on WhatsApp. Send it only to the mobile number on the order: anyone with the link can open that page.
-The link uses `NEXT_PUBLIC_SITE_URL`, so that must be the real public address.
+Nothing to set: on Vercel, `OTP_PROVIDER` = `demo` (or empty) means **codes are off**. Customers place the order
+without a code and no code is ever shown. The order timeline in the admin says "Mobile number not verified (no code
+was sent)", so **staff should call the number before they hand over or send anything**.
+
+While codes are off, the site also keeps closed what only the owner of a number may see, whatever `SAVED_DETAILS`
+and `TRACK_ORDER_DETAILS` say: saved details are not offered, and Track Order shows the status only. Customers use
+the order page that opened when they ordered (it asks them to bookmark it). If they lose it, staff open the order in
+the admin and use **Copy customer link**, which can also send it on WhatsApp. Send it only to the mobile number on
+the order: anyone with the link can open that page. The link uses `NEXT_PUBLIC_SITE_URL`, so that must be the real
+public address.
+
+**Check it after the deploy:** place an order with "Skip and place order": no code window may open. If one does,
+set `OTP_PROVIDER` = `off` and redeploy.
+
+Limits: 5 orders per number and 30 per internet address in an hour. Use the bot check below as well: without codes
+it is what stops scripts from placing orders.
 
 ## Switching to real SMS (StartMessaging)
 1. **Approval received.** At https://app.startmessaging.com: create the account, verify the mobile number and
    submit the business details. Their API refuses every message until the account is approved (they say 1-2
-   business days), and no order can be placed without a code, so do not switch before that.
+   business days), and with SMS on no order can be placed without a code, so do not switch before that.
 2. **Money in the wallet** (Rs 0.25 per delivered code), then create an API key. It is shown once. If it has
    an IP allow list, leave that empty: Vercel's addresses change.
 3. **Key in Vercel** → Settings → Environment Variables, for Production: `STARTMESSAGING_API_KEY`, marked
    Sensitive. Enter it only here, never in a chat or a file.
 4. **Switch:** `OTP_PROVIDER` = `startmessaging`, then redeploy. If the key is missing the build stops with a
-   message and the old version stays online. Leave Preview on `demo`, or it spends money too.
+   message and the old version stays online. Do not set it for Preview, or that spends money too.
    `OTP_DAILY_LIMIT` is optional: most SMS in 24 hours, 500 when unset.
 5. **Send one real code to your own phone:** place a small order and cancel it in the admin. The SMS reads
    "Your OTP is … Powered by Start Messaging"; the text cannot be changed. The order timeline must say
    "Mobile number verified by OTP".
-6. **Only then** set `SAVED_DETAILS` = `on` and `TRACK_ORDER_DETAILS` = `on`, and redeploy. Orders placed in
-   demo mode never open saved details: those customers can use them from their first order after the switch.
+   The bot check, if it is set up, moves back to before the code by itself.
+6. **Saved details and Track Order** open with the switch, unless `SAVED_DETAILS` or `TRACK_ORDER_DETAILS` is `off`.
+   To test step 5 first, set both to `off` before step 4, then to `on` and redeploy. Orders placed without an SMS
+   never open saved details: those customers can use them from their first order after the switch.
 
 **No code arrives?** Look for `[otp]` in Vercel → Logs: `403` account not approved, `401` wrong key,
 `INSUFFICIENT_BALANCE` empty wallet, `OTP_DAILY_LIMIT reached`.
 
-**Switching back:** `OTP_PROVIDER` = `demo`, `SAVED_DETAILS` = `off`, `TRACK_ORDER_DETAILS` = `off`, all three together,
-then redeploy. The key can stay.
+**Switching back:** `OTP_PROVIDER` = `off`, then redeploy. The rest closes by itself, and the key can stay.
 
 Limits: 30 seconds between codes, 5 codes per number and 20 per IP address in an hour, and the daily total.
 StartMessaging itself allows 3 codes to one number in 5 minutes.
 
 ## Bot check at checkout (Cloudflare Turnstile)
-Stops scripts from asking for codes and using up the SMS money. Free, and the domain does **not** have to move to
-Cloudflare: no DNS or proxy change. Customers see it only on the checkout page, before a code is sent.
+Stops scripts from placing orders, and with real SMS from using up the SMS money. Free, and the domain does **not**
+have to move to Cloudflare: no DNS or proxy change. Customers see it only on the checkout page: when they place the
+order, or, once real SMS is on, before a code is sent.
 
 **In Cloudflare:**
 1. https://dash.cloudflare.com: create an account or sign in, then open **Turnstile** → **Add widget**.
@@ -114,11 +126,12 @@ Cloudflare: no DNS or proxy change. Customers see it only on the checkout page, 
 2. `TURNSTILE_SECRET_KEY` = the secret key, marked **Sensitive**. Enter it only here, never in a chat or a file.
 3. Redeploy. With only one of the two the build stops with a message and the old version stays online.
 
-**Check it:** place a small order from a phone: "Quick security check…" shows for a moment, then the code comes.
+**Check it:** place a small order from a phone: "Quick security check…" shows for a moment, then the
+order page opens (with real SMS: the code comes).
 Cancel the order in the admin. In Cloudflare → Turnstile → the widget, the numbers for solved and validated go up.
 Then open Track Order: no check there. Leave Preview without the keys, as its addresses are not on the list.
 
-**Customers cannot get past it?** Message "code 110200": this address is missing in the widget's hostnames. "Code
+**Customers cannot get past it?** Message "error 110200": this address is missing in the widget's hostnames. "Error
 1101.." or "4000..": wrong or disabled site key. Vercel → Logs, search `[turnstile]`: `invalid-input-secret` wrong
 secret key; `another host name` the site was opened under another address; `let through` Cloudflare did not
 answer. An ad blocker can stop the check; the message says so and names the store's phone.
@@ -172,15 +185,11 @@ Enterprise plan.
 - **Login lockout and rate limits are kept in memory per server instance.** On Vercel, several
   instances can run at once, so the "5 failed logins → 15 min lock" is weaker than locally.
   Fine for a demo; move to a shared store (e.g. Upstash Redis) before production.
-- **Mobile verification in demo mode:** with `OTP_PROVIDER=demo` the code is shown on screen, so it does
-  not prove who owns the number: anyone who knows an order ID and its number can open that order (name,
-  delivery address, payment). Until real SMS is on, set `TRACK_ORDER_DETAILS=off` (see above).
-  (Codes, attempts and send limits are kept in Postgres, so they do hold across instances.)
+- **Mobile numbers are not verified until real SMS is on** (see "Real customers before real SMS").
+  (Codes, attempts, send limits and the hourly order limits are kept in Postgres, so they do hold across instances.)
 - **Saved details of returning customers (`SAVED_DETAILS`):** after an OTP, the KYC form can be filled from
-  the last order on that number, and the payment page offers the saved address and masked PAN. In demo
-  OTP mode the code is on screen, so **anyone who knows a number can open that customer's name, address,
-  passport dates and more**. That is acceptable only with made-up customers. Before real customers use the
-  site, set `SAVED_DETAILS=off` or connect a real SMS provider.
+  the last order on that number, and the payment page offers the saved address and masked PAN. Closed until
+  real SMS is on. Locally in demo mode the code is on screen, so never use real customers' data there.
 - **Neon running hours: about 400 a month on the Free plan** (100 CU-hours at the smallest size, 0.25 CU).
   When they are used up, Neon suspends the database, and with it the whole site, until the next month or an upgrade.
   - The dashboard checks every 12 s (`NEXT_PUBLIC_ADMIN_POLL_MS`), which keeps Neon awake. Open during all store

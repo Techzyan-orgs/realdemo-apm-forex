@@ -14,7 +14,7 @@ export const maxDuration = 60;
 export async function POST(req: Request, { params }: { params: Promise<{ ref: string }> }) {
   const { ref } = await params;
   const ip = clientIp(req);
-  if (!rateLimit(`orders:${ip}`, COMPLIANCE.rateLimits.orders).ok) return apiError(429, "RATE_LIMITED", "Too many attempts. Please try later.");
+  if (!rateLimit(`kyc:${ip}`, COMPLIANCE.rateLimits.lateKyc).ok) return apiError(429, "RATE_LIMITED", "Too many attempts. Please try later.");
   let form: FormData;
   try {
     form = await req.formData();

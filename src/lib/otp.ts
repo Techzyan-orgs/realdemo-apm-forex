@@ -8,9 +8,9 @@ import type { Prisma } from "@prisma/client";
 import { COMPLIANCE } from "@/config/compliance";
 import { prisma } from "@/lib/db";
 import { IntakeError } from "@/lib/kycIntake";
-import { otpDailyLimit } from "@/lib/otpEnv";
+import { otpDailyLimit, otpOn } from "@/lib/otpEnv";
 import { codeForScreen, OtpSendError, otpProvider, type OtpDelivery, type OtpProvider } from "@/lib/otpProvider";
-import { checkCode, checkConsume, checkDaily, checkSend, hashCode, makeProof, readProof, type OtpFail } from "@/lib/otpRules";
+import { checkCode, checkConsume, checkDaily, checkSend, hashCode, makeProof, OTP_IS_OFF, readProof, type OtpFail } from "@/lib/otpRules";
 import { keyedHash } from "@/lib/tokens";
 
 const LIMITS = COMPLIANCE.otp;
@@ -141,6 +141,7 @@ const refuse = (f: OtpFail) => new IntakeError(403, f.code, f.message);
 
 /** Cheap check before pricing and file storage. Changes nothing; consumeOtp() has the final say. */
 export async function assertOtpVerified(proof: string | null, mobile: string, now = new Date()) {
+  if (!otpOn()) throw refuse(OTP_IS_OFF);
   const id = readProof(proof, mobile);
   const r = checkConsume(id ? await prisma.otpChallenge.findUnique({ where: { id } }) : null, mobile, now);
   if (!r.ok) throw refuse(r);
@@ -148,6 +149,7 @@ export async function assertOtpVerified(proof: string | null, mobile: string, no
 
 /** Use up a verification inside the transaction that creates the order: both happen or neither does. */
 export async function consumeOtp(tx: Tx, proof: string | null, mobile: string, now = new Date()) {
+  if (!otpOn()) throw refuse(OTP_IS_OFF);
   const id = readProof(proof, mobile);
   const r = checkConsume(id ? await lockChallenge(tx, id) : null, mobile, now);
   if (!r.ok) throw refuse(r);

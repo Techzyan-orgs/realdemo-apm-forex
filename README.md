@@ -90,12 +90,12 @@ npm run dev
 | `CRON_SECRET` | If set, required as a bearer token by the reviews cron route |
 | `RATES_FEED_URL` | Reference rate feed (default `https://open.er-api.com/v6/latest/INR`) |
 | `PAYMENT_PROVIDER` | `mock` (dev) or `razorpay` (stub) |
-| `OTP_PROVIDER` | `demo` (default): the code is shown on screen, no SMS. `startmessaging`: real SMS; needs the next two |
+| `OTP_PROVIDER` | `off`: no codes, orders are placed without one. `demo` (default): local work only, the code is shown on screen; **on Vercel it means `off`**. `startmessaging`: real SMS; needs the next two |
 | `STARTMESSAGING_API_KEY` | Secret key of the SMS account. Missing with `startmessaging`: the build stops |
 | `OTP_DAILY_LIMIT` | Most SMS in any 24 hours over all customers (default 500) |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile before a code is sent at checkout: both or neither (then off) |
-| `SAVED_DETAILS` | `on` (default): returning customers can fill the KYC from their last order after an OTP. **Must be `off`, or real SMS connected, before real customers use the site** |
-| `TRACK_ORDER_DETAILS` | `on` (default): Track Order opens an order after a code. `off`: status only. **Use `off` with real customers while `OTP_PROVIDER` is `demo`** |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile at checkout, before a code is sent or, with codes off, when the order is placed: both or neither (then no check) |
+| `SAVED_DETAILS` | `on` (default): returning customers can fill the KYC from their last order after an OTP. Always closed while codes are off |
+| `TRACK_ORDER_DETAILS` | `on` (default): Track Order opens an order after a code. `off`: status only. Always status only while codes are off |
 
 ## Architecture notes
 
@@ -168,6 +168,12 @@ PAY-2 reconciliation, and set `PAYMENT_PROVIDER=razorpay`. The webhook endpoint 
 
 ## Mobile verification (OTP)
 
+**Codes can be off** (`otpOn()` in `src/lib/otpEnv.ts`): with `OTP_PROVIDER=off`, and always on Vercel unless real
+SMS is set. The server decides, never the browser. `POST /api/orders` then needs no proof, `/api/otp/*` refuse,
+the order gets a `mobile.not_verified` event (never proof of anything, `src/lib/mobileVerified.ts`), and saved
+details (`savedDetailsEnabled()`) and opening orders from Track Order (`trackOpensOrders()`) are closed. The bot
+check moves to `POST /api/orders` (see below). The rest of this section is about codes being on.
+
 An order is created only after its mobile number is verified: `POST /api/otp/send` -> `POST /api/otp/verify`
 -> `POST /api/orders` with the returned proof, which is used up in the same transaction as the order.
 Rules are in `src/lib/otpRules.ts` (limits in `COMPLIANCE.otp`), storage in the `otp_challenges` table.
@@ -181,13 +187,19 @@ it may take longer. A refused message uses up neither one of the customer's code
 went wrong (account not approved, wrong key, empty wallet, limits) is in the server log under `[otp]`, without
 the code, the number or the key.
 
-**Bot check (Cloudflare Turnstile), when both keys are set.** The checkout page (placing the order, and "Fill in
+**Bot check (Cloudflare Turnstile), when both keys are set.** *Codes off:* each try to place an order solves a
+fresh check (`useOrderCheck.tsx`, action `place-order`), and `POST /api/orders` has the token confirmed before it
+prices, stores or creates anything. *Codes on:* the checkout page (placing the order, and "Fill in
 my saved details" there) solves a check before every code; `POST /api/otp/send` has the token confirmed by
 Cloudflare (`src/lib/turnstile.ts`: success, action `order-otp`, and the host name of our own request) before a
 code is made. The other pages show no check. They send `order_ref`, and the server skips the check only if that
 order exists with this very number, so a script cannot skip it by claiming another purpose. If Cloudflare does not
 answer our server, a request with a token is let through and `[turnstile] ... let through` is logged; the limits
 per number, per address and per day still hold. Without a token the answer is always no.
+
+**Order limits**, with or without codes: 5 orders per number and 30 per address in an hour, counted in Postgres
+(`COMPLIANCE.orderLimits`; of the address only a keyed hash is kept, with the `order.created` event), and 30
+tries per address in 10 minutes in memory.
 
 **Track Order** (`POST /api/track`) returns the status only. The order's own pages need the token that
 `POST /api/track/open` returns for a proof of the order's mobile number; the links given right after ordering

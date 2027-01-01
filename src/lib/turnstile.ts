@@ -4,7 +4,7 @@
  * Never log a token or the secret.
  */
 import { randomUUID } from "node:crypto";
-import { TURNSTILE_ACTION } from "@/lib/turnstileAction";
+import { TURNSTILE_ACTION, type CheckFor } from "@/lib/turnstileAction";
 import { isTestKey } from "@/lib/turnstileEnv";
 
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -13,10 +13,30 @@ const MAX_TOKEN = 2048;
 export type CheckFail = { ok: false; status: number; code: "OTP_CHECK_REQUIRED" | "OTP_CHECK_FAILED" | "OTP_CHECK_EXPIRED" | "OTP_UNAVAILABLE"; message: string };
 export type CheckResult = { ok: true; /** Cloudflare gave no answer, so the token was not confirmed */ unconfirmed?: true } | CheckFail;
 
-const REQUIRED: CheckFail = { ok: false, status: 403, code: "OTP_CHECK_REQUIRED", message: "The security check is missing. Please reload the page and try again." };
-const FAILED: CheckFail = { ok: false, status: 403, code: "OTP_CHECK_FAILED", message: "The security check did not pass. Please try again." };
-const EXPIRED: CheckFail = { ok: false, status: 403, code: "OTP_CHECK_EXPIRED", message: "The security check has expired. Please try again." };
-const SETUP: CheckFail = { ok: false, status: 503, code: "OTP_UNAVAILABLE", message: "We cannot send codes at the moment. Please try again later." };
+/** What the customer reads. An order that is refused here was not placed, and no file of it was stored. */
+const SAY: Record<CheckFor, Record<"required" | "failed" | "expired" | "setup", string>> = {
+  code: {
+    required: "The security check is missing. Please reload the page and try again.",
+    failed: "The security check did not pass. Please try again.",
+    expired: "The security check has expired. Please try again.",
+    setup: "We cannot send codes at the moment. Please try again later.",
+  },
+  order: {
+    required: "Your order has not been placed: the security check is missing. Please reload the page and place it again.",
+    failed: "Your order has not been placed: the security check did not pass. Please place it again.",
+    expired: "Your order has not been placed: the security check has expired. Please place it again.",
+    setup: "We cannot take orders on the website at the moment. Please try again later, or call the store.",
+  },
+};
+const fails = (use: CheckFor) => ({
+  REQUIRED: { ok: false, status: 403, code: "OTP_CHECK_REQUIRED", message: SAY[use].required } as CheckFail,
+  FAILED: { ok: false, status: 403, code: "OTP_CHECK_FAILED", message: SAY[use].failed } as CheckFail,
+  EXPIRED: { ok: false, status: 403, code: "OTP_CHECK_EXPIRED", message: SAY[use].expired } as CheckFail,
+  SETUP: { ok: false, status: 503, code: "OTP_UNAVAILABLE", message: SAY[use].setup } as CheckFail,
+});
+
+/** Host of our own request, as the customer typed it, also behind a proxy. */
+export const requestHost = (req: Request) => req.headers.get("x-forwarded-host") ?? req.headers.get("host");
 
 type Answer = { success?: boolean; hostname?: string; action?: string; "error-codes"?: unknown };
 
@@ -27,7 +47,8 @@ type Answer = { success?: boolean; hostname?: string; action?: string; "error-co
  * order during their outage, and the limits per number, per address and per day still hold. A request
  * without a token is always refused, whatever happens at Cloudflare.
  */
-export async function checkTurnstile(secret: string, token: string | undefined, host: string | null, o = { timeoutMs: 4000, retryDelayMs: 300 }): Promise<CheckResult> {
+export async function checkTurnstile(secret: string, token: string | undefined, host: string | null, use: CheckFor, o = { timeoutMs: 4000, retryDelayMs: 300 }): Promise<CheckResult> {
+  const { REQUIRED, FAILED, EXPIRED, SETUP } = fails(use);
   if (!token) return REQUIRED;
   if (token.length > MAX_TOKEN) return FAILED;
   // the same key makes a repeated question about one token count as one
@@ -52,14 +73,14 @@ export async function checkTurnstile(secret: string, token: string | undefined, 
     }
     if (!a) continue;
 
-    if (a.success) return isTestKey(secret) ? { ok: true } : sameSite(a, host);
+    if (a.success) return isTestKey(secret) ? { ok: true } : sameSite(a, host, use) ? { ok: true } : FAILED;
     const codes = (Array.isArray(a["error-codes"]) ? a["error-codes"] : []).filter((c): c is string => typeof c === "string" && /^[a-z-]{1,40}$/.test(c));
     if (codes.includes("internal-error")) {
       trouble = "internal-error";
       continue;
     }
     if (codes.some((c) => c.endsWith("input-secret"))) {
-      console.error(`[turnstile] ${codes.join(", ")}: TURNSTILE_SECRET_KEY is wrong, so no codes are sent at checkout`);
+      console.error(`[turnstile] ${codes.join(", ")}: TURNSTILE_SECRET_KEY is wrong, so ${use === "code" ? "no codes are sent at checkout" : "no orders can be placed"}`);
       return SETUP;
     }
     console.warn(`[turnstile] refused: ${codes.join(", ") || "no reason given"}`);
@@ -70,10 +91,10 @@ export async function checkTurnstile(secret: string, token: string | undefined, 
 }
 
 /** Cloudflare's test keys answer without our action and host name; real ones must match both. */
-function sameSite(a: Answer, host: string | null): CheckResult {
+function sameSite(a: Answer, host: string | null, use: CheckFor): boolean {
   const ours = host?.split(":")[0].toLowerCase();
-  const wrong = a.action !== TURNSTILE_ACTION ? "action" : a.hostname?.toLowerCase() !== ours ? "host name" : null;
-  if (!wrong) return { ok: true };
+  const wrong = a.action !== TURNSTILE_ACTION[use] ? "action" : a.hostname?.toLowerCase() !== ours ? "host name" : null;
+  if (!wrong) return true;
   console.warn(`[turnstile] refused: solved for another ${wrong}`);
-  return FAILED;
+  return false;
 }

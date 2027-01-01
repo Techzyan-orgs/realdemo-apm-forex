@@ -3,7 +3,8 @@
  * OTP. The browser never names an order or a document: it sends back only the kinds of documents to
  * keep and `version`, and everything is looked up again by the number. Files are never copied: a reused
  * document is a new record with the same storageKey and a link to the original one.
- * Switched by SAVED_DETAILS (on unless "off").
+ * Switched by SAVED_DETAILS (on unless "off"). Always closed while codes are switched off: without a proven
+ * number, anybody could type somebody else's and read or use their details.
  */
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -16,9 +17,10 @@ import { maskedOnFile } from "@/lib/kycPrefill";
 import type { KycValues } from "@/lib/kycValidation";
 import { canBeReused, compareFacts, isTripDoc, sameTrip, uploadAgainReason, type Facts, type SavedDetails, type SavedDoc, type Trip } from "@/lib/savedRules";
 import { verifiedEvent } from "@/lib/mobileVerified";
+import { otpOn } from "@/lib/otpEnv";
 import { keyedHash, sameHash } from "@/lib/tokens";
 
-export const savedDetailsEnabled = (v = process.env.SAVED_DETAILS) => !["off", "false", "0", "no"].includes((v ?? "").trim().toLowerCase());
+export const savedDetailsEnabled = (v = process.env.SAVED_DETAILS) => otpOn() && !["off", "false", "0", "no"].includes((v ?? "").trim().toLowerCase());
 
 const include = {
   order: { select: { id: true, ref: true, destinationCountry: true, travelDate: true } },
@@ -32,6 +34,7 @@ export type SavedSource = { details: SavedKyc; /** latest approved KYC, may be a
  * Only orders whose own mobile number was verified count: before that, anybody could type any number.
  */
 export async function loadSaved(mobile: string, excludeOrderId?: string): Promise<SavedSource | null> {
+  if (!savedDetailsEnabled()) return null;
   const find = (status: string[]) =>
     prisma.kycRecord.findFirst({
       where: {

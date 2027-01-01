@@ -4,7 +4,10 @@ import { keyedHash, sameHash } from "@/lib/tokens";
 
 const LIMITS = COMPLIANCE.otp;
 
-export type OtpFailCode = "OTP_WAIT" | "OTP_LIMIT" | "OTP_EXPIRED" | "OTP_WRONG" | "OTP_LOCKED" | "OTP_USED" | "OTP_REQUIRED" | "OTP_NUMBER" | "OTP_SEND_FAILED" | "OTP_UNAVAILABLE";
+export type OtpFailCode = "OTP_WAIT" | "OTP_LIMIT" | "OTP_EXPIRED" | "OTP_WRONG" | "OTP_LOCKED" | "OTP_USED" | "OTP_REQUIRED" | "OTP_NUMBER" | "OTP_SEND_FAILED" | "OTP_UNAVAILABLE" | "OTP_OFF";
+
+/** Codes are switched off: nobody can get one, and an older proof counts for nothing. Seen only on a page opened before the switch. */
+export const OTP_IS_OFF = { ok: false, code: "OTP_OFF", message: "No code is needed any more. Please reload the page and try again." } as const;
 export type OtpFail = { ok: false; code: OtpFailCode; message: string; retryAfterSec?: number };
 
 export type ChallengeState = {
