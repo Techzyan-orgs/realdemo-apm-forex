@@ -3,18 +3,21 @@ import { useState } from "react";
 import { AlertTriangle, IndianRupee, Undo2, UserCheck } from "lucide-react";
 import { postJson } from "@/components/admin/OrderActionDialogs";
 import { useOrderChanged } from "@/components/admin/orderRowContext";
-import { formatMoney } from "@/components/admin/pills";
+import { explainRefusal } from "@/components/admin/paymentRules";
+import { formatMoney, SimulatedPaymentWarning } from "@/components/admin/pills";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import type { OrderActions } from "@/lib/adminOrderActions";
+import { formatDateTime } from "@/lib/format";
+import type { PaymentReport } from "@/lib/paymentFacts";
 
 type Order = { id: string; ref: string; actions: OrderActions };
 type DialogProps<T> = { order: Order; data: T; onClose: () => void };
 
 /**
- * "Confirm payer", "Settle balance" and "Mark refund as sent" for one order, shown only while the server accepts them.
+ * "Confirm same person", "Settle balance" and "Mark refund as sent" for one order, shown only while the server accepts them.
  * An open dialog keeps the names / amount it was opened with: the server refuses if they changed.
  */
 export function OrderMoneyActions({ order, withdraw = false }: { order: Order; withdraw?: boolean }) {
@@ -35,7 +38,7 @@ export function OrderMoneyActions({ order, withdraw = false }: { order: Order; w
     <>
       {confirmPayer && (
         <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: "payer", data: confirmPayer, confirm: true })}>
-          <UserCheck className="h-3.5 w-3.5" /> Confirm payer
+          <UserCheck className="h-3.5 w-3.5" /> Confirm same person
         </Button>
       )}
       {withdraw && withdrawPayer && (
@@ -79,11 +82,11 @@ function PayerDialog({ order, data, confirm, onClose }: DialogProps<{ payerName:
     onClose();
   }
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title={confirm ? "Confirm the payer" : "Withdraw the payer confirmation"} description={`Order ${order.ref}`} size="md" mobileSheet={false}>
+    <Modal open onOpenChange={(o) => !o && onClose()} title={confirm ? "Is this the same person?" : "Withdraw the payer confirmation"} description={`Order ${order.ref}`} size="md" mobileSheet={false}>
       <div className="flex flex-col gap-4 p-5">
         <dl className="grid gap-2 sm:grid-cols-2">
           {[
-            ["Name given at payment", data.payerName],
+            ["Name of the payer", data.payerName],
             ["Name on the KYC", data.kycName],
           ].map(([k, v]) => (
             <div key={k} className="min-w-0 rounded-xl border border-line bg-bg p-3">
@@ -92,16 +95,24 @@ function PayerDialog({ order, data, confirm, onClose }: DialogProps<{ payerName:
             </div>
           ))}
         </dl>
-        <p className="text-sm">
-          {confirm
-            ? "Confirm only after checking that the applicant made this payment, for example when the difference is an initial, a spelling or a changed surname. Your confirmation is recorded in the audit log."
-            : "The order cannot be released until the payer is confirmed again."}
-        </p>
+        {confirm ? (
+          <>
+            <p className="text-sm">
+              <strong>Confirm only if both names are the traveller</strong>, spelled differently: an initial, another spelling or a changed surname. Your confirmation is recorded in the audit log.
+            </p>
+            <p className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+              <span><strong className="text-danger">Someone else paid? Do not confirm.</strong> The payment must come from the traveller&apos;s own bank account. Close this and cancel the order: it then shows Refund due.</span>
+            </p>
+          </>
+        ) : (
+          <p className="text-sm">The order cannot be released until the payer is confirmed again.</p>
+        )}
         <p aria-live="polite" className="text-sm text-danger">{error}</p>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Close</Button>
           <Button variant={confirm ? "primary" : "danger"} onClick={submit} disabled={busy}>
-            {busy ? "Saving…" : confirm ? "Confirm payer" : "Withdraw confirmation"}
+            {busy ? "Saving…" : confirm ? "Yes, same person" : "Withdraw confirmation"}
           </Button>
         </div>
       </div>
@@ -135,7 +146,7 @@ function SettleDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
           <p className="text-xl font-bold num">{amount}</p>
         </div>
         <p className="text-sm">
-          The KYC details changed the order total after the customer paid.{" "}
+          The customer paid {collect ? "less" : "more"} than the order total, or the KYC details changed the total afterwards.{" "}
           {collect ? "Collect this amount first, then record it here." : "Return this amount first, then record it here. The app does not send the money."}
         </p>
         <Field label="Reference" required hint={`UPI or bank reference, or the receipt number if it was ${collect ? "paid" : "returned"} in cash.`}>
@@ -177,6 +188,7 @@ function RefundDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title="Mark refund as sent" description={`Order ${order.ref} · This cannot be undone.`} size="sm" mobileSheet={false}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
+        <SimulatedPaymentWarning show={order.actions.simulatedPayment} refund />
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-xl border border-line bg-bg p-3 text-sm">
           <dt className="text-ink-muted">Refund</dt>
           <dd className="text-xl leading-6 font-bold num">{amount}</dd>
@@ -198,7 +210,7 @@ function RefundDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
         </Field>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5" checked={sent} onChange={(e) => setSent(e.target.checked)} />
-          I have sent {amount} to the customer
+          I have sent back {amount}
         </label>
         <p aria-live="polite" className="text-sm text-danger">{error}</p>
         <div className="flex justify-end gap-2">
@@ -212,13 +224,13 @@ function RefundDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
 
 /** Quiet text button; lives at the foot of the drawer, away from the everyday actions. */
 export function CancelOrder({ order }: { order: Order }) {
-  const [data, setData] = useState<OrderActions["cancel"]>(null);
+  const [data, setData] = useState<CancelData | null>(null);
   const changed = useOrderChanged();
-  const { cancel } = order.actions;
+  const { cancel, paymentNotReceived } = order.actions;
   return (
     <>
       {cancel && (
-        <button type="button" onClick={() => setData(cancel)} className="rounded px-1 py-1 text-xs font-medium text-danger hover:underline">
+        <button type="button" onClick={() => setData({ ...cancel, report: paymentNotReceived?.report ?? null })} className="rounded px-1 py-1 text-xs font-medium text-danger hover:underline">
           Cancel this order…
         </button>
       )}
@@ -236,7 +248,9 @@ export function CancelOrder({ order }: { order: Order }) {
   );
 }
 
-function CancelDialog({ order, data, onClose }: DialogProps<NonNullable<OrderActions["cancel"]>>) {
+type CancelData = NonNullable<OrderActions["cancel"]> & { /** a reported payment nobody has checked */ report: PaymentReport | null };
+
+function CancelDialog({ order, data, onClose }: DialogProps<CancelData>) {
   const toast = useToast();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -245,12 +259,14 @@ function CancelDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/cancel`, { reason });
+    const { ok, json } = await postJson(`/api/admin/orders/${order.id}/cancel`, { reason, payment_to_check_seen: data.paymentToCheck });
     setBusy(false);
-    if (!ok) return setError(json.error?.fields?.reason ?? json.error?.message ?? "Not cancelled");
+    if (!ok) return setError(json.error?.fields?.reason ?? explainRefusal(json.error).message);
     toast({
       title: `${order.ref} cancelled`,
-      description: json.refundDueInr ? `Refund due: ${formatMoney(json.refundDueInr)}. Find it in Order History under "Refund due".` : undefined,
+      description: json.refundDueInr ? `Refund due: ${formatMoney(json.refundDueInr)}. Find it in Order History under "Refund due".`
+        : data.paymentToCheck ? 'The reported payment still has to be checked. Find it in Order History under "Payment to check".'
+        : undefined,
       tone: "success",
     });
     onClose();
@@ -265,6 +281,15 @@ function CancelDialog({ order, data, onClose }: DialogProps<NonNullable<OrderAct
               The customer has paid <strong className="num">{formatMoney(data.refundInr)}</strong>. The order will be marked <strong>Refund due</strong>. The app does not send the money back: you must return it yourself, then record it with <strong>Mark refund as sent</strong> in Order History.
             </span>
           </p>
+        )}
+        {data.paymentToCheck && (
+          <div className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+            <div>
+              <p><strong className="text-danger">Money may have arrived.</strong> The customer says they paid{data.report && <> <strong className="num">{formatMoney(data.report.amountInr)}</strong> by UPI on {formatDateTime(data.report.reportedAt)}</>}, and nobody has checked it yet.</p>
+              <p className="mt-1">Best: keep the order, look in the UPI app and answer the report first. If you cancel now, the report stays open under <strong>Payment to check</strong> in Order History.</p>
+            </div>
+          </div>
         )}
         {data.dispatched && (
           <p className="flex items-start gap-2 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm text-danger">

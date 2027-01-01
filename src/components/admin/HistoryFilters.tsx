@@ -66,6 +66,7 @@ export function HistoryFilters({ presets, purposes, currencies }: { presets: rea
           {[
             { v: "ongoing", l: "Ongoing" },
             { v: "completed", l: "Completed" },
+            { v: "payment_check", l: "Payment to check" },
             { v: "refund", l: "Refund due" },
             { v: "refund_sent", l: "Refund sent" },
           ].map((c) => (

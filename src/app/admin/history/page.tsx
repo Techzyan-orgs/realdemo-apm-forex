@@ -6,6 +6,7 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { HistoryFilters } from "@/components/admin/HistoryFilters";
 import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
 import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
+import { ReportedPaymentActions } from "@/components/admin/PaymentCheck";
 import { KycPill, MoneyBadges, PaymentPill, ReturningBadge, StatusPill } from "@/components/admin/pills";
 import { Badge } from "@/components/ui/Badge";
 import { PURPOSES, purposeLabel } from "@/data/purposes";
@@ -89,7 +90,10 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                         {o.isHighValue && <Badge tone="warn" className="-ml-0.5">High</Badge>}
                       </div>
                       {/* first column: always in view, the table can be wider than the screen */}
-                      {o.actions.refund && <div className="mt-1.5 pl-9"><OrderMoneyActions order={o} /></div>}
+                      <div className="mt-1.5 flex flex-wrap gap-1.5 pl-9 empty:hidden">
+                        <ReportedPaymentActions order={o} />
+                        {o.actions.refund && <OrderMoneyActions order={o} />}
+                      </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap text-ink-muted num">{formatDateTime(o.createdAt)}</td>
                     <td className="px-3 py-2">

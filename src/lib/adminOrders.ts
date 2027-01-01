@@ -147,7 +147,7 @@ export function historyWhere(f: HistoryFilters): Prisma.OrderWhereInput {
  * (tests/unit/liveChanges.test.ts fails if one of them starts to).
  */
 export const LIST_OMIT = {
-  quoteSnapshot: true, settingsSnapshot: true, gstTaxableValueInr: true, paymentReference: true, payerAccount: true,
+  quoteSnapshot: true, settingsSnapshot: true, gstTaxableValueInr: true, payerAccount: true,
   kycSubmittedAt: true, kycApprovedAt: true, cancelledAt: true, storeId: true, pickupDate: true,
 } satisfies Prisma.OrderOmit;
 const listArgs = {
@@ -194,7 +194,18 @@ export async function listHistory(f: HistoryFilters) {
 }
 
 /** `closed`: ids of orders handed over or cancelled since; empty in a full answer, which lists every open order. */
-export type LiveAnswer = { orders: AdminLiveOrder[]; closed: string[]; full: boolean; cursor: string };
+export type LiveAnswer = { orders: AdminLiveOrder[]; closed: string[]; full: boolean; cursor: string; /** null = nothing closed changed, so as before */ closedReports: ClosedReport[] | null };
+
+/** A cancelled order on which the customer reported a payment: nobody would see it in the live list. */
+export type ClosedReport = { id: string; ref: string; totalInr: number; isHighValue: boolean; reportedAt: string; amountInr: number };
+async function closedReports(): Promise<ClosedReport[]> {
+  const rows = await prisma.order.findMany({
+    where: { ...PAYMENT_TO_CHECK, status: { in: LIVE_EXCLUDED } },
+    select: { id: true, ref: true, totalInr: true, isHighValue: true, paymentReportedAt: true, paymentReportedInr: true },
+    orderBy: { paymentReportedAt: "asc" },
+  });
+  return rows.map((o) => ({ id: o.id, ref: o.ref, totalInr: num(o.totalInr), isHighValue: o.isHighValue, reportedAt: o.paymentReportedAt!.toISOString(), amountInr: num(o.paymentReportedInr ?? o.totalInr) }));
+}
 
 const openOrders = async (where: Prisma.OrderWhereInput = {}) =>
   (await prisma.order.findMany({ where: { ...where, status: { notIn: LIVE_EXCLUDED } }, ...listArgs, orderBy: { createdAt: "asc" } })).map(withActions);
@@ -203,18 +214,29 @@ const openOrders = async (where: Prisma.OrderWhereInput = {}) =>
  * All open orders, or with a cursor from an earlier answer only what changed since then. Mostly that is
  * nothing, so it first asks for the ids alone. Everything a live row shows is on the order or its KYC
  * record; a write that touches only another table must also touch one of these two to be noticed.
+ * Payments reported on cancelled orders are looked up only when a closed order changed.
  */
 export async function listLive(since: string | null = null): Promise<LiveAnswer> {
   const cursor = newCursor(); // before reading
   const from = changedFrom(since);
-  if (!from) return { orders: await openOrders(), closed: [], full: true, cursor };
+  if (!from) {
+    const [orders, reports] = await Promise.all([openOrders(), closedReports()]);
+    return { orders, closed: [], full: true, cursor, closedReports: reports };
+  }
   const changed = await prisma.order.findMany({
     where: { OR: [{ updatedAt: { gte: from } }, { kyc: { updatedAt: { gte: from } } }] },
     select: { id: true, status: true },
   });
   const isClosed = (o: { status: string }) => LIVE_EXCLUDED.includes(o.status);
   const open = changed.filter((o) => !isClosed(o)).map((o) => o.id);
-  return { orders: open.length ? await openOrders({ id: { in: open } }) : [], closed: changed.filter(isClosed).map((o) => o.id), full: false, cursor };
+  const closed = changed.filter(isClosed).map((o) => o.id);
+  return {
+    orders: open.length ? await openOrders({ id: { in: open } }) : [],
+    closed,
+    full: false,
+    cursor,
+    closedReports: closed.length ? await closedReports() : null,
+  };
 }
 
 const csvCell = (v: unknown) => {

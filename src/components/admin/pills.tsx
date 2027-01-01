@@ -1,6 +1,7 @@
+import { AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { FLAG_LABELS } from "@/lib/compliance";
-import { formatInr } from "@/lib/format";
+import { cn, formatDateTime, formatInr } from "@/lib/format";
 import type { PaymentFacts } from "@/lib/paymentFacts";
 
 const KYC: Record<string, { label: string; tone: "neutral" | "accent" | "warn" | "danger" | "success" }> = {
@@ -45,8 +46,18 @@ export const formatMoney = (n: number) => formatInr(n, Number.isInteger(n) ? 0 :
 
 /** What staff must know about the money, next to the payment pill. Renders nothing for an ordinary order. */
 export function MoneyBadges({ money: m }: { money: PaymentFacts & { documentsAtDoor: boolean } }) {
+  const r = m.paymentReport;
   return (
     <>
+      {r?.state === "CHECKING" && (
+        <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5" data-testid="payment-to-check">
+          <Badge tone="danger" className="!bg-danger !text-white">Payment to check</Badge>
+          <span className="text-[11px] text-ink-muted num">
+            <strong className="text-ink">{formatMoney(r.amountInr)}</strong> reported {formatDateTime(r.reportedAt)}
+          </span>
+        </span>
+      )}
+      {r?.state === "NOT_FOUND" && <Badge tone="warn">Reported payment not found</Badge>}
       {m.documentsAtDoor ? <Badge tone="accent">Documents at door</Badge> : m.paidKycPending && <Badge tone="warn">Paid, KYC pending</Badge>}
       {m.payerCheck === "MISMATCH" && <Badge tone="danger">Name mismatch</Badge>}
       {m.balanceDueInr > 0 && <Badge tone="danger" className="num">Balance due {formatMoney(m.balanceDueInr)}</Badge>}
@@ -56,6 +67,15 @@ export function MoneyBadges({ money: m }: { money: PaymentFacts & { documentsAtD
     </>
   );
 }
+
+/** `show`: OrderActions.simulatedPayment. Wherever staff could release forex, or money, for an order paid before UPI payments. */
+export const SimulatedPaymentWarning = ({ show, refund = false, className }: { show: boolean; refund?: boolean; className?: string }) =>
+  show && (
+    <p role="note" className={cn("flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/5 p-3 text-sm text-danger", className)}>
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <strong>Simulated payment. No money was received through the site. Check the bank before {refund ? "you refund anything" : "hand-over"}.</strong>
+    </p>
+  );
 
 /** `fromRef`: LiveOrderDTO.savedFromRef */
 export const ReturningBadge = ({ fromRef }: { fromRef: string | null }) =>

@@ -9,7 +9,8 @@ import { CustomerLink } from "@/components/admin/CustomerLink";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { KycActions } from "@/components/admin/KycActions";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { DepartureBadge, FlagBadges, KycPill, MoneyBadges, PaymentPill, ReturningBadge, StatusPill } from "@/components/admin/pills";
+import { PaymentCheck } from "@/components/admin/PaymentCheck";
+import { DepartureBadge, FlagBadges, KycPill, MoneyBadges, PaymentPill, ReturningBadge, SimulatedPaymentWarning, StatusPill } from "@/components/admin/pills";
 import { ReuseNotice } from "@/components/admin/ReuseNotice";
 import { Badge } from "@/components/ui/Badge";
 import { getOrderDetail } from "@/lib/adminOrderDetail";
@@ -57,7 +58,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
   const fails = o.checklist.filter((c) => c.status === "fail").length;
   const reviews = o.checklist.filter((c) => c.status === "review").length;
   const c = o.charges;
-  const stillOpen = [confirmPayer && "confirm the payer", settle && (settle.kind === "COLLECT" ? "settle the balance" : "return the excess")].filter(Boolean).join(" and ");
+  const stillOpen = [confirmPayer && "check who paid", settle && (settle.kind === "COLLECT" ? "settle the balance" : "return the excess")].filter(Boolean).join(" and ");
   const afterApproval =
     o.side === "SELL" ? "The customer can then complete the exchange at the store."
     : o.payment.status !== "PAID" ? "The order moves to Payment pending until the customer pays."
@@ -103,6 +104,8 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
               ))}
             </dl>
             <div className="mt-4 empty:hidden"><CustomerLink order={o} /></div>
+            <SimulatedPaymentWarning show={o.actions.simulatedPayment} refund={o.money.refundDue} className="mt-4" />
+            {o.side === "BUY" && <div className="@container mt-4 empty:hidden"><PaymentCheck order={o} /></div>}
             <ReuseNotice reuse={o.reuse} className="mt-4 text-sm" />
             {o.kyc?.rejectionReason && (
               <p className="mt-4 flex items-start gap-2 rounded-lg bg-danger/5 p-3 text-sm text-danger">
@@ -223,7 +226,7 @@ export default async function KycReviewPage({ params }: { params: Promise<{ id: 
                 <p className="text-xs text-ink-muted">Paid {o.payment.mode?.toLowerCase().replace(/_/g, " ")} by <strong className="text-ink">{o.payment.payerName ?? "-"}</strong>{o.payment.payerAccount ? ` (${o.payment.payerAccount})` : ""}</p>
                 {(confirmPayer || withdrawPayer) && (
                   <p className="mt-1 text-xs text-ink-muted">
-                    {confirmPayer ? <span className="text-danger">This differs from the KYC name.</span> : "This differs from the KYC name; staff confirmed the payer."}
+                    {confirmPayer ? <span className="text-danger">This differs from the KYC name. If someone else paid, cancel the order.</span> : "This differs from the KYC name; staff confirmed the payer."}
                   </p>
                 )}
                 <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden"><OrderMoneyActions order={o} withdraw /></div>

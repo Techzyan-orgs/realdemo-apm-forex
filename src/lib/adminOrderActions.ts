@@ -33,7 +33,7 @@ export type OrderActions = {
    * "Payment received" (PAYMENT_RECEIVED): any unpaid Buy order, also one the customer never reported, and a
    * cancelled one (the money then becomes "Refund due"). totalInr: what should have arrived.
    */
-  paymentReceived: { totalInr: number; report: PaymentReport | null; afterCancel: boolean } | null;
+  paymentReceived: { totalInr: number; report: PaymentReport | null; afterCancel: boolean; /** KYC name; null while there is no KYC */ traveller: string | null } | null;
   /** "Not received" (PAYMENT_NOT_RECEIVED): only while a reported payment waits to be checked. Send report.version back. */
   paymentNotReceived: { report: PaymentReport } | null;
   /** refundInr: what becomes "Refund due" when the order is cancelled. paymentToCheck: a reported payment is still open */
@@ -42,12 +42,15 @@ export type OrderActions = {
   refund: { amountInr: number; customer: string | null; payer: string | null } | null;
   /** the customer still has something to do or see on their order page: staff may send them its link */
   customerLink: boolean;
+  /** marked paid by the simulated payment used before UPI: no money came in through the site */
+  simulatedPayment: boolean;
 };
 
 export type ActionRow = PaymentRow & {
   fulfilment: string;
   dispatchedAt: Date | null;
   travelDate?: Date | null;
+  paymentReference?: string | null;
   kyc: ({ status: string; fullName: string | null; originalsSighted: boolean } & StoredAddress) | null;
 };
 
@@ -65,6 +68,10 @@ const DOOR_NOTE: Record<DoorCheckStep, string> = {
   DETAILS: "Door check recorded. Enter the KYC details, then approve",
   APPROVE: "Approve the KYC, then hand over",
 };
+
+/** MockProvider (src/lib/payments.ts) writes these references; a real one never looks like this. */
+export const isSimulatedPayment = (o: { paymentStatus: string; paymentReference?: string | null }) =>
+  o.paymentStatus === "PAID" && !!o.paymentReference?.startsWith("mock_");
 
 export function doorCheckStep(o: { fulfilment: string; status: string; kyc: { status: string; originalsSighted: boolean } | null }): DoorCheckStep | null {
   if (o.fulfilment !== "COURIER" || o.status !== "DISPATCHED") return null;
@@ -101,11 +108,13 @@ export function orderActions(o: ActionRow): OrderActions {
         ? { type: "DISPATCH", courierName: "-", awb: "-" }
         : { type: "HAND_OVER", originalsSighted: true, inPerson: true, ...(asksMode ? { paymentMode: "CHEQUE_DD" } : {}), cashAtStoreAllowed: true, cashPayoutAllowed: true },
     );
+    // a courier order is refused as "not paid", but staff have a payment to look for
+    const why = !r.ok && r.code === "NOT_PAID" && f.paymentReport?.state === "CHECKING" ? "PAYMENT_TO_CHECK" : r.ok ? "" : r.code;
     const verb = dispatch ? "Dispatch" : "Hand over";
     release = {
       action: dispatch ? "DISPATCH" : "HAND_OVER",
       ready: r.ok,
-      note: doorCheck ? DOOR_NOTE[doorCheck] : r.ok ? `Ready to ${verb.toLowerCase()}` : WAITING_FOR[r.code] ? `${verb} ${WAITING_FOR[r.code]}` : r.message,
+      note: doorCheck ? DOOR_NOTE[doorCheck] : r.ok ? `Ready to ${verb.toLowerCase()}` : WAITING_FOR[why] ? `${verb} ${WAITING_FOR[why]}` : r.message,
     };
   }
 
@@ -120,7 +129,7 @@ export function orderActions(o: ActionRow): OrderActions {
       ? { kind: f.balanceDueInr > 0 ? "COLLECT" : "RETURN", amountInr: f.balanceDueInr || f.excessPaidInr }
       : null,
     paymentReceived: allowed({ type: "PAYMENT_RECEIVED", amountInr: 1, reference: "any reference" })
-      ? { totalInr: Number(o.totalInr), report: f.paymentReport, afterCancel: m.status === "CANCELLED" }
+      ? { totalInr: Number(o.totalInr), report: f.paymentReport, afterCancel: m.status === "CANCELLED", traveller: (m.kycStatus !== "NOT_SUBMITTED" && o.kyc?.fullName) || null }
       : null,
     paymentNotReceived:
       f.paymentReport && allowed({ type: "PAYMENT_NOT_RECEIVED", report: f.paymentReport.version }) ? { report: f.paymentReport } : null,
@@ -129,6 +138,7 @@ export function orderActions(o: ActionRow): OrderActions {
       ? { amountInr: f.refundDueInr, customer: o.kyc?.fullName || null, payer: o.payerName }
       : null,
     customerLink: !closed || refundOpen || !!f.paymentReport,
+    simulatedPayment: isSimulatedPayment(o),
   };
 }
 

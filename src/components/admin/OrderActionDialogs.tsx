@@ -2,18 +2,18 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, MapPin } from "lucide-react";
 import { doorDocuments } from "@/components/admin/doorDocuments";
+import { SimulatedPaymentWarning } from "@/components/admin/pills";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, NativeSelect } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { cn, formatDate, formatInr } from "@/lib/format";
 import type { AdminLiveOrder } from "@/lib/adminOrders";
-import type { LiveOrderDTO } from "@/lib/orderDto";
 import { COMPLIANCE } from "@/config/compliance";
 
 type HandOverCtx = { cashAtStoreAllowed: boolean; cashPayoutAllowed: boolean; aggregatePriorInr: number; residency: string };
 
-type Reply = { error?: { code?: string; message?: string; rule_id?: string; fields?: Record<string, string> }; refundDueInr?: number };
+type Reply = { error?: { code?: string; message?: string; rule_id?: string; fields?: Record<string, string> }; refundDueInr?: number; balanceDueInr?: number; excessPaidInr?: number; payerCheck?: string | null };
 
 /** Send an admin action. A lost connection comes back as an ordinary refusal with a message. */
 export async function postJson(url: string, body: unknown, method = "POST"): Promise<{ ok: boolean; json: Reply }> {
@@ -49,6 +49,7 @@ export function DispatchDialog({ order, onClose, onDone }: { order: AdminLiveOrd
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Mark dispatched - ${order.ref}`} description="Courier details are shown to the customer in Track Order." size="sm" mobileSheet={false}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
+        <SimulatedPaymentWarning show={order.actions.simulatedPayment} />
         {departurePassed && (
           <div role="alert" className="rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
             <p className="flex items-start gap-2 text-danger">
@@ -106,7 +107,7 @@ const SELL_PAYOUT_MODES = [
   { value: "CHEQUE_DD", label: "Account-payee cheque / DD" },
 ];
 
-export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO; onClose: () => void; onDone: () => void }) {
+export function HandOverDialog({ order, onClose, onDone }: { order: AdminLiveOrder; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [ctx, setCtx] = useState<HandOverCtx | null>(null);
   const [sighted, setSighted] = useState(false);
@@ -114,8 +115,8 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   const [mode, setMode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** the customer paid online while this dialog was open: what it shows is out of date */
-  const [paidMeanwhile, setPaidMeanwhile] = useState(false);
+  /** the customer paid, or reported a payment, while this dialog was open: what it shows is out of date */
+  const [meanwhile, setMeanwhile] = useState<"PAID" | "REPORTED" | null>(null);
 
   useEffect(() => {
     fetch(`/api/admin/orders/${order.id}`).then(async (r) => setCtx((await r.json()).order?.handOver ?? null));
@@ -126,7 +127,7 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   const modes = needsPayout ? SELL_PAYOUT_MODES : needsStorePayment ? BUY_STORE_MODES : [];
   const disabledMode = (v: string) =>
     (v === "CASH_AT_STORE" && !ctx?.cashAtStoreAllowed) || (v === "CASH_PAYOUT" && !ctx?.cashPayoutAllowed);
-  const canSubmit = sighted && inPerson && (!modes.length || (mode && !disabledMode(mode))) && !!ctx && !paidMeanwhile;
+  const canSubmit = sighted && inPerson && (!modes.length || (mode && !disabledMode(mode))) && !!ctx && !meanwhile;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -140,7 +141,7 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
     setBusy(false);
     if (!ok) {
       setError(`${json.error?.rule_id ? `[${json.error.rule_id}] ` : ""}${json.error?.message ?? "Hand-over failed"}`);
-      setPaidMeanwhile(needsStorePayment && json.error?.code === "ALREADY_PAID");
+      setMeanwhile(json.error?.code === "PAYMENT_TO_CHECK" ? "REPORTED" : needsStorePayment && json.error?.code === "ALREADY_PAID" ? "PAID" : null);
       return;
     }
     toast({ title: `${order.ref} handed over`, tone: "success" });
@@ -150,6 +151,7 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Handed over - ${order.ref}`} description={`${order.customerName ?? "Customer"} · ${formatInr(order.totalInr, 0)}`} size="md" mobileSheet={false}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
+        <SimulatedPaymentWarning show={order.actions.simulatedPayment} />
         <fieldset className="flex flex-col gap-2 rounded-xl border border-line p-3">
           <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">KYC-2 confirmations</legend>
           <label className="flex items-start gap-2 text-sm">
@@ -162,7 +164,7 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
           </label>
         </fieldset>
 
-        {modes.length > 0 && !paidMeanwhile && (
+        {modes.length > 0 && !meanwhile && (
           <Field
             label={needsPayout ? "Payout mode" : "Payment received at store"}
             required
@@ -196,13 +198,13 @@ export function HandOverDialog({ order, onClose, onDone }: { order: LiveOrderDTO
             {order.payerCheck === "NOT_COMPARED" && " The payer's name was not recorded: check that the applicant made the payment."}
           </p>
         )}
-        <div aria-live="polite" className={cn("text-sm text-danger", paidMeanwhile && "rounded-xl border border-danger/30 bg-danger/5 p-3")}>
-          {error && <p className={cn(paidMeanwhile && "font-medium")}>{error}</p>}
-          {paidMeanwhile && <p className="mt-1 text-ink">Nothing was saved. Close this window, check the payer on the updated order, then press Handed Over again.</p>}
+        <div aria-live="polite" className={cn("text-sm text-danger", meanwhile && "rounded-xl border border-danger/30 bg-danger/5 p-3")}>
+          {error && <p className={cn(meanwhile && "font-medium")}>{error}</p>}
+          {meanwhile && <p className="mt-1 text-ink">Nothing was saved. Close this window, {meanwhile === "PAID" ? "check the payer on the updated order" : "answer the report with Payment received or Not received"}, then press Handed Over again.</p>}
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>{paidMeanwhile ? "Close" : "Cancel"}</Button>
-          {!paidMeanwhile && <Button type="submit" disabled={!canSubmit || busy}>{busy ? "Saving…" : "Confirm hand-over"}</Button>}
+          <Button variant="secondary" onClick={onClose}>{meanwhile ? "Close" : "Cancel"}</Button>
+          {!meanwhile && <Button type="submit" disabled={!canSubmit || busy}>{busy ? "Saving…" : "Confirm hand-over"}</Button>}
         </div>
       </form>
     </Modal>

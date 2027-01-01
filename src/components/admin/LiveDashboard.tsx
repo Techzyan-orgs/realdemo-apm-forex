@@ -1,19 +1,23 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, FileSearch, PackageCheck, Truck } from "lucide-react";
+import Link from "next/link";
+import { ArrowDown, ArrowRight, FileSearch, IndianRupee, PackageCheck, Truck } from "lucide-react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CallbacksPanel } from "@/components/admin/CallbacksPanel";
 import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DispatchDialog, HandOverDialog } from "@/components/admin/OrderActionDialogs";
 import { DrawerToggle, OrderRow } from "@/components/admin/OrderRow";
 import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { DepartureBadge, KycPill, MoneyBadges, PaymentPill, ReturningBadge, StatusPill } from "@/components/admin/pills";
+import { ReportedPaymentActions } from "@/components/admin/PaymentCheck";
+import { newReports, openReports } from "@/components/admin/paymentRules";
+import { DepartureBadge, formatMoney, KycPill, MoneyBadges, PaymentPill, ReturningBadge, StatusPill } from "@/components/admin/pills";
 import { SettingsStrip } from "@/components/admin/SettingsStrip";
 import { SoundToggle } from "@/components/admin/SoundToggle";
 import { applyChanges, type CheckKind, type PollStatus } from "@/components/admin/livePolling";
 import { POLL_INTERVAL_MS, useAdminPolling } from "@/components/admin/useAdminPolling";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
 import { cn, formatInr, formatNumber, formatTime } from "@/lib/format";
 import type { AdminLiveOrder, LiveAnswer } from "@/lib/adminOrders";
 import type { SettingsDTO } from "@/lib/settings";
@@ -47,6 +51,15 @@ export function LiveDashboard({
   const thresholdRef = useRef(settings.highValueThresholdInr);
   /** ids already announced (so a sound plays exactly once per new order) */
   const seen = useRef(new Set(initial.orders.map((o) => o.id)));
+  /** reported payments on cancelled orders: not in the list, but staff must see them too */
+  const [closedReports, setClosedReports] = useState(initial.closedReports ?? []);
+  /** reports already announced, in the same way */
+  const [announced] = useState(() => {
+    const keys = new Set<string>();
+    newReports(keys, [...openReports(initial.orders), ...(initial.closedReports ?? [])]);
+    return keys;
+  });
+  const toast = useToast();
   useEffect(() => {
     thresholdRef.current = settings.highValueThresholdInr;
   }, [settings.highValueThresholdInr]);
@@ -56,26 +69,35 @@ export function LiveDashboard({
     setTimeout(() => setRows((rs) => rs.filter((r) => r.id !== id)), 650);
   }, []);
 
-  /** Runs every POLL_INTERVAL_MS (12 s) and reads what changed, or everything (see useAdminPolling): new orders ding once, changed orders update in place, closed ones slide out. */
+  /** Runs every POLL_INTERVAL_MS (12 s) and reads what changed, or everything (see useAdminPolling): new orders ding once, changed orders update in place, closed ones slide out. A newly reported payment dings like a new order. */
   const poll = useCallback(async (kind: CheckKind) => {
     const since = kind === "full" ? "" : `&since=${encodeURIComponent(cursor.current)}`;
     const r = await fetch(`/api/admin/orders?scope=live${since}`, { cache: "no-store" });
     if (!r.ok) return false;
-    const { orders, closed, full, cursor: next } = (await r.json()) as LiveAnswer;
+    const { orders, closed, full, cursor: next, closedReports: late } = (await r.json()) as LiveAnswer;
     cursor.current = next;
     let arrived = 0;
+    const dinged = new Set<string>();
     for (const o of orders)
       if (!seen.current.has(o.id)) {
         seen.current.add(o.id);
+        dinged.add(o.id);
         arrived++;
         sound.notifyOrder(o, thresholdRef.current);
       }
+    if (late) setClosedReports(late);
+    const reports = newReports(announced, [...openReports(orders), ...(late ?? [])]);
+    for (const r of reports) {
+      if (!dinged.has(r.id)) sound.notifyOrder(r, thresholdRef.current);
+      toast({ title: `Payment reported - ${r.ref}`, description: `${formatMoney(r.amountInr)} by UPI. Look for it in the shop's UPI app.` });
+    }
     const answer = { rows: orders, closed, full };
     for (const id of applyChanges<Row>(rowsRef.current.filter((x) => !x._leaving), answer).removed) removeLater(id);
     if (orders.length)
       setRows((rs) => {
         const { kept, added } = applyChanges<Row>(rs, answer);
-        return [...kept, ...added.map((o) => ({ ...o, _fresh: true }))];
+        const reported = new Set(reports.map((r) => r.id));
+        return [...kept.map((o) => (reported.has(o.id) ? { ...o, _fresh: true } : o)), ...added.map((o) => ({ ...o, _fresh: true }))];
       });
     if (arrived) {
       const end = tableEnd.current;
@@ -83,7 +105,7 @@ export function LiveDashboard({
     }
     setChecked((c) => ({ n: c.n + 1, full }));
     return true;
-  }, [removeLater]);
+  }, [removeLater, announced, toast]);
 
   const { status, check } = useAdminPolling(poll);
 
@@ -100,6 +122,7 @@ export function LiveDashboard({
     setDialog(null);
     check("changes"); // show the result now instead of on the next tick
   };
+  const toCheck = openReports(rows.filter((r) => !r._leaving)).length + closedReports.length;
   const highCount = rows.filter((r) => r.totalInr > settings.highValueThresholdInr).length;
 
   return (
@@ -138,6 +161,18 @@ export function LiveDashboard({
               Oldest first · new orders appear at the bottom
             </span>
           </div>
+          {toCheck > 0 && (
+            <Link
+              href="/admin/history?chip=payment_check"
+              data-testid="payments-to-check"
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-danger/20 bg-danger/5 px-4 py-2 text-sm hover:bg-danger/10"
+            >
+              <IndianRupee className="h-4 w-4 text-danger" aria-hidden="true" />
+              <strong className="text-danger">{toCheck} payment{toCheck === 1 ? "" : "s"} to check</strong>
+              {closedReports.length > 0 && <span>{closedReports.length === toCheck ? "" : "including "}{closedReports.length} on {closedReports.length === 1 ? "a cancelled order" : "cancelled orders"}</span>}
+              <span className="inline-flex items-center gap-1 font-medium text-accent">Show in Order History <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></span>
+            </Link>
+          )}
           <div className="@container overflow-x-auto">
             {/* six stacked columns: fits the dashboard width without horizontal scrolling */}
             <table className="w-full text-[13px]" data-testid="live-orders">
@@ -249,6 +284,7 @@ export function LiveDashboard({
                             <FileSearch className="h-3.5 w-3.5" /> KYC
                           </a>
                           {o.actions.doorCheck && <DoorCheckLink orderId={o.id} orderRef={o.ref} step={o.actions.doorCheck} />}
+                          <ReportedPaymentActions order={o} />
                           <OrderMoneyActions order={o} />
                           {release?.ready && release.action === "DISPATCH" && (
                             <Button

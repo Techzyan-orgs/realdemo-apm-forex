@@ -11,8 +11,10 @@ vi.mock("@/lib/db", () => {
   const stamp = (o: Rec, data: Rec) => structuredClone(Object.assign(o, data, { documents: undefined, updatedAt: new Date() }));
   const row = () => structuredClone({ ...h.order, lines: [], events: [], kyc: { ...h.kyc, documents: [], savedFrom: null } });
   const newer = (o: Rec, w?: Rec) => !w || (o.updatedAt as Date) >= (w.updatedAt as { gte: Date }).gte;
-  const matches = (w: { OR?: [Rec, { kyc: Rec }]; id?: { in: string[] }; status?: { notIn: string[] } }) =>
-    (!w.OR || newer(h.order, w.OR[0]) || newer(h.kyc, w.OR[1].kyc)) && (!w.id || w.id.in.includes(h.order.id as string)) && (!w.status || !w.status.notIn.includes(h.order.status as string));
+  const matches = (w: { OR?: [Rec, { kyc: Rec }]; id?: { in: string[] }; status?: { notIn?: string[] } }) =>
+    (!w.OR || newer(h.order, w.OR[0]) || newer(h.kyc, w.OR[1].kyc)) && (!w.id || w.id.in.includes(h.order.id as string)) && (!w.status || !w.status.notIn?.includes(h.order.status as string));
+  // PAYMENT_TO_CHECK among closed orders
+  const closedReport = () => (["CANCELLED", "HANDED_OVER"].includes(h.order.status as string) && h.order.paymentStatus !== "PAID" && h.order.paymentReportedAt && !h.order.paymentNotFoundAt ? [row()] : []);
   const tx = {
     $executeRaw: async () => 1,
     order: {
@@ -20,7 +22,7 @@ vi.mock("@/lib/db", () => {
       findUniqueOrThrow: async () => row(),
       findFirst: async () => null,
       // the live list and its changes; the PAY-1 total of other orders asks by `side`
-      findMany: async ({ where }: { where: Rec }) => (h.reads++, !("side" in where) && matches(where) ? [row()] : []),
+      findMany: async ({ where }: { where: Rec }) => (h.reads++, "paymentReportedAt" in where ? closedReport() : !("side" in where) && matches(where) ? [row()] : []),
       update: async ({ data }: { data: Rec }) => stamp(h.order, data),
     },
     kycRecord: { update: async ({ data }: { data: Rec }) => stamp(h.kyc, data), findFirst: async () => null },
@@ -166,6 +168,19 @@ describe("live orders since the last check", () => {
     set({ updatedAt: new Date(T0.getTime() + 10 * MIN - 15_000) }); // now visible, stamped 15 s before that check
     vi.setSystemTime(T0.getTime() + 10 * MIN + 12_000);
     expect((await listLive(missed.cursor)).orders).toHaveLength(1);
+  });
+
+  it("reads the reported payments of cancelled orders in full answers, and only when a closed order changed", async () => {
+    const report = { ...unpaid, paymentReportedAt: T0, paymentReportedInr: 46000 };
+    set({ status: "CANCELLED", ...report });
+    vi.setSystemTime(T0.getTime() + 5 * MIN);
+    const full = await listLive();
+    expect(full).toMatchObject({ orders: [], closedReports: [{ id: "o1", ref: "APB-1", reportedAt: T0.toISOString(), amountInr: 46000 }] });
+    expect((await listLive(full.cursor)).closedReports).toBeNull(); // unchanged
+    set({ updatedAt: new Date() });
+    expect((await listLive(full.cursor)).closedReports).toHaveLength(1);
+    set({ status: "PLACED" }); // open again in this test only: an open order carries its own report
+    expect(await listLive(full.cursor)).toMatchObject({ closedReports: null, orders: [{ paymentReport: { state: "CHECKING" } }] });
   });
 
   it("sends everything without a usable cursor", async () => {

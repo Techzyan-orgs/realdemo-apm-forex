@@ -56,12 +56,12 @@ test("name mismatch: both names are shown and staff confirm the payer once", asy
   const row = page.locator(`tr[data-order-ref="${o.ref}"]`);
   await expect(row.getByText("Name mismatch")).toBeVisible();
   await expect(row.getByText("Dispatch after the payer is confirmed")).toBeVisible();
-  await row.getByRole("button", { name: "Confirm payer" }).click();
+  await row.getByRole("button", { name: "Confirm same person" }).click();
   const dlg = page.getByRole("dialog");
   await expect(dlg.getByText("Ravi Kumar")).toBeVisible();
   await dlg.getByText("Asha Verma").click(); // a click in the dialog must not toggle the row behind it
   await expect(page.locator(`tr[data-drawer-for="${o.ref}"]`)).toHaveCount(0);
-  await dlg.getByRole("button", { name: "Confirm payer" }).click();
+  await dlg.getByRole("button", { name: "Yes, same person" }).click();
   await expect(row.getByRole("button", { name: "Mark Dispatched" })).toBeVisible();
   const log = await prisma.auditLog.findFirstOrThrow({ where: { entityId: o.id, action: "order.payer_matches_applicant" } });
   expect(log.after).toEqual({ payerMatchesApplicant: true });

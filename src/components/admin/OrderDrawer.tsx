@@ -5,7 +5,8 @@ import { CustomerLink } from "@/components/admin/CustomerLink";
 import { DoorCheckLink } from "@/components/admin/DoorCheck";
 import { DocumentGallery } from "@/components/admin/DocumentGallery";
 import { CancelOrder, OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
-import { DepartureBadge, formatMoney, KycPill, MoneyBadges, PaymentPill, ReturningBadge } from "@/components/admin/pills";
+import { PaymentReportPanel, UnreportedPayment, usePaymentCheck } from "@/components/admin/PaymentCheck";
+import { DepartureBadge, formatMoney, KycPill, MoneyBadges, PaymentPill, ReturningBadge, SimulatedPaymentWarning } from "@/components/admin/pills";
 import { ReuseNotice } from "@/components/admin/ReuseNotice";
 import { Button } from "@/components/ui/Button";
 import type { OrderDrawerDTO } from "@/lib/adminOrderDetail";
@@ -111,13 +112,17 @@ export function OrderDrawer({
 function Details({ order: o }: { order: OrderDrawerDTO }) {
   const buy = o.side === "BUY";
   const { charges: c, kyc, payment, money, actions } = o;
-  const moneyBadges = money.paidKycPending || money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0 || money.refundDue || !!money.refundSentAt;
+  const check = usePaymentCheck(o);
+  const moneyBadges = !!money.paymentReport || money.paidKycPending || money.payerCheck === "MISMATCH" || money.balanceDueInr > 0 || money.excessPaidInr > 0 || money.refundDue || !!money.refundSentAt;
   const docs = o.documents.filter((d) => !d.superseded);
   const replaced = o.documents.length - docs.length;
   const submitted = kyc.status !== "NOT_SUBMITTED";
 
   return (
     <div className="grid items-start gap-3 @2xl:grid-cols-2 @4xl:grid-cols-3">
+      <SimulatedPaymentWarning show={actions.simulatedPayment} refund={money.refundDue} className="@2xl:col-span-2 @4xl:col-span-3" />
+      <PaymentReportPanel order={o} check={check} className="@2xl:col-span-2 @4xl:col-span-3" />
+      {check.dialog}
       <div className="flex min-w-0 flex-col gap-3">
         <Section title="Customer" right={<ReturningBadge fromRef={o.reuse?.detailsFromRef ?? null} />}>
           <Fields
@@ -283,9 +288,10 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
             </div>
           )}
           {actions.confirmPayer && (
-            <p className="mb-2 rounded-lg bg-danger/5 px-2.5 py-1.5 text-danger">
-              Paid by {actions.confirmPayer.payerName}, but the KYC name is {actions.confirmPayer.kycName}.
-            </p>
+            <div className="mb-2 rounded-lg bg-danger/5 px-2.5 py-1.5">
+              <p className="text-danger">Paid by {actions.confirmPayer.payerName}, but the KYC name is {actions.confirmPayer.kycName}.</p>
+              <p className="mt-1">Same person, spelled differently: confirm it. Someone else paid: cancel the order, which then shows Refund due.</p>
+            </div>
           )}
           <Fields
             rows={[
@@ -320,6 +326,7 @@ function Details({ order: o }: { order: OrderDrawerDTO }) {
           <div className="mt-3 flex flex-wrap gap-1.5 empty:hidden">
             <OrderMoneyActions order={o} />
           </div>
+          {check.received && !money.paymentReport && <div className="mt-3"><UnreportedPayment check={check} /></div>}
         </Section>
       </div>
 
