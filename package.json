@@ -18,7 +18,6 @@
     "db:up": "docker compose up -d",
     "assets:fetch": "NODE_USE_ENV_PROXY=1 tsx --env-file-if-exists=.env scripts/fetch-assets.ts",
     "icons:build": "tsx scripts/build-icons.ts",
-    "reviews:sync": "NODE_USE_ENV_PROXY=1 tsx --env-file-if-exists=.env scripts/sync-reviews.ts",
     "format": "prettier --write .",
     "postinstall": "prisma generate"
   },

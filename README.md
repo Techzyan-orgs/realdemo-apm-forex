@@ -69,7 +69,6 @@ npm run dev
 | `test:e2e` | Playwright (`tests/e2e`). Spins up its own dev server on port 3210 with a fresh `prisma/e2e.db` (reset + seeded with `--demo`), warms every route first (`tests/e2e/warmup.ts`). Uses dev-only helpers (`/dev/calculator-harness`, `POST /api/admin/dev/orders`) that return 404 in production |
 | `db:migrate`, `db:deploy`, `db:seed` | Prisma |
 | `assets:fetch` | Download/optimise images into `/public` |
-| `reviews:sync` | Pull Google reviews into the `Review` table (needs `GOOGLE_PLACES_API_KEY`) |
 
 ## Environment variables
 
@@ -86,8 +85,6 @@ npm run dev
 | `NEXT_PUBLIC_SITE_URL` | Canonical site URL |
 | `NEXT_PUBLIC_WHATSAPP_NUMBER`, `NEXT_PUBLIC_SUPPORT_PHONE`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `NEXT_PUBLIC_STORE_HOURS`, `NEXT_PUBLIC_GRIEVANCE_OFFICER` | Contact details (placeholders until supplied by the owner) |
 | `NEXT_PUBLIC_RBI_LICENCE_TYPE`, `NEXT_PUBLIC_RBI_LICENCE_NO` | Shown in the footer (DISC-1) |
-| `GOOGLE_PLACES_API_KEY`, `GOOGLE_PLACE_ID` | Reviews sync (optional in dev) |
-| `CRON_SECRET` | If set, required as a bearer token by the reviews cron route |
 | `RATES_FEED_URL` | Reference rate feed (default `https://open.er-api.com/v6/latest/INR`) |
 | `PAYMENT_PROVIDER` | `upi`: customers pay by UPI and staff mark the order paid. `mock` (default): local work only, marks the order paid without a payment; **on a live server it means `upi`**. `razorpay`: stub |
 | `OTP_PROVIDER` | `off`: no codes, orders are placed without one. `demo` (default): local work only, the code is shown on screen; **on Vercel it means `off`**. `startmessaging`: real SMS; needs the next two |
@@ -295,6 +292,5 @@ a masked number is shown only while nothing is typed, so the page always shows e
 
 ## Reviews
 
-Real reviews come from the Google Places API (New) via `npm run reviews:sync` (also a daily cron
-route). Without an API key the site shows 8 cards marked "Placeholder review - development only".
-In production placeholder reviews are never rendered; reviews are never fabricated.
+The landing page shows real Google reviews kept in `src/data/googleReviews.ts` (photos in `public/reviews`).
+They are copied by hand, never fabricated: to add one, add it to that file.

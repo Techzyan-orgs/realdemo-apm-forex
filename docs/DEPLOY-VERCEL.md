@@ -23,7 +23,7 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | Variable | Value |
    |---|---|
    | `DATABASE_URL`, `DIRECT_URL` | from Neon (step 1) |
-   | `ORDER_TOKEN_SECRET`, `ADMIN_SESSION_SECRET`, `CRON_SECRET` | each `openssl rand -hex 32` |
+   | `ORDER_TOKEN_SECRET`, `ADMIN_SESSION_SECRET` | each `openssl rand -hex 32` |
    | `ADMIN_AUTH_ENABLED` | `true` |
    | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | the demo owner login (strong password) |
    | `NEXT_PUBLIC_SITE_URL` | the Vercel URL, e.g. `https://apb-forex-demo.vercel.app` |
@@ -41,7 +41,7 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
 5. Deploy. The first build creates the tables in Neon.
 
 ## 3. Seed the Neon database (once, from your Mac)
-Seeds currencies + live rates, settings, the store, business details, banners and sample reviews.
+Seeds currencies + live rates, settings, the store, business details and banners.
 Values set on the command line win over `.env`, so this does not touch your local database:
 
 ```bash
@@ -51,7 +51,7 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 (`npm run db:seed:demo` also adds 6 demo orders across statuses, handy for showing the admin.)
 
 ## 4. Smoke test (on the deployed URL)
-1. Home page loads: rates, banners, reviews (labelled samples), store map, footer with licence/CIN/GSTIN.
+1. Home page loads: rates, banners, Google reviews, store map, footer with licence/CIN/GSTIN.
 2. Admin: open `/admin` → redirected to login → sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 3. Keep `/admin` open in one window. In another (or a phone): place a Store Pickup order with
    "Skip and place order" → it appears on the dashboard within ~12 s and the sound plays.

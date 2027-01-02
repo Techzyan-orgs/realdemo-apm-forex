@@ -1,5 +1,5 @@
 /**
- * npm run db:seed            -> settings, currencies (rates from feed, fallback approx), store, banners, placeholder reviews
+ * npm run db:seed            -> settings, currencies (rates from feed, fallback approx), store, banners
  * npm run db:seed -- --demo  -> also 6 demo orders across statuses (admin UI development only)
  */
 import { PrismaClient } from "@prisma/client";
