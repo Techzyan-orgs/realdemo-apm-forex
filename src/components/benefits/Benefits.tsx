@@ -1,5 +1,8 @@
 import { Banknote, Check, Clock3, Headset, Receipt, ShieldCheck, Truck } from "lucide-react";
 
+/** shown with the number of currencies on offer */
+const CURRENCIES = "currencies, including USD, EUR and GBP";
+
 /** Benefit cards: title, one-line lead and a short checklist (only claims the product actually delivers). */
 const CARDS = [
   {
@@ -53,7 +56,7 @@ const CARDS = [
     points: [
       "Sourced through authorised channels",
       "Buy-back for leftover notes",
-      "30 currencies, including USD, EUR and GBP",
+      CURRENCIES,
       "Encashment certificate when you sell",
     ],
   },
@@ -70,7 +73,7 @@ const CARDS = [
   },
 ];
 
-export function Benefits() {
+export function Benefits({ currencyCount }: { currencyCount: number }) {
   return (
     <section id="benefits" aria-labelledby="benefits-title" className="mx-auto max-w-7xl px-4 pt-20 sm:px-6 sm:pt-28">
       <div className="max-w-2xl">
@@ -102,7 +105,7 @@ export function Benefits() {
                   <span className="mt-px grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
                     <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
                   </span>
-                  {p}
+                  {p === CURRENCIES ? `${currencyCount} ${p}` : p}
                 </li>
               ))}
             </ul>

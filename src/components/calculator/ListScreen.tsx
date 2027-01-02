@@ -67,7 +67,7 @@ export function ListScreen({
               className="grid grid-cols-[auto_minmax(0,1fr)_40px] items-center gap-x-3 gap-y-2 rounded-2xl border border-line bg-surface p-3 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_40px]"
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <CurrencyImage code={l.currency} src={c?.imagePath} size="sm" className="w-12 shrink-0 rounded-md ring-1 ring-ink/5" />
+                <CurrencyImage code={l.currency} src={c?.imagePath} symbol={c?.symbol} size="sm" className="w-12 shrink-0 rounded-md ring-1 ring-ink/5" />
                 <div className="min-w-0">
                   <div className="font-display text-sm font-semibold text-ink">{l.currency}</div>
                   <div className="hidden truncate text-xs text-ink-muted sm:block">{c?.name}</div>

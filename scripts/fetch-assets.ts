@@ -16,8 +16,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { COUNTRIES } from "../src/data/countries";
 import { CURRENCY_META, type CurrencyMeta } from "../src/data/currencies";
+import { FLAGS } from "../src/data/isoCurrencies";
 
 const PUBLIC = path.resolve(process.cwd(), "public");
 const FORCE = process.argv.includes("--force");
@@ -61,11 +61,7 @@ async function fetchFlags() {
   await mkdir(dir, { recursive: true });
   const codes = [
     ...new Set([
-      ...COUNTRIES.map((c) => c.iso2.toLowerCase()),
-      "eu",
-      "np",
-      "bt",
-      ...CURRENCY_META.map((c) => c.flag.toLowerCase()),
+      ...FLAGS.map((f) => f.iso2.toLowerCase()),
     ]),
   ];
   let ok = 0;

@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { CurrencyImage } from "@/components/calculator/CurrencyImage";
 import { Flag } from "@/components/ui/Flag";
 import { buttonClass } from "@/components/ui/Button";
 import { formatDateTime, formatRate } from "@/lib/format";
@@ -7,9 +8,7 @@ import { SITE } from "@/lib/site";
 import { useOrderDraft } from "@/stores/orderDraft";
 import { useUi } from "@/stores/ui";
 
-type Row = { code: string; name: string; imagePath: string; buyRate: number; sellRate: number; countries: { iso2: string; name: string }[] };
-
-const FLAG_FOR: Record<string, string> = { EUR: "EU", USD: "US", GBP: "GB" };
+type Row = { code: string; name: string; symbol: string; flag: string | null; imagePath: string; buyRate: number; sellRate: number; };
 
 /**
  * Live rate table. BUY shows today's sell rate (what the customer pays per unit);
@@ -57,10 +56,17 @@ export function RateTable({ currencies, side, updatedAt }: { currencies: Row[]; 
             <tr key={c.code} className="transition-colors hover:bg-bg/60">
               <td className="px-3 py-3 sm:px-5">
                 <div className="flex items-center gap-2.5 sm:gap-3">
-                  <Image src={c.imagePath} alt="" width={60} height={40} className="hidden h-8 w-12 shrink-0 min-[350px]:block sm:h-10 sm:w-[60px] rounded-md object-cover ring-1 ring-line" />
+                  {c.imagePath.startsWith("/currencies/") ? (
+                    <Image src={c.imagePath} alt="" width={60} height={40} className="hidden h-8 w-12 shrink-0 min-[350px]:block sm:h-10 sm:w-[60px] rounded-md object-cover ring-1 ring-line" />
+                  ) : (
+                    // uploaded in the admin (served by a route, not by the image optimiser), or no picture
+                    <span className="hidden h-8 w-12 shrink-0 overflow-hidden rounded-md ring-1 ring-line min-[350px]:block sm:h-10 sm:w-[60px]">
+                      <CurrencyImage code={c.code} src={c.imagePath} symbol={c.symbol} size="sm" className="h-full w-full" />
+                    </span>
+                  )}
                   <div>
                     <div className="flex items-center gap-1.5 font-semibold">
-                      <Flag iso2={FLAG_FOR[c.code] ?? c.countries[0]?.iso2 ?? "un"} />
+                      {c.flag && <Flag iso2={c.flag} />}
                       {c.code}
                     </div>
                     <div className="text-xs text-ink-muted sm:hidden">{c.name}</div>

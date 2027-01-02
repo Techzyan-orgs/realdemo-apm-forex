@@ -2,7 +2,7 @@
  * npm run db:seed            -> settings, currencies (rates from feed, fallback approx), store, banners
  * npm run db:seed -- --demo  -> also 6 demo orders across statuses (admin UI development only)
  */
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_SETTINGS } from "../src/config/compliance";
@@ -50,7 +50,10 @@ async function main() {
     },
   });
 
-  const refs = await fetchRefs();
+  // only an empty list is filled: after that the currencies belong to the staff (names, images, rates, deleted ones)
+  const haveCurrencies = (await prisma.currency.count()) > 0;
+  const refs: Record<string, number> = haveCurrencies ? {} : await fetchRefs();
+  const newCurrencies: Prisma.CurrencyCreateManyInput[] = [];
   for (const [i, c] of CURRENCY_META.entries()) {
     const ref = refs[c.code] ?? c.fallbackRefRate;
     const r = deriveRates(
@@ -61,13 +64,10 @@ async function main() {
     const webp = `/currencies/${c.code}.webp`;
     const imagePath = existsSync(path.join("public", webp)) ? webp : `/currencies/${c.code}.svg`;
     const countries = countriesForCurrency(c.code).map(({ iso2, name }) => ({ iso2, name }));
-    await prisma.currency.upsert({
-      where: { code: c.code },
-      update: { name: c.name, symbol: c.symbol, countries, imagePath, sort: i, ...r },
-      create: { code: c.code, name: c.name, symbol: c.symbol, countries, imagePath, sort: i, ...r },
-    });
+    newCurrencies.push({ code: c.code, name: c.name, symbol: c.symbol, countries, imagePath, sort: i, ...r });
   }
-  console.log(`✓ ${CURRENCY_META.length} currencies`);
+  if (!haveCurrencies) await prisma.currency.createMany({ data: newCurrencies });
+  console.log(haveCurrencies ? "✓ currencies left as they are" : `✓ ${newCurrencies.length} currencies`);
 
   const STORE_PHONE = [process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? "+91 83358 42778", process.env.NEXT_PUBLIC_SUPPORT_PHONE_2 ?? "+91 74396 28490"]
     .filter(Boolean)

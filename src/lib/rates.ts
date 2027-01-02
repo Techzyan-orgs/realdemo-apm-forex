@@ -1,4 +1,5 @@
 /** A3: RateProvider interface + open.er-api.com default provider. */
+import { defaultFlag } from "@/data/isoCurrencies";
 import { prisma, num } from "@/lib/db";
 import { deriveRates, type RateRow } from "@/lib/pricing";
 import { getSettings } from "@/lib/settings";
@@ -67,6 +68,9 @@ export type CurrencyDTO = {
   name: string;
   symbol: string;
   countries: { iso2: string; name: string }[];
+  /** ISO2 or EU: chosen by staff, otherwise the one in the code */
+  flag: string | null;
+  /** empty: no picture */
   imagePath: string;
   refRate: number;
   buyRate: number;
@@ -86,6 +90,7 @@ export async function getCurrencies(opts: { includeDisabled?: boolean } = {}): P
     name: c.name,
     symbol: c.symbol,
     countries: c.countries as unknown as { iso2: string; name: string }[],
+    flag: c.flag ?? defaultFlag(c.code),
     imagePath: c.imagePath,
     refRate: num(c.refRate),
     buyRate: num(c.buyRate),
@@ -96,8 +101,9 @@ export async function getCurrencies(opts: { includeDisabled?: boolean } = {}): P
   }));
 }
 
-export async function getRateRows(): Promise<RateRow[]> {
+/** Every currency, also the disabled ones; `enabled` is checked where a customer asks for a quote. */
+export async function getRateRows(): Promise<(RateRow & { enabled: boolean })[]> {
   // include disabled USD so the reference rate is always available
   const rows = await prisma.currency.findMany();
-  return rows.map((c) => ({ code: c.code, refRate: num(c.refRate), buyRate: num(c.buyRate), sellRate: num(c.sellRate) }));
+  return rows.map((c) => ({ code: c.code, refRate: num(c.refRate), buyRate: num(c.buyRate), sellRate: num(c.sellRate), enabled: c.enabled }));
 }

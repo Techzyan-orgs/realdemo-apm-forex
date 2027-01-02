@@ -98,6 +98,11 @@ export const COMPLIANCE = {
     bannerAspectTolerance: 0.01,
     bannerMinWidth: 1600,
     bannerMinHeight: 900,
+    /** banknote pictures: same types as banners. 90 keeps the fine lines and print of a note clean */
+    currencyMaxBytes: 4 * 1024 * 1024,
+    currencyMinEdge: 300,
+    currencyImageEdge: 800,
+    currencyWebpQuality: 90,
   },
 
   /** Mobile OTP before an order is placed (counted in Postgres, so it holds across instances). */

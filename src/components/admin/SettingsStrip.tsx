@@ -1,12 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { ChevronDown, Pencil, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { useToast } from "@/components/ui/Toast";
 import { cn, formatRate, formatTime } from "@/lib/format";
 import type { SettingsDTO } from "@/lib/settings";
-import type { CurrencyDTO } from "@/lib/rates";
+import type { AdminCurrencyDTO } from "@/lib/adminCurrencies";
+import { Flag } from "@/components/ui/Flag";
+import { CurrencyForm } from "./CurrencyForm";
 
 const istDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(d);
 const small = "h-8 rounded-lg border border-line bg-surface px-2 text-sm num focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20";
@@ -113,7 +115,9 @@ export function SettingsStrip({ initial, onChange }: { initial: SettingsDTO; onC
 
 function RatesDrawer({ ratesUpdatedAt }: { ratesUpdatedAt: string | null }) {
   const toast = useToast();
-  const [rows, setRows] = useState<CurrencyDTO[] | null>(null);
+  const [rows, setRows] = useState<AdminCurrencyDTO[] | null>(null);
+  /** the open form: a currency to edit, or "new" */
+  const [form, setForm] = useState<AdminCurrencyDTO | "new" | null>(null);
   const [updatedAt, setUpdatedAt] = useState(ratesUpdatedAt);
   const [refreshing, setRefreshing] = useState(false);
   const [edits, setEdits] = useState<Record<string, { buy: string; sell: string }>>({});
@@ -152,10 +156,13 @@ function RatesDrawer({ ratesUpdatedAt }: { ratesUpdatedAt: string | null }) {
   return (
     <div id="rates-drawer" className="mx-auto max-w-[1600px] px-6 pb-4">
       <div className="rounded-xl border border-line bg-surface">
-        <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5">
           <h2 className="text-sm font-semibold">Currency rates (INR per unit)</h2>
           <span className="text-xs text-ink-muted">{updatedAt ? `Feed updated ${new Date(updatedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` : "Never refreshed"}</span>
-          <Button size="sm" variant="secondary" className="ml-auto" onClick={refresh} disabled={refreshing}>
+          <Button size="sm" className="ml-auto" onClick={() => setForm("new")} disabled={!rows}>
+            <Plus className="h-3.5 w-3.5" /> Add currency
+          </Button>
+          <Button size="sm" variant="secondary" onClick={refresh} disabled={refreshing}>
             <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} /> Refresh from feed
           </Button>
         </div>
@@ -182,7 +189,8 @@ function RatesDrawer({ ratesUpdatedAt }: { ratesUpdatedAt: string | null }) {
                 const e = edits[c.code];
                 return (
                   <tr key={c.code} className="border-b border-line last:border-0">
-                    <td className="px-4 py-1.5">
+                    <td className={cn("whitespace-nowrap px-4 py-1.5", !c.enabled && "opacity-60")}>
+                      {c.flag && <Flag iso2={c.flag} className="mr-1.5 align-[-2px]" />}
                       <span className="font-semibold">{c.code}</span> <span className="text-ink-muted">{c.name}</span>
                     </td>
                     <td className="px-2 py-1.5 text-right num text-ink-muted">{formatRate(c.refRate)}</td>
@@ -201,7 +209,10 @@ function RatesDrawer({ ratesUpdatedAt }: { ratesUpdatedAt: string | null }) {
                     <td className="px-2 py-1.5">
                       <input type="checkbox" aria-label={`${c.code} enabled`} checked={c.enabled} onChange={(ev) => update(c.code, { enabled: ev.target.checked })} />
                     </td>
-                    <td className="px-4 py-1.5 text-right">
+                    <td className="whitespace-nowrap px-4 py-1.5 text-right">
+                      <button type="button" aria-label={`Edit ${c.code}`} onClick={() => setForm(c)} className="mr-1 inline-grid h-8 w-8 place-items-center rounded-lg align-middle text-ink-muted hover:bg-ink/5 hover:text-ink">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                       {e && (
                         <Button size="sm" onClick={() => update(c.code, { manual_override: true, buy_rate: Number(e.buy), sell_rate: Number(e.sell) })}>
                           Save override
@@ -215,6 +226,17 @@ function RatesDrawer({ ratesUpdatedAt }: { ratesUpdatedAt: string | null }) {
           </table>
         </div>
       </div>
+      {form && rows && (
+        <CurrencyForm
+          currency={form === "new" ? null : form}
+          all={rows}
+          onClose={() => setForm(null)}
+          onSaved={(all) => {
+            setRows(all);
+            setForm(null);
+          }}
+        />
+      )}
     </div>
   );
 }

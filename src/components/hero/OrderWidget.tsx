@@ -1,7 +1,7 @@
 "use client";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
-import { countryOptions, CountryCombobox } from "@/components/hero/CountryCombobox";
+import { countryOptions, countryOptionKey, CountryCombobox } from "@/components/hero/CountryCombobox";
 import { enabledPurposes } from "@/data/purposes";
 import { cn, formatInr } from "@/lib/format";
 import { heroWidgetSchema } from "@/lib/schemas";
@@ -34,12 +34,13 @@ export function OrderWidget({
   lockedSide?: Side;
   className?: string;
 }) {
-  const options = useMemo(() => countryOptions(currencies), [currencies]);
   const purposes = enabledPurposes();
   const [side, setSide] = useState<Side>(lockedSide ?? "BUY");
-  const [country, setCountry] = useState<string | null>(
-    options.some((o) => o.iso2 === "US") ? "US" : (options[0]?.iso2 ?? null),
-  );
+  const options = useMemo(() => countryOptions(currencies, side), [currencies, side]);
+  const [choice, setChoice] = useState<string | null>(() => {
+    const first = options.find((o) => o.iso2 === "US") ?? options[0];
+    return first ? countryOptionKey(first) : null;
+  });
   const [purpose, setPurpose] = useState<string>("");
   const [amount, setAmount] = useState("");
   const [mobile, setMobile] = useState("");
@@ -47,7 +48,8 @@ export function OrderWidget({
   const [approx, setApprox] = useState<{ key: string; inr: number | null } | null>(null);
   const openCalculator = useUi((s) => s.openCalculator);
 
-  const selected = options.find((o) => o.iso2 === country) ?? null;
+  const selected = options.find((o) => countryOptionKey(o) === choice) ?? null;
+  const country = selected?.iso2 ?? null;
   const currency = selected?.currency ?? "";
   const selectedCurrency = currencies.find((c) => c.code === currency);
 
@@ -210,8 +212,8 @@ export function OrderWidget({
                 bare
                 id={id}
                 options={options}
-                value={country}
-                onChange={(o) => setCountry(o.iso2)}
+                value={choice}
+                onChange={(o) => setChoice(countryOptionKey(o))}
                 invalid={invalid}
                 describedBy={describedBy}
               />

@@ -1,7 +1,7 @@
 /** Server-side quote assembly: settings + rates + PAY-1 aggregation -> quote + compliance. */
 import { prisma, num } from "@/lib/db";
 import { aggregationWindowStart, evaluateQuote, type QuoteCompliance } from "@/lib/compliance";
-import { computeQuote, type Quote } from "@/lib/pricing";
+import { computeQuote, PricingError, type Quote } from "@/lib/pricing";
 import { getRateRows } from "@/lib/rates";
 import type { QuoteRequest } from "@/lib/schemas";
 import { getSettings, type SettingsDTO } from "@/lib/settings";
@@ -30,6 +30,9 @@ export async function aggregatePriorBuyInr(ids: { pan?: string | null; passportN
 
 export async function buildQuote(req: QuoteRequest): Promise<QuoteResponse> {
   const [settings, rates] = await Promise.all([getSettings(), getRateRows()]);
+  // a page or a saved draft can still name a currency that staff have disabled or deleted since
+  const gone = req.lines.find((l) => !rates.some((r) => r.code === l.currency && r.enabled));
+  if (gone) throw new PricingError("UNKNOWN_CURRENCY", `We do not offer ${gone.currency} at the moment. Please remove it to continue.`);
   const quote = computeQuote(
     {
       side: req.side,

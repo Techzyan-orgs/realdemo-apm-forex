@@ -9,8 +9,8 @@ import { OrderMoneyActions } from "@/components/admin/OrderMoneyActions";
 import { ReportedPaymentActions } from "@/components/admin/PaymentCheck";
 import { KycPill, MoneyBadges, PaymentPill, ReturningBadge, StatusPill } from "@/components/admin/pills";
 import { Badge } from "@/components/ui/Badge";
+import { prisma } from "@/lib/db";
 import { PURPOSES, purposeLabel } from "@/data/purposes";
-import { SUPPORTED_CURRENCY_CODES } from "@/data/currencies";
 import { DATE_PRESETS, listHistory, parseHistoryFilters } from "@/lib/adminOrders";
 import { cn, formatDateTime, formatInr, formatNumber } from "@/lib/format";
 
@@ -32,7 +32,7 @@ const toQuery = (sp: SP, patch: Record<string, string | null> = {}) => {
 export default async function HistoryPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const f = parseHistoryFilters(sp);
-  const data = await listHistory(f);
+  const [data, currencies] = await Promise.all([listHistory(f), prisma.currency.findMany({ select: { code: true }, orderBy: [{ sort: "asc" }, { code: "asc" }] })]);
   const exportQs = toQuery(sp, { page: null });
 
   return (
@@ -40,7 +40,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
       <AdminHeader active="history" title="Order History" />
       <main className="mx-auto flex max-w-[1600px] flex-col gap-4 px-6 py-5">
         <Suspense>
-          <HistoryFilters presets={DATE_PRESETS} purposes={PURPOSES.map((p) => ({ value: p.code, label: p.label }))} currencies={SUPPORTED_CURRENCY_CODES} />
+          <HistoryFilters presets={DATE_PRESETS} purposes={PURPOSES.map((p) => ({ value: p.code, label: p.label }))} currencies={currencies.map((c) => c.code)} />
         </Suspense>
 
         <section aria-label="Summary for filtered orders" className="grid grid-cols-2 gap-3 md:grid-cols-4">

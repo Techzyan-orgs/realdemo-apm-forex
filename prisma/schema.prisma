@@ -267,7 +267,8 @@ model Currency {
   name           String
   symbol         String
   countries      Json
-  imagePath      String   @map("image_path")
+  flag           String? // ISO2 or EU; null: the flag in src/data/currencies.ts
+  imagePath      String   @map("image_path") // empty: no picture, the site shows a plain tile
   refRate        Decimal  @map("ref_rate") // mid-market INR per 1 unit (feed)
   buyRate        Decimal  @map("buy_rate") // INR paid to customer per unit (exchange buys)
   sellRate       Decimal  @map("sell_rate") // INR charged to customer per unit (exchange sells)

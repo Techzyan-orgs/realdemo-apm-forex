@@ -4,7 +4,7 @@ import { Check, ChevronDown, Info, Search, X } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { Flag } from "@/components/ui/Flag";
 import { inputClass } from "@/components/ui/Field";
-import { EXCLUDED_COUNTRY_INFO, EXCLUDED_SEARCH_TERMS } from "@/data/countries";
+import { EXCLUDED_COUNTRY_INFO, EXCLUDED_SEARCH_TERMS, isDestinationAllowed } from "@/data/countries";
 import { cn } from "@/lib/format";
 
 export type CountryOption = {
@@ -17,6 +17,7 @@ export type CountryOption = {
 type Props = {
   id?: string;
   options: CountryOption[];
+  /** countryOptionKey of the chosen option */
   value: string | null;
   onChange: (opt: CountryOption) => void;
   invalid?: boolean;
@@ -25,6 +26,9 @@ type Props = {
   /** borderless trigger for use inside a segmented field group */
   bare?: boolean;
 };
+
+/** One country can use two listed currencies (Panama: PAB and USD), so the country alone does not name an option. */
+export const countryOptionKey = (o: Pick<CountryOption, "iso2" | "currency">) => `${o.iso2}-${o.currency}`;
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -44,7 +48,7 @@ export function CountryCombobox({
   const [active, setActive] = useState(0);
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
-  const selected = options.find((o) => o.iso2 === value) ?? null;
+  const selected = options.find((o) => countryOptionKey(o) === value) ?? null;
 
   const filtered = useMemo(() => {
     const q = norm(query.trim());
@@ -101,7 +105,7 @@ export function CountryCombobox({
         if (o) {
           const i = Math.max(
             0,
-            options.findIndex((x) => x.iso2 === value),
+            options.findIndex((x) => countryOptionKey(x) === value),
           );
           setActive(i);
           requestAnimationFrame(() => scrollActive(i));
@@ -171,7 +175,7 @@ export function CountryCombobox({
                 aria-label="Search country or currency"
                 aria-controls={listId}
                 aria-activedescendant={
-                  filtered[active] ? `${listId}-${filtered[active].iso2}` : undefined
+                  filtered[active] ? `${listId}-${countryOptionKey(filtered[active])}` : undefined
                 }
                 className="focus-ring-none h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-muted/70"
               />
@@ -211,11 +215,11 @@ export function CountryCombobox({
             className="max-h-72 overflow-y-auto p-1.5"
           >
             {filtered.map((o, i) => {
-              const isSelected = o.iso2 === value;
+              const isSelected = countryOptionKey(o) === value;
               return (
                 <li
-                  key={o.iso2}
-                  id={`${listId}-${o.iso2}`}
+                  key={countryOptionKey(o)}
+                  id={`${listId}-${countryOptionKey(o)}`}
                   data-index={i}
                   role="option"
                   aria-selected={isSelected}
@@ -281,13 +285,17 @@ export function CountryCombobox({
   );
 }
 
-/** Build combobox options from enabled currencies (each currency lists its countries). */
+/**
+ * Build combobox options from enabled currencies (each currency lists its countries). To buy, only countries
+ * that customers may travel to (ELIG-2): a currency added in the admin can also list others, such as Nepal.
+ */
 export function countryOptions(
   currencies: { code: string; name: string; countries: { iso2: string; name: string }[] }[],
+  side: "BUY" | "SELL",
 ): CountryOption[] {
   const out: CountryOption[] = [];
   for (const c of currencies)
     for (const k of c.countries)
-      out.push({ iso2: k.iso2, country: k.name, currency: c.code, currencyName: c.name });
-  return out.sort((a, b) => a.country.localeCompare(b.country));
+      if (side === "SELL" || isDestinationAllowed(k.iso2)) out.push({ iso2: k.iso2, country: k.name, currency: c.code, currencyName: c.name });
+  return out.sort((a, b) => a.country.localeCompare(b.country) || a.currency.localeCompare(b.currency));
 }

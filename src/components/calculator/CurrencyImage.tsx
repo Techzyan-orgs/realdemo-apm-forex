@@ -1,17 +1,15 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 import { useState } from "react";
-import { currencyMeta } from "@/data/currencies";
 import { cn } from "@/lib/format";
 
 /**
- * Banknote image (/public/currencies/{CODE}.webp|svg from assets:fetch).
- * Falls back to a designed tile (symbol + code on a soft gradient) if the image is missing.
+ * Banknote image (/public/currencies, or uploaded in the admin).
+ * Falls back to a designed tile (symbol + code on a soft gradient) if there is no image.
  */
-export function CurrencyImage({ code, src, className, size = "md" }: { code: string; src?: string; className?: string; size?: "sm" | "md" }) {
-  const [failed, setFailed] = useState(false);
-  const meta = currencyMeta(code);
-  if (!src || failed)
+export function CurrencyImage({ code, src, symbol, className, size = "md" }: { code: string; src?: string; symbol?: string; className?: string; size?: "sm" | "md" }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src)
     return (
       <div
         aria-hidden="true"
@@ -20,7 +18,7 @@ export function CurrencyImage({ code, src, className, size = "md" }: { code: str
           className,
         )}
       >
-        <span className={cn("font-display font-bold text-accent/80", size === "sm" ? "text-sm" : "text-3xl")}>{meta?.symbol ?? code}</span>
+        <span className={cn("font-display font-bold text-accent/80", size === "sm" ? "text-sm" : "text-3xl")}>{symbol ?? code}</span>
         {size === "md" && <span className="absolute bottom-1.5 right-2 text-[10px] font-semibold tracking-widest text-ink-muted">{code}</span>}
       </div>
     );
@@ -30,7 +28,7 @@ export function CurrencyImage({ code, src, className, size = "md" }: { code: str
       alt=""
       aria-hidden="true"
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => setFailed(src)}
       className={cn("aspect-[3/2] object-cover", className)}
     />
   );

@@ -2,7 +2,6 @@
 import { Check, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Flag } from "@/components/ui/Flag";
-import { currencyMeta } from "@/data/currencies";
 import { cn } from "@/lib/format";
 import type { CurrencyDTO } from "@/lib/rates";
 import { CurrencyImage } from "./CurrencyImage";
@@ -57,7 +56,6 @@ export function SelectScreen({
         <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5" role="list">
           {filtered.map((c) => {
             const isAdded = added.has(c.code);
-            const flag = currencyMeta(c.code)?.flag;
             return (
               <li key={c.code}>
                 <button
@@ -71,9 +69,9 @@ export function SelectScreen({
                     isAdded ? "cursor-not-allowed opacity-45" : "hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[0_8px_24px_-12px_rgba(14,23,38,0.25)]",
                   )}
                 >
-                  <CurrencyImage code={c.code} src={c.imagePath} className="w-full" />
+                  <CurrencyImage code={c.code} src={c.imagePath} symbol={c.symbol} className="w-full" />
                   <span className="flex items-center gap-1.5 border-t border-line px-2 py-1.5">
-                    {flag && <Flag iso2={flag} className="h-3 w-4" />}
+                    {c.flag && <Flag iso2={c.flag} className="h-3 w-4" />}
                     <span className="text-xs font-semibold text-ink">{c.code}</span>
                     <span className="hidden truncate text-[11px] text-ink-muted sm:inline">{c.name}</span>
                   </span>

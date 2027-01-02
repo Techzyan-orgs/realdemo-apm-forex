@@ -4,17 +4,18 @@ import { Hero } from "@/components/hero/Hero";
 import { HowItWorks } from "@/components/how-it-works/HowItWorks";
 import { Reviews } from "@/components/reviews/Reviews";
 import { StoreLocator } from "@/components/stores/StoreLocator";
+import { getCurrencies } from "@/lib/rates";
 import { getStores } from "@/lib/stores";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const stores = await getStores();
+  const [stores, currencies] = await Promise.all([getStores(), getCurrencies()]);
   return (
     <main>
       <Hero />
       <HowItWorks />
-      <Benefits />
+      <Benefits currencyCount={currencies.length} />
       <Reviews />
       <StoreLocator stores={stores} />
       <Contact />
