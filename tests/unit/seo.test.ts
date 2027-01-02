@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PUBLIC_PAGES } from "@/config/publicPages";
 import { CURRENCY_META } from "@/data/currencies";
 import { countriesUsing } from "@/data/isoCurrencies";
-import { currencyLinks, currencySlugs, exampleAmounts, findCurrencyPage, roughly, slugify, type PageRow } from "@/lib/currencyPages";
+import { currencyLinks, currencySlugs, exampleAmounts, findCurrencyPage, places, roughly, slugify, type PageRow } from "@/lib/currencyPages";
 import { breadcrumbJsonLd, businessJsonLd, jsonLdText, openingHours, postalAddress } from "@/lib/jsonLd";
 import { isLive } from "@/lib/liveServer";
 import { pageMeta } from "@/lib/pageMeta";
+import { MAX_LINE_AMOUNT } from "@/lib/pricing";
+import { quoteLineSchema } from "@/lib/schemas";
 import { googleVerification, OLD_HOST, oldHostRedirects, robotsRules } from "@/lib/searchRules";
-import { SITE, storeHours } from "@/lib/site";
+import { SITE } from "@/lib/site";
 import { cleanSiteUrl, configuredSiteUrl, siteUrl } from "@/lib/siteUrl";
 
 const db = vi.hoisted(() => ({ rows: [] as unknown[], ratesUpdatedAt: null as string | null }));
@@ -146,6 +148,26 @@ describe("currency pages", () => {
   });
 });
 
+describe("example amounts and countries on a currency page", () => {
+  it("never shows an amount that an order line does not take", () => {
+    // dong, rupiah, Lebanese pound, rial and worse
+    for (const rate of [0.0037, 0.0058, 0.00106, 0.00006, 0.000001, 0.58, 95, 310]) {
+      const a = exampleAmounts(rate);
+      expect(a.length, String(rate)).toBeGreaterThanOrEqual(3);
+      expect(a).toEqual([...a].sort((x, y) => x - y));
+      for (const n of a) expect(quoteLineSchema.safeParse({ currency: "XXX", forex_amount: n }).success, `${n}`).toBe(true);
+    }
+    expect(quoteLineSchema.safeParse({ currency: "XXX", forex_amount: MAX_LINE_AMOUNT + 1 }).success).toBe(false);
+    expect(exampleAmounts(0.00106)).toEqual([2_000_000, 5_000_000, 10_000_000]);
+  });
+  it("names up to four countries and never says 1 more countries", () => {
+    const n = ["Australia", "Kiribati", "Nauru", "Tuvalu", "Fiji"];
+    expect([1, 2, 3, 4, 5].map((k) => places(n.slice(0, k)))).toEqual([
+      "Australia", "Australia and Kiribati", "Australia, Kiribati and Nauru", "Australia, Kiribati, Nauru and Tuvalu", "Australia, Kiribati, Nauru and 2 more countries",
+    ]);
+  });
+});
+
 describe("sitemap", () => {
   const read = async () => (await import("@/app/sitemap")).default();
   it("has full addresses, the enabled currencies only, and dates only where they are known", async () => {
@@ -165,19 +187,17 @@ describe("structured data", () => {
     expect(JSON.parse(jsonLdText(data))).toEqual(data);
   });
   it("reads real opening hours only", () => {
-    expect(openingHours("Mon-Sun 09:00-23:00")).toMatchObject({ opens: "09:00", closes: "23:00", dayOfWeek: { length: 7 } });
-    expect(openingHours("Sat-Mon 10:00-19:00")?.dayOfWeek).toEqual(["Saturday", "Sunday", "Monday"]);
-    for (const v of ["Mon-Sat 10:00-19:00 (placeholder)", "", "by appointment", "Abc-Def 10:00-19:00"]) expect(openingHours(v), v).toBeNull();
-    expect(storeHours("Mon-Sat 10:00-19:00 (placeholder)")).toBe("Mon-Sun 09:00-23:00");
-    expect(storeHours(" Mon-Sat 10:00-19:00 ")).toBe("Mon-Sat 10:00-19:00");
+    expect(openingHours("Mon-Sun 09:00-23:00")).toMatchObject([{ opens: "09:00", closes: "23:00", dayOfWeek: { length: 7 } }]);
+    expect(openingHours("Sat-Mon 10:00-19:00")?.[0].dayOfWeek).toEqual(["Saturday", "Sunday", "Monday"]);
+    for (const v of ["Mon-Sat 10:00-19:00 (placeholder)", "", "by appointment", "10am to 7pm", "Mon-Sat 10:00-19:00, Sun closed", "Mon-Sat 10:00-29:00", "Abc-Def 10:00-19:00"]) expect(openingHours(v), v).toBeNull();
+    expect(openingHours("Mon-Fri 9:30-19:00, Sat 10:00-24:00")).toMatchObject([{ opens: "09:30", closes: "19:00", dayOfWeek: { length: 5 } }, { opens: "10:00", closes: "23:59", dayOfWeek: ["Saturday"] }]);
   });
   it("describes the business with the facts of the site, without ratings", () => {
-    const store = { lat: 22.6, lng: 88.4, hours: SITE.hours };
+    const store = { lat: 22.6, lng: 88.4 };
     const b = businessJsonLd(store);
     expect(b).toMatchObject({ "@type": "FinancialService", legalName: SITE.legalName, address: { postalCode: "700079", addressLocality: "Kolkata", addressRegion: "West Bengal" } });
-    expect(b).toHaveProperty("openingHoursSpecification");
+    expect(b).not.toHaveProperty("openingHoursSpecification"); // none set
     expect(JSON.stringify(b)).not.toMatch(/rating|review/i);
-    expect(businessJsonLd({ ...store, hours: "Mon-Fri 10:00-18:00" })).not.toHaveProperty("openingHoursSpecification");
     expect(postalAddress("Somewhere")).toMatchObject({ streetAddress: "Somewhere" });
   });
   it("numbers the trail from the home page", () => {

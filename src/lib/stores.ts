@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 
+/** Without stores.hours: the opening hours come from SITE.hours only. */
 export type StoreDTO = {
   id: string;
   name: string;
@@ -7,7 +8,6 @@ export type StoreDTO = {
   lat: number;
   lng: number;
   phone: string;
-  hours: string;
   mapsUrl: string;
   embedUrl: string;
 };
@@ -24,7 +24,6 @@ export async function getStores(): Promise<StoreDTO[]> {
     lat: s.lat,
     lng: s.lng,
     phone: s.phone,
-    hours: s.hours,
     mapsUrl: s.mapsUrl,
     embedUrl: s.embedUrl ?? embedUrlFor(s),
   }));

@@ -21,7 +21,7 @@ export default function GrievancePage() {
         <li>Email: {SITE.email}</li>
         <li>Phone: {SUPPORT_PHONES.join(" / ")}</li>
         <li>Address: {SITE.address}</li>
-        <li>Hours: {SITE.hours}</li>
+        {SITE.hours && <li>Hours: {SITE.hours}</li>}
       </ul>
       <h2>Process</h2>
       <ul>

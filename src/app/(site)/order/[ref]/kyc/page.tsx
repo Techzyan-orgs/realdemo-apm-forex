@@ -32,7 +32,7 @@ export default async function OrderKycPage({ params, searchParams }: { params: P
 
   const [kyc, stores] = await Promise.all([
     prisma.kycRecord.findUnique({ where: { orderId: order.id }, include: { documents: { where: { superseded: false }, select: { type: true, reusedFromId: true } } } }),
-    prisma.store.findMany({ select: { id: true, name: true, address: true, hours: true } }),
+    prisma.store.findMany({ select: { id: true, name: true, address: true } }),
   ]);
   const money = paymentFacts(order);
   // not by status: staff can reject a pickup order before any KYC was sent

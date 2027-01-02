@@ -6,6 +6,9 @@ import type { GstSlab } from "@/config/compliance";
 
 export type Side = "BUY" | "SELL";
 
+/** the most units of one currency in one order line */
+export const MAX_LINE_AMOUNT = 10_000_000;
+
 export type PricingSettings = {
   /** percent of the currency amount itself: 0.18 means 0.18%, not 18 */
   gstRatePercent: number;

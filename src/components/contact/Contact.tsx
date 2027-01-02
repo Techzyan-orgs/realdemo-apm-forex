@@ -10,7 +10,7 @@ export function Contact() {
     { icon: WhatsAppIcon, label: "WhatsApp", value: "Chat with us", href: whatsappUrl(), external: true },
     { icon: Mail, label: "Email", value: SITE.email, href: mail },
     { icon: MapPin, label: "Address", value: SITE.address, href: SITE.mapsUrl, external: true },
-    { icon: Clock, label: "Business hours", value: SITE.hours },
+    ...(SITE.hours ? [{ icon: Clock, label: "Business hours", value: SITE.hours }] : []),
   ];
   return (
     <section id="contact" aria-labelledby="contact-title" className="mx-auto max-w-7xl scroll-mt-20 px-4 pt-20 sm:px-6 sm:pt-28">

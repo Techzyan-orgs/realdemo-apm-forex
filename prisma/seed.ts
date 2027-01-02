@@ -82,7 +82,7 @@ async function main() {
         lat: 22.6433006,
         lng: 88.4302987,
         phone: STORE_PHONE,
-        hours: process.env.NEXT_PUBLIC_STORE_HOURS ?? "Mon-Sat 10:00-19:00 (placeholder)",
+        hours: "", // not used: the site shows NEXT_PUBLIC_STORE_HOURS only
         mapsUrl: STORE_MAPS_URL,
         embedUrl: STORE_EMBED_URL,
       },
@@ -97,7 +97,7 @@ async function main() {
   }
   await prisma.businessProfile.upsert({
     where: { id: 1 },
-    create: { id: 1, rbiLicenceNo: "FE.KOL.MC/04-2022", cin: "U65929WB2020PTC241372", gstin: "19AAUC4725D1ZH", updatedBy: "seed" },
+    create: { id: 1, rbiLicenceNo: "FE.KOL.MC/04-2022", cin: "U65929WB2020PTC241372", gstin: "19AAUCA4725D1ZH", updatedBy: "seed" },
     update: {},
   });
   console.log("✓ business details");

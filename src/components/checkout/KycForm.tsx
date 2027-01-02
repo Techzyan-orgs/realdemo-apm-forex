@@ -23,6 +23,7 @@ import { matchesMask, OTHER_TRAVELLER_DOC } from "@/lib/identity";
 import { emptyPersonal, fillPersonal, formIdentity, numberBox, PERSONAL, sentValues } from "@/lib/kycFormState";
 import { isKycName } from "@/lib/payIdentity";
 import { addressProofIsOld, isTripDoc, passportKey, tripAllows, uploadAgainReason, type Changed, type SavedDetails } from "@/lib/savedRules";
+import { SITE } from "@/lib/site";
 import { GENDERS, RESIDENTIAL_STATUSES, SOURCES_OF_FUNDS, VISA_STATUSES } from "@/lib/schemas";
 import { AmountLines } from "./AmountLines";
 import { DocumentTile } from "./DocumentTile";
@@ -30,7 +31,7 @@ import { FormA2Declaration } from "./FormA2Declaration";
 import { SavedDetailsBox } from "./SavedDetailsBox";
 import { MAX_TOTAL_UPLOAD_BYTES } from "@/lib/prepareImage";
 
-export type StoreOpt = { id: string; name: string; address: string; hours: string };
+export type StoreOpt = { id: string; name: string; address: string };
 export type KycFormOrder = {
   side: "BUY" | "SELL";
   purpose: string;
@@ -471,7 +472,7 @@ export function KycForm({
                     <span>
                       <span className="block font-medium">{s.name}</span>
                       <span className="block text-ink-muted">{s.address}</span>
-                      <span className="block text-xs text-ink-muted">{s.hours}</span>
+                      {SITE.hours && <span className="block text-xs text-ink-muted">{SITE.hours}</span>}
                     </span>
                   </label>
                 ))}

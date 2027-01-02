@@ -27,7 +27,8 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `ADMIN_AUTH_ENABLED` | `true` |
    | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | the demo owner login (strong password) |
    | `NEXT_PUBLIC_SITE_URL` | the public address: `https://www.apbforex.com` (see "Search engines"). A slash at the end does no harm |
-   | `NEXT_PUBLIC_*` contact values | as in `.env.example` |
+   | `NEXT_PUBLIC_STORE_HOURS` | empty until the client gives the real hours (see "Opening hours") |
+   | other `NEXT_PUBLIC_*` contact values | as in `.env.example` |
    | `PAYMENT_PROVIDER` | `upi`, or leave it as it is: on Vercel `mock` and an empty value also mean `upi` (see "Payment by UPI") |
    | `OTP_PROVIDER` | `off`, or leave it as it is: on Vercel `demo` and an empty value also mean `off` (no codes, see "Real customers before real SMS"). `startmessaging` sends real SMS (see "Switching to real SMS") |
    | `STARTMESSAGING_API_KEY` | only with `startmessaging`: the key from their dashboard, marked **Sensitive** |
@@ -61,6 +62,18 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 5. Request a callback from the site → it shows in the Callbacks panel within ~12 s.
 6. Admin → Business details: change and save a value → footer shows it; change it back.
 7. Download the KYC dossier PDF and the CSV export from Order History.
+
+## Opening hours
+`NEXT_PUBLIC_STORE_HOURS` is the only source. The `hours` column of the store in the database is not shown. Empty, or
+with the word "placeholder" in it: the site shows no hours at all. Redeploy after changing it.
+
+The text is shown as written. Google (structured data) and the dashboard's night pause can read it only in this form, in
+24-hour time; with any other text the hours are still shown, but Google gets none and the dashboard never pauses:
+
+- `Mon-Sun 09:00-21:00`
+- `Mon-Fri 10:00-19:00, Sat 10:00-14:00` (days that are not named are closed)
+- `Mon-Sat 10:00-13:00, Mon-Sat 15:00-19:00` (a break)
+- Not read: `10am to 7pm`, `Open daily`, `Mon-Sat 10:00-19:00, Sun closed`
 
 ## Search engines
 1. Set `NEXT_PUBLIC_SITE_URL` = `https://www.apbforex.com` for **Production** and redeploy. Canonical addresses, the
@@ -262,10 +275,10 @@ Enterprise plan.
   real SMS is on. Locally in demo mode the code is on screen, so never use real customers' data there.
 - **Neon running hours: about 400 a month on the Free plan** (100 CU-hours at the smallest size, 0.25 CU).
   When they are used up, Neon suspends the database, and with it the whole site, until the next month or an upgrade.
-  - The dashboard checks every 12 s (`NEXT_PUBLIC_ADMIN_POLL_MS`), which keeps Neon awake. Open during all store
-    hours (09:00-23:00) it uses **about 420 to 434 hours a month by itself**, more than the limit.
+  - The dashboard checks every 12 s (`NEXT_PUBLIC_ADMIN_POLL_MS`), which keeps Neon awake. Open from 09:00 to 23:00
+    every day it uses **about 420 to 434 hours a month by itself**, more than the limit.
   - **Staff should close the dashboard when nobody is watching it.** Several open tabs count once. A tab in the
-    background pauses only outside `NEXT_PUBLIC_STORE_HOURS`; a tab in front never pauses.
+    background pauses only outside `NEXT_PUBLIC_STORE_HOURS` (23:00-09:00 while that is empty); a tab in front never pauses.
   - **Hours used:** Neon Console → the project → **Overview** → **Usage** panel → **Compute** (up to an hour late).
     It is in CU-hours: times 4 gives running hours at 0.25 CU. Keep autoscaling at 0.25 CU, a larger size uses
     them faster. Check it weekly; well over 25 CU-hours after a week is too much. **Billing** → **Change plan** upgrades.

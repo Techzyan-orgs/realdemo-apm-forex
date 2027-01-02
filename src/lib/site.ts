@@ -1,8 +1,8 @@
 import { siteUrl } from "@/lib/siteUrl";
 
 export const officerName = (v: string | undefined): string | null => (v?.trim() && !/placeholder/i.test(v) ? v.trim() : null);
-/** an old "(placeholder)" setting counts as not set: customers must not see it */
-export const storeHours = (v: string | undefined): string => (v?.trim() && !/placeholder/i.test(v) ? v.trim() : "Mon-Sun 09:00-23:00");
+/** "" while the client has not named them: no hours are shown anywhere then. A "(placeholder)" setting counts as not set. */
+export const storeHours = (v: string | undefined): string => (v?.trim() && !/placeholder/i.test(v) ? v.trim() : "");
 
 /**
  * Public business details. Contact values can be overridden from env. The RBI licence no., CIN and
@@ -19,6 +19,7 @@ export const SITE = {
   phone: process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? "+91 83358 42778",
   phone2: process.env.NEXT_PUBLIC_SUPPORT_PHONE_2 ?? "+91 74396 28490",
   email: process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "contact@apbforex.com",
+  /** the only source of opening hours (not stores.hours); "" means show none */
   hours: storeHours(process.env.NEXT_PUBLIC_STORE_HOURS),
   /** null until the client names one; an old "(placeholder)" setting counts as not named */
   grievanceOfficer: officerName(process.env.NEXT_PUBLIC_GRIEVANCE_OFFICER),

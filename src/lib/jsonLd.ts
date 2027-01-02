@@ -2,6 +2,7 @@
  * Facts about the business and its pages for search engines (schema.org). Only what the pages themselves show.
  * No ratings or reviews: Google does not allow them for a business's own reviews on its own site.
  */
+import { parseStoreHours } from "@/components/admin/livePolling";
 import { SHARE_IMAGE } from "@/lib/pageMeta";
 import { SITE, SUPPORT_PHONES } from "@/lib/site";
 import { siteUrl } from "@/lib/siteUrl";
@@ -10,16 +11,18 @@ import { siteUrl } from "@/lib/siteUrl";
 export const jsonLdText = (data: unknown) =>
   JSON.stringify(data).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
-const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-/** "Mon-Sun 09:00-23:00". Anything else, such as a "(placeholder)", gives nothing. */
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+/** "Mon-Fri 10:00-19:00, Sat 10:00-14:00", read as for the dashboard. null if any part cannot be read. */
 export function openingHours(text: string) {
-  const m = /^([a-z]{3})(?:\s*-\s*([a-z]{3}))?\s+(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})$/i.exec(text.trim());
-  if (!m) return null;
-  const day = (s: string) => DAYS.findIndex((d) => d.slice(0, 3).toLowerCase() === s.toLowerCase());
-  const [from, to] = [day(m[1]), day(m[2] ?? m[1])];
-  if (from < 0 || to < 0) return null;
-  const count = ((to - from + 7) % 7) + 1;
-  return { "@type": "OpeningHoursSpecification", dayOfWeek: Array.from({ length: count }, (_, i) => DAYS[(from + i) % 7]), opens: m[3], closes: m[4] };
+  return (
+    parseStoreHours(text)?.map(({ days, from, to }) => ({
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: days.map((d) => DAYS[d]),
+      opens: clock(from),
+      closes: to === 1440 ? "23:59" : clock(to), // how Google wants the end of the day
+    })) ?? null
+  );
 }
 
 /** "..., Kolkata, West Bengal 700079" */
@@ -32,10 +35,9 @@ export function postalAddress(address: string) {
 
 const businessId = () => `${siteUrl()}/#business`;
 
-/** `store`: the shop in the store locator. Hours only if the page does not show two different ones. */
-export function businessJsonLd(store?: { lat: number; lng: number; hours: string }) {
+/** `store`: the shop in the store locator. */
+export function businessJsonLd(store?: { lat: number; lng: number }) {
   const hours = openingHours(SITE.hours);
-  const agreed = hours && (!store || JSON.stringify(openingHours(store.hours)) === JSON.stringify(hours)) ? hours : null;
   return {
     "@context": "https://schema.org",
     "@type": "FinancialService",
@@ -51,7 +53,7 @@ export function businessJsonLd(store?: { lat: number; lng: number; hours: string
     address: postalAddress(SITE.address),
     hasMap: SITE.mapsUrl,
     ...(store ? { geo: { "@type": "GeoCoordinates", latitude: store.lat, longitude: store.lng } } : {}),
-    ...(agreed ? { openingHoursSpecification: agreed } : {}),
+    ...(hours ? { openingHoursSpecification: hours } : {}),
   };
 }
 

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { PURPOSE_CODES } from "@/data/purposes";
 import { DOCUMENT_CODES } from "@/lib/compliance";
 import { parsePhone } from "@/lib/phone";
+import { MAX_LINE_AMOUNT } from "@/lib/pricing";
 
 export const SIDES = ["BUY", "SELL"] as const;
 export const FULFILMENTS = ["COURIER", "STORE_PICKUP"] as const;
@@ -77,7 +78,7 @@ export const iso2Schema = z.string().regex(/^[A-Z]{2}$/);
 
 export const quoteLineSchema = z.object({
   currency: currencyCodeSchema,
-  forex_amount: z.coerce.number().positive("Amount must be greater than 0").max(10_000_000),
+  forex_amount: z.coerce.number().positive("Amount must be greater than 0").max(MAX_LINE_AMOUNT),
 });
 
 export const quoteRequestSchema = z.object({

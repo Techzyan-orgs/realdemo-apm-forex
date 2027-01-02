@@ -3,7 +3,7 @@ import { Clock, MapPin, Navigation, Phone } from "lucide-react";
 import { useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { cn } from "@/lib/format";
-import { telHref } from "@/lib/site";
+import { SITE, telHref } from "@/lib/site";
 import type { StoreDTO } from "@/lib/stores";
 
 /** Store cards beside an embedded Google Map for the selected store. */
@@ -41,11 +41,13 @@ export function StoreLocator({ stores }: { stores: StoreDTO[] }) {
                       <dt className="sr-only">Address</dt>
                       <dd>{s.address}</dd>
                     </div>
-                    <div className="flex gap-2">
-                      <Clock className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                      <dt className="sr-only">Hours</dt>
-                      <dd>{s.hours}</dd>
-                    </div>
+                    {SITE.hours && (
+                      <div className="flex gap-2">
+                        <Clock className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+                        <dt className="sr-only">Hours</dt>
+                        <dd>{SITE.hours}</dd>
+                      </div>
+                    )}
                     <div className="flex gap-2">
                       <Phone className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
                       <dt className="sr-only">Phone</dt>

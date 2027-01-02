@@ -5,7 +5,9 @@ import { SITE } from "@/lib/site";
 
 /** 12 s by default; NEXT_PUBLIC_ADMIN_POLL_MS overrides it (e2e tests use 1 s). */
 export const POLL_INTERVAL_MS = Math.max(1000, Number(process.env.NEXT_PUBLIC_ADMIN_POLL_MS) || 12_000);
-const STORE_HOURS = parseStoreHours(SITE.hours);
+/** Not shown to anyone. While no hours are set, a hidden tab still pauses at night, so that the database can sleep. */
+const PAUSE_OUTSIDE = "Mon-Sun 09:00-23:00";
+const STORE_HOURS = parseStoreHours(SITE.hours || PAUSE_OUTSIDE);
 
 /**
  * Calls `poll` every POLL_INTERVAL_MS. Polling works on serverless hosting (Vercel), where an in-memory

@@ -16,7 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const o = await prisma.order.findUnique({ where: { id }, include: { extraPayments: true, kyc: { include: { documents: { where: { superseded: false } } } }, lines: { orderBy: { position: "asc" } } } });
   if (!o) return apiError(404, "NOT_FOUND", "Order not found");
-  const stores = await prisma.store.findMany({ select: { id: true, name: true, address: true, hours: true } });
+  const stores = await prisma.store.findMany({ select: { id: true, name: true, address: true } });
   return json(
     {
       order: {

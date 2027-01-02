@@ -5,6 +5,7 @@
 import { currencyName } from "@/data/isoCurrencies";
 import { isDestinationAllowed } from "@/data/countries";
 import { prisma } from "@/lib/db";
+import { MAX_LINE_AMOUNT } from "@/lib/pricing";
 
 type Country = { iso2: string; name: string };
 export type PageRow = { code: string; name: string; countries: Country[]; enabled: boolean; createdAt: Date; updatedAt: Date };
@@ -35,6 +36,8 @@ export function currencySlugs(rows: Pick<PageRow, "code" | "name" | "createdAt">
 const WELL_KNOWN = ["US", "FR", "DE", "IT", "ES", "AU", "CH", "NZ", "GB", "DK", "NO", "ZA"];
 const place = (iso2: string) => (WELL_KNOWN.includes(iso2) ? WELL_KNOWN.indexOf(iso2) : WELL_KNOWN.length);
 export const travelCountries = (c: Pick<PageRow, "countries">) => c.countries.filter((k) => isDestinationAllowed(k.iso2)).sort((a, b) => place(a.iso2) - place(b.iso2));
+/** "France, Germany, Italy and 27 more countries"; up to four are all named */
+export const places = (names: string[]) => (names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more countries` : new Intl.ListFormat("en-GB").format(names));
 export const hasPage = (c: Pick<PageRow, "countries" | "enabled">) => c.enabled && travelCountries(c).length > 0;
 export const currencyPath = (slug: string) => `/buy-forex/${slug}`;
 
@@ -70,8 +73,16 @@ const handy = (n: number) => {
   const p = 10 ** Math.floor(Math.log10(n));
   return [1, 2, 5, 10].map((k) => k * p).reduce((a, b) => (Math.abs(Math.log(b / n)) < Math.abs(Math.log(a / n)) ? b : a));
 };
-/** Round amounts worth very roughly 10,000 to 1,00,000 rupees, so that the examples suit yen and dinar alike. */
-export const exampleAmounts = (rate: number) => [...new Set([10_000, 25_000, 50_000, 100_000].map((inr) => handy(inr / rate)))].filter((n) => n >= 1);
+/**
+ * Round amounts worth very roughly 10,000 to 1,00,000 rupees, so that the examples suit yen and dinar alike. None is
+ * more than an order line takes: where that leaves fewer than three, as with the Lebanese pound, the largest ones an order does take.
+ */
+export function exampleAmounts(rate: number): number[] {
+  const usual = [10_000, 25_000, 50_000, 100_000].map((inr) => handy(inr / rate)).filter((n) => n >= 1);
+  const amounts = new Set(usual.filter((n) => n <= MAX_LINE_AMOUNT));
+  if (amounts.size < usual.length) for (const part of [1, 2, 5]) if (amounts.size < 3) amounts.add(MAX_LINE_AMOUNT / part);
+  return [...amounts].sort((a, b) => a - b);
+}
 
 /** Rounded down to three figures, for "about EUR 2,590": a limit must not look higher than it is. */
 export const roughly = (n: number) => {

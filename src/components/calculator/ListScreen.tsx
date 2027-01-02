@@ -2,6 +2,7 @@
 import { AlertCircle, Phone, Trash2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { cn, formatInr, formatRate } from "@/lib/format";
+import { MAX_LINE_AMOUNT } from "@/lib/pricing";
 import type { CurrencyDTO } from "@/lib/rates";
 import type { DraftLine } from "@/stores/orderDraft";
 import { Breakdown } from "./Breakdown";
@@ -88,7 +89,7 @@ export function ListScreen({
                     const v = e.target.value.replace(/[^\d.]/g, "");
                     if (v === "") return onAmount(l.id, null);
                     const n = Number(v);
-                    if (Number.isFinite(n)) onAmount(l.id, Math.min(n, 10_000_000));
+                    if (Number.isFinite(n)) onAmount(l.id, Math.min(n, MAX_LINE_AMOUNT));
                   }}
                   className="num h-11 w-full rounded-xl border border-line bg-surface pl-3 pr-14 text-right text-[15px] font-medium focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                 />

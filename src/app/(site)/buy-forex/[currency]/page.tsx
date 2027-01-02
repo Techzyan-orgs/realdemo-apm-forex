@@ -13,7 +13,7 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Flag } from "@/components/ui/Flag";
 import { COMPLIANCE } from "@/config/compliance";
 import { cashCapUsd, documentLabel, requiredDocuments } from "@/lib/compliance";
-import { currencyLinks, currencyPath, exampleAmounts, findCurrencyPage, getPageRows, roughly, travelCountries } from "@/lib/currencyPages";
+import { currencyLinks, currencyPath, exampleAmounts, findCurrencyPage, getPageRows, places, roughly, travelCountries } from "@/lib/currencyPages";
 import { formatDateTime, formatInr, formatNumber, formatRate } from "@/lib/format";
 import { breadcrumbJsonLd } from "@/lib/jsonLd";
 import { pageMeta } from "@/lib/pageMeta";
@@ -37,9 +37,6 @@ const load = cache(async (asked: string) => {
   const c = found && currencies.find((x) => x.code === found.code);
   return c ? { c, slug: found.slug, currencies, links: currencyLinks(pages) } : null;
 });
-
-/** where it is used, in a few words */
-const places = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more countries` : list(names));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = await load((await params).currency);
