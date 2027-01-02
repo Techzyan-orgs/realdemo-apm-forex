@@ -21,6 +21,8 @@ const AUTOPLAY_MS = 6000;
 export function HeroCarousel({ banners }: { banners: Banner[] }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  /** the other pictures: after the first, so that they do not slow it down, and well before their turn */
+  const [rest, setRest] = useState(false);
   const reduced = useReducedMotion();
   const touchX = useRef<number | null>(null);
   const count = banners.length;
@@ -32,6 +34,11 @@ export function HeroCarousel({ banners }: { banners: Banner[] }) {
     const t = setTimeout(() => go(index + 1), AUTOPLAY_MS);
     return () => clearTimeout(t);
   }, [index, paused, reduced, count, go]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setRest(true), AUTOPLAY_MS / 3);
+    return () => clearTimeout(t);
+  }, []);
 
   if (!count)
     return (
@@ -63,15 +70,19 @@ export function HeroCarousel({ banners }: { banners: Banner[] }) {
           const active = i === index;
           const content = (
             <>
-              <Image
-                src={b.imagePath}
-                alt={b.alt}
-                fill
-                sizes="100vw"
-                priority={i === 0}
-                unoptimized={runtime(b.imagePath)}
-                className="object-cover"
-              />
+              {(i === 0 || rest || active) && (
+                <Image
+                  src={b.imagePath}
+                  alt={b.alt}
+                  fill
+                  sizes="100vw"
+                  preload={i === 0}
+                  loading={i === 0 ? undefined : "eager"}
+                  fetchPriority={i === 0 ? "high" : "low"}
+                  unoptimized={runtime(b.imagePath)}
+                  className="object-cover"
+                />
+              )}
               {/* left-to-right dark gradient; headline is HTML, never baked into the image */}
               <div
                 className="absolute inset-0 bg-gradient-to-r from-ink/80 via-ink/45 to-transparent"
@@ -123,8 +134,6 @@ export function HeroCarousel({ banners }: { banners: Banner[] }) {
             </div>
           );
         })}
-        {/* first slide headline for SR users, once */}
-        <h1 className="sr-only">APB Forex - buy and sell foreign currency in Kolkata</h1>
       </div>
 
       {count > 1 && (

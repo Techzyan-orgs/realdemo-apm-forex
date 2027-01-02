@@ -1,5 +1,7 @@
-import type { Metadata } from "next";
 import { COMPLIANCE } from "@/config/compliance";
+import { pageMeta } from "@/lib/pageMeta";
+import { breadcrumbJsonLd } from "@/lib/jsonLd";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { LegalPage } from "@/components/legal/LegalPage";
 import { otpOn, otpProviderName } from "@/lib/otpEnv";
 import { savedDetailsEnabled } from "@/lib/savedDetails";
@@ -7,11 +9,16 @@ import { SITE } from "@/lib/site";
 import { cloudinaryKeys } from "@/lib/storageEnv";
 import { turnstileKeys } from "@/lib/turnstileEnv";
 
-export const metadata: Metadata = { title: "Privacy Policy", alternates: { canonical: "/privacy" } };
+export const metadata = pageMeta({
+  title: "Privacy Policy",
+  description: "What personal data APB Forex Pvt. Ltd. collects when you buy or sell foreign currency online, why, how long it is kept, and your rights.",
+  path: "/privacy",
+});
 
 export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy Policy" updated="1 January 2027">
+      <JsonLd data={breadcrumbJsonLd([{ name: "Privacy Policy", path: "/privacy" }])} />
       <p>
         This policy explains how {SITE.legalName} (&quot;we&quot;) collects and processes personal data when you use this website to buy or sell
         foreign currency, in line with the Digital Personal Data Protection Act, 2023 (DPDP Act) and RBI KYC / AML requirements.

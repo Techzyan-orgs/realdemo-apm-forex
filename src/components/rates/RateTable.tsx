@@ -1,12 +1,12 @@
 "use client";
 import Image from "next/image";
+import Link from "next/link";
 import { CurrencyImage } from "@/components/calculator/CurrencyImage";
 import { Flag } from "@/components/ui/Flag";
 import { buttonClass } from "@/components/ui/Button";
 import { formatDateTime, formatRate } from "@/lib/format";
 import { SITE } from "@/lib/site";
-import { useOrderDraft } from "@/stores/orderDraft";
-import { useUi } from "@/stores/ui";
+import { useStartOrder } from "./useStartOrder";
 
 type Row = { code: string; name: string; symbol: string; flag: string | null; imagePath: string; buyRate: number; sellRate: number; };
 
@@ -14,15 +14,16 @@ type Row = { code: string; name: string; symbol: string; flag: string | null; im
  * Live rate table. BUY shows today's sell rate (what the customer pays per unit);
  * SELL shows the buy-back rate. The row button adds the currency to the draft and opens the calculator.
  */
-export function RateTable({ currencies, side, updatedAt }: { currencies: Row[]; side: "BUY" | "SELL"; updatedAt: string | null }) {
-  const openCalculator = useUi((s) => s.openCalculator);
-
-  const add = (code: string) => {
-    const d = useOrderDraft.getState();
-    if (d.side !== side) d.setFields({ side, lines: [] });
-    d.addLine(code);
-    openCalculator({ screen: "list" });
-  };
+export function RateTable({ currencies, side, updatedAt, links }: { currencies: Row[]; side: "BUY" | "SELL"; updatedAt: string | null; /** code to the page of that currency */ links: Record<string, string> }) {
+  const add = useStartOrder(side);
+  const name = (c: Row) =>
+    links[c.code] ? (
+      <Link href={`${links[c.code]}${side === "SELL" ? "#sell-back" : ""}`} prefetch={false} className="underline-offset-4 hover:text-accent hover:underline">
+        {c.name}
+      </Link>
+    ) : (
+      c.name
+    );
 
   return (
     <div className="relative overflow-hidden rounded-[20px] border border-line bg-surface">
@@ -69,11 +70,11 @@ export function RateTable({ currencies, side, updatedAt }: { currencies: Row[]; 
                       {c.flag && <Flag iso2={c.flag} />}
                       {c.code}
                     </div>
-                    <div className="text-xs text-ink-muted sm:hidden">{c.name}</div>
+                    <div className="text-xs text-ink-muted sm:hidden">{name(c)}</div>
                   </div>
                 </div>
               </td>
-              <td className="hidden px-3 py-3 text-ink-muted sm:table-cell">{c.name}</td>
+              <td className="hidden px-3 py-3 text-ink-muted sm:table-cell">{name(c)}</td>
               <td className="num px-1 py-3 text-right text-base font-semibold sm:px-3">{formatRate(side === "BUY" ? c.sellRate : c.buyRate)}</td>
               <td className="px-3 py-3 text-right sm:px-5">
                 <button type="button" className={buttonClass(side === "BUY" ? "primary" : "secondary", "sm")} onClick={() => add(c.code)} aria-label={`${side === "BUY" ? "Buy" : "Sell"} ${c.name}`}>

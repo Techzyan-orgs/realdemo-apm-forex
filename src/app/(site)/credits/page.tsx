@@ -1,10 +1,13 @@
-import type { Metadata } from "next";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { pageMeta } from "@/lib/pageMeta";
 import { LegalPage } from "@/components/legal/LegalPage";
 import { currencyMeta } from "@/data/currencies";
 
-export const metadata: Metadata = { title: "Image credits", alternates: { canonical: "/credits" } };
+export const metadata = {
+  ...pageMeta({ title: "Image credits", description: "Sources and licences of the banknote and banner photographs used on the APB Forex website.", path: "/credits" }),
+  robots: { index: false, follow: true }, // see src/config/publicPages.ts
+};
 
 type Credit = {
   type?: string;

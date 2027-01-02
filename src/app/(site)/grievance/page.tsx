@@ -1,12 +1,19 @@
-import type { Metadata } from "next";
+import { pageMeta } from "@/lib/pageMeta";
+import { breadcrumbJsonLd } from "@/lib/jsonLd";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { LegalPage } from "@/components/legal/LegalPage";
 import { SITE, SUPPORT_PHONES } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Grievance Redressal", alternates: { canonical: "/grievance" } };
+export const metadata = pageMeta({
+  title: "Grievance Redressal",
+  description: "How to raise a complaint with APB Forex Pvt. Ltd., Dum Dum, Kolkata: whom to contact, by phone, email or at the store.",
+  path: "/grievance",
+});
 
 export default function GrievancePage() {
   return (
     <LegalPage title="Grievance Redressal" updated="31 December 2026">
+      <JsonLd data={breadcrumbJsonLd([{ name: "Grievance Redressal", path: "/grievance" }])} />
       <p>We aim to resolve every concern quickly and fairly. If you are unhappy with our service, please contact us.</p>
       <h2>Grievance Officer</h2>
       <ul>

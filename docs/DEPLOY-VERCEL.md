@@ -26,7 +26,7 @@ Vercel Blob for KYC documents and uploaded banners. The admin dashboard polls ev
    | `ORDER_TOKEN_SECRET`, `ADMIN_SESSION_SECRET` | each `openssl rand -hex 32` |
    | `ADMIN_AUTH_ENABLED` | `true` |
    | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | the demo owner login (strong password) |
-   | `NEXT_PUBLIC_SITE_URL` | the Vercel URL, e.g. `https://apb-forex-demo.vercel.app` |
+   | `NEXT_PUBLIC_SITE_URL` | the public address: `https://www.apbforex.com` (see "Search engines"). A slash at the end does no harm |
    | `NEXT_PUBLIC_*` contact values | as in `.env.example` |
    | `PAYMENT_PROVIDER` | `upi`, or leave it as it is: on Vercel `mock` and an empty value also mean `upi` (see "Payment by UPI") |
    | `OTP_PROVIDER` | `off`, or leave it as it is: on Vercel `demo` and an empty value also mean `off` (no codes, see "Real customers before real SMS"). `startmessaging` sends real SMS (see "Switching to real SMS") |
@@ -61,6 +61,21 @@ DATABASE_URL="<neon pooled url>" DIRECT_URL="<neon direct url>" npm run db:seed
 5. Request a callback from the site → it shows in the Callbacks panel within ~12 s.
 6. Admin → Business details: change and save a value → footer shows it; change it back.
 7. Download the KYC dossier PDF and the CSV export from Order History.
+
+## Search engines
+1. Set `NEXT_PUBLIC_SITE_URL` = `https://www.apbforex.com` for **Production** and redeploy. Canonical addresses, the
+   sitemap, `robots.txt`, share previews and customer links all use it.
+2. From then on, public pages opened on the old `realdemo-apm-forex.vercel.app` address redirect for good (308) to the
+   same page on the new one. Orders, checkout, admin and the API stay where they are, so old customer links and staff
+   sessions go on working. While the setting still names the old address, nothing redirects.
+3. Google Search Console: a **Domain** property is verified in the DNS and needs nothing here. For a **URL prefix**
+   property choose "HTML tag", put its code (or the whole tag) in `GOOGLE_SITE_VERIFICATION` and redeploy. Then submit
+   `https://www.apbforex.com/sitemap.xml`.
+
+Preview deployments send `noindex`, so search engines leave them out. Every enabled currency that can be bought for
+travel has a page such as `/buy-forex/us-dollar`, made from its name in the admin. Disabling or deleting the currency removes the page and its
+line in the sitemap; renaming it changes the address (the old address still works if it was the currency's usual name).
+The share picture is `public/share.png`, made by `scripts/build-share-image.ts`.
 
 ## Real customers before real SMS
 Nothing to set: on Vercel, `OTP_PROVIDER` = `demo` (or empty) means **codes are off**. Customers place the order

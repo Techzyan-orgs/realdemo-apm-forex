@@ -82,7 +82,8 @@ npm run dev
 | `ADMIN_AUTH_ENABLED` | `true` requires the owner login for `/admin`; `false` = open admin (local development only) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Owner login for `/admin` (plain password in `.env`: demo setup) |
 | `ADMIN_SESSION_SECRET` | Optional key for signing the session cookie; derived from `ADMIN_PASSWORD` + `ORDER_TOKEN_SECRET` when empty |
-| `NEXT_PUBLIC_SITE_URL` | Canonical site URL |
+| `NEXT_PUBLIC_SITE_URL` | Public address of the site: canonical URLs, sitemap, share previews, customer links |
+| `GOOGLE_SITE_VERIFICATION` | Optional code from Google Search Console |
 | `NEXT_PUBLIC_WHATSAPP_NUMBER`, `NEXT_PUBLIC_SUPPORT_PHONE`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `NEXT_PUBLIC_STORE_HOURS`, `NEXT_PUBLIC_GRIEVANCE_OFFICER` | Contact details (placeholders until supplied by the owner) |
 | `NEXT_PUBLIC_RBI_LICENCE_TYPE`, `NEXT_PUBLIC_RBI_LICENCE_NO` | Shown in the footer (DISC-1) |
 | `RATES_FEED_URL` | Reference rate feed (default `https://open.er-api.com/v6/latest/INR`) |

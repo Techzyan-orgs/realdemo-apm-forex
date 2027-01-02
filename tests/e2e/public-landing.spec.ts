@@ -25,7 +25,7 @@ test.describe("landing page", () => {
     const [popup] = await Promise.all([context.waitForEvent("page"), nav.getByRole("link", { name: "About Us" }).click()]);
     await popup.waitForLoadState();
     await expect(popup).toHaveURL(/\/about$/);
-    await expect(popup.getByRole("heading", { level: 1 })).toContainText("forex desk");
+    await expect(popup.getByRole("heading", { level: 1 })).toContainText("money changer in Dum Dum");
   });
 
   test("Contact Us and Store Locator scroll to their sections; logo returns to the top", async ({ page }) => {
@@ -109,6 +109,16 @@ test.describe("inner pages", () => {
       await expect(page.getByTestId("legal-contact")).toBeVisible();
       await expect(page.locator("body")).not.toContainText(/placeholder|to be confirmed|draft/i);
     }
+  });
+
+  test("a currency page starts an order with that currency; a disabled or unknown one is not found", async ({ page, request }) => {
+    await page.goto("/buy-forex");
+    await page.getByRole("link", { name: "Euro", exact: true }).click();
+    await expect(page).toHaveURL(/\/buy-forex\/euro$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Buy Euro (EUR) in Kolkata");
+    await page.getByTestId("start-buy").click();
+    await expect(page.getByTestId("calc-rows")).toContainText("EUR");
+    expect((await request.get("/buy-forex/no-such-money")).status()).toBe(404);
   });
 
   test("public APIs respond", async ({ request }) => {

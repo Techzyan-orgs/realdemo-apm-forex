@@ -1,11 +1,14 @@
 import { ChevronDown } from "lucide-react";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { faqJsonLd } from "@/lib/jsonLd";
 
-export type FaqItem = { q: string; a: React.ReactNode };
+export type FaqItem = { q: string; a: string };
 
-/** Accessible accordion built on <details>/<summary> (keyboard + SR friendly, no JS). */
+/** The same questions and answers go to search engines, so they can never differ from what is shown. Accessible accordion built on <details>/<summary> (keyboard + SR friendly, no JS). */
 export function Faq({ items, title = "Frequently asked questions" }: { items: FaqItem[]; title?: string }) {
   return (
     <section aria-labelledby="faq-title">
+      <JsonLd data={faqJsonLd(items)} />
       <h2 id="faq-title" className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
         {title}
       </h2>

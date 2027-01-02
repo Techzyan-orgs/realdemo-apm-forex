@@ -12,6 +12,7 @@ import { paymentFacts } from "@/lib/paymentFacts";
 import { paymentProvider } from "@/lib/payments";
 import { handleRouteError } from "@/lib/routeErrors";
 import { payStartSchema, type OrderStatus } from "@/lib/schemas";
+import { configuredSiteUrl } from "@/lib/siteUrl";
 import { verifyOrderToken } from "@/lib/tokens";
 import { num } from "@/lib/db";
 import { formatDate } from "@/lib/format";
@@ -142,7 +143,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
       orderRef: order.ref,
       amountInr,
       payerName: parsed.data.payer_name,
-      returnUrl: `${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/order/${order.ref}`,
+      returnUrl: `${configuredSiteUrl()}/order/${order.ref}`,
     });
     const ip = clientIp(req);
     if (session.immediatelyPaid) {

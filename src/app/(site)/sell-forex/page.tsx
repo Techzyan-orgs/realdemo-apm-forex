@@ -1,27 +1,30 @@
 import { CheckCircle2, Info } from "lucide-react";
-import type { Metadata } from "next";
 import { COMPLIANCE } from "@/config/compliance";
 import { Faq } from "@/components/forex/Faq";
 import { LimitCard } from "@/components/forex/LimitCard";
 import { PageHero } from "@/components/forex/PageHero";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { RateTable } from "@/components/rates/RateTable";
+import { currencyLinks, getPageRows } from "@/lib/currencyPages";
 import { formatInr } from "@/lib/format";
+import { breadcrumbJsonLd } from "@/lib/jsonLd";
+import { pageMeta } from "@/lib/pageMeta";
 import { getCurrencies } from "@/lib/rates";
 import { getSettings } from "@/lib/settings";
 import { SUPPORT_PHONES } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
+export const metadata = pageMeta({
   title: "Sell Foreign Currency in Kolkata",
   description: "Sell your leftover foreign currency notes at transparent buy-back rates. Encashment certificate issued. APB Forex Pvt. Ltd., Dum Dum.",
-  alternates: { canonical: "/sell-forex" },
-};
+  path: "/sell-forex",
+});
 
 const usd = (n: number) => `USD ${n.toLocaleString("en-IN")}`;
 
 export default async function SellForexPage() {
-  const [currencies, settings] = await Promise.all([getCurrencies(), getSettings()]);
+  const [currencies, settings, pages] = await Promise.all([getCurrencies(), getSettings(), getPageRows()]);
   const s = COMPLIANCE.sell;
 
   const faq = [
@@ -49,15 +52,16 @@ export default async function SellForexPage() {
 
   return (
     <main>
+      <JsonLd data={breadcrumbJsonLd([{ name: "Sell forex", path: "/sell-forex" }])} />
       <PageHero
         eyebrow="Sell forex"
-        title="Back from your trip? Turn leftover notes into rupees"
-        intro="Get today's buy-back rate, place your order online and complete the exchange at our counter with an encashment certificate."
+        title="Sell foreign currency in Kolkata after your trip"
+        intro="Turn leftover notes into rupees: get today's buy-back rate, place your order online and complete the exchange at our counter with an encashment certificate."
         side="SELL"
         currencies={currencies.map((c) => ({ code: c.code, name: c.name, countries: c.countries, buyRate: c.buyRate, sellRate: c.sellRate }))}
       />
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-16 px-4 py-16 sm:px-6">
-        <RateTable currencies={currencies} side="SELL" updatedAt={settings.ratesUpdatedAt} />
+        <RateTable currencies={currencies} side="SELL" updatedAt={settings.ratesUpdatedAt} links={currencyLinks(pages)} />
 
         <section aria-labelledby="payout-title">
           <h2 id="payout-title" className="font-display text-2xl font-bold tracking-tight sm:text-3xl">

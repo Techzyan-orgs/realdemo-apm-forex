@@ -1,15 +1,17 @@
 import { HeartHandshake, Scale, ShieldCheck, Store } from "lucide-react";
-import type { Metadata } from "next";
 import Link from "next/link";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { buttonClass } from "@/components/ui/Button";
 import { getBusinessDetails } from "@/lib/business";
+import { breadcrumbJsonLd } from "@/lib/jsonLd";
+import { pageMeta } from "@/lib/pageMeta";
 import { SITE } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "About Us",
-  description: `${SITE.legalName} - an RBI-authorised money changer in Dum Dum, Kolkata.`,
-  alternates: { canonical: "/about" },
-};
+export const metadata = pageMeta({
+  title: "About Us: Money Changer in Dum Dum, Kolkata",
+  description: `${SITE.legalName} is an RBI-authorised money changer near Airport Gate No. 1, Dum Dum, Kolkata. Licence details, company information and how we work.`,
+  path: "/about",
+});
 
 const VALUES = [
   { title: "Compliance first", copy: "Every order follows RBI's KYC, limit and record-keeping rules - no shortcuts.", icon: ShieldCheck },
@@ -21,10 +23,11 @@ export default async function AboutPage() {
   const biz = await getBusinessDetails();
   return (
     <main className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20">
+      <JsonLd data={breadcrumbJsonLd([{ name: "About us", path: "/about" }])} />
       <div className="grid items-center gap-10 lg:grid-cols-2">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wider text-accent">About us</p>
-          <h1 className="mt-2 font-display text-3xl font-bold tracking-tight sm:text-5xl">Your neighbourhood forex desk, now online</h1>
+          <h1 className="mt-2 font-display text-3xl font-bold tracking-tight sm:text-5xl">Your money changer in Dum Dum, Kolkata, now online</h1>
           <div className="mt-6 space-y-4 text-ink-muted sm:text-lg">
             <p>
               {SITE.legalName} serves travellers from our store near Airport Gate No. 1 on Ramkrishna Road, Italgacha, Dum Dum. We sell foreign currency notes to outbound

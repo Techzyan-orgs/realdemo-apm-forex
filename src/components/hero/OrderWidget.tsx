@@ -28,9 +28,12 @@ type Errors = Partial<
 export function OrderWidget({
   currencies,
   lockedSide,
+  startWith,
   className,
 }: {
   currencies: CurrencyLite[];
+  /** the country chosen at first: on the page of one currency */
+  startWith?: { iso2: string; currency: string };
   lockedSide?: Side;
   className?: string;
 }) {
@@ -38,7 +41,7 @@ export function OrderWidget({
   const [side, setSide] = useState<Side>(lockedSide ?? "BUY");
   const options = useMemo(() => countryOptions(currencies, side), [currencies, side]);
   const [choice, setChoice] = useState<string | null>(() => {
-    const first = options.find((o) => o.iso2 === "US") ?? options[0];
+    const first = (startWith && options.find((o) => countryOptionKey(o) === countryOptionKey(startWith))) ?? options.find((o) => o.iso2 === "US") ?? options[0];
     return first ? countryOptionKey(first) : null;
   });
   const [purpose, setPurpose] = useState<string>("");

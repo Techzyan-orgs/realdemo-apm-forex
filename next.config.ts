@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 import { checkOtpEnv } from "./src/lib/otpEnv";
+import { isPreview, oldHostRedirects } from "./src/lib/searchRules";
 import { checkStorageEnv } from "./src/lib/storageEnv";
 import { turnstileKeys } from "./src/lib/turnstileEnv";
 
@@ -49,8 +50,12 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [{ protocol: "https", hostname: "lh3.googleusercontent.com" }],
   },
+  // public pages of the old vercel.app address -> the same page on NEXT_PUBLIC_SITE_URL
+  redirects: async () => oldHostRedirects(process.env),
   async headers() {
     return [
+      // previews are copies of the site: out of search altogether
+      ...(isPreview(process.env) ? [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }] : []),
       {
         source: "/:path*",
         headers: [

@@ -4,6 +4,7 @@ import { customerLink } from "@/lib/adminCustomerLink";
 import { apiError, clientIp, json } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { prisma } from "@/lib/db";
+import { configuredSiteUrl } from "@/lib/siteUrl";
 
 export const dynamic = "force-dynamic";
 
@@ -16,5 +17,5 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!order) return apiError(404, "NOT_FOUND", "Order not found");
   if (!orderActions(order).customerLink) return apiError(409, "ORDER_CLOSED", "This order is closed, so the customer no longer needs its link.");
   await audit(prisma, { actor: g.admin.name, action: "order.customer_link", entity: "Order", entityId: id, ip: clientIp(req) });
-  return json({ ...customerLink(order, process.env.NEXT_PUBLIC_SITE_URL || new URL(req.url).origin), mobile: order.mobile });
+  return json({ ...customerLink(order, configuredSiteUrl() || new URL(req.url).origin), mobile: order.mobile });
 }

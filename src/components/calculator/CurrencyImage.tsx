@@ -7,7 +7,7 @@ import { cn } from "@/lib/format";
  * Banknote image (/public/currencies, or uploaded in the admin).
  * Falls back to a designed tile (symbol + code on a soft gradient) if there is no image.
  */
-export function CurrencyImage({ code, src, symbol, className, size = "md" }: { code: string; src?: string; symbol?: string; className?: string; size?: "sm" | "md" }) {
+export function CurrencyImage({ code, src, symbol, className, size = "md", alt = "" }: { /** only where no text beside it names the currency */ alt?: string; code: string; src?: string; symbol?: string; className?: string; size?: "sm" | "md" }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || failed === src)
     return (
@@ -25,8 +25,8 @@ export function CurrencyImage({ code, src, symbol, className, size = "md" }: { c
   return (
     <img
       src={src}
-      alt=""
-      aria-hidden="true"
+      alt={alt}
+      aria-hidden={alt ? undefined : true}
       loading="lazy"
       onError={() => setFailed(src)}
       className={cn("aspect-[3/2] object-cover", className)}

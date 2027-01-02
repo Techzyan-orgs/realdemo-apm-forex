@@ -1,15 +1,22 @@
-import type { Metadata } from "next";
+import { pageMeta } from "@/lib/pageMeta";
+import { breadcrumbJsonLd } from "@/lib/jsonLd";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { LegalPage } from "@/components/legal/LegalPage";
 import { OWN_ACCOUNT } from "@/config/ownAccount";
 import { getBusinessDetails } from "@/lib/business";
 import { SITE, SUPPORT_PHONES } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Terms of Service", alternates: { canonical: "/terms" } };
+export const metadata = pageMeta({
+  title: "Terms of Service",
+  description: "The terms for ordering foreign currency from APB Forex Pvt. Ltd. online: eligibility, rates, payment, delivery, pickup and cancellation.",
+  path: "/terms",
+});
 
 export default async function TermsPage() {
   const biz = await getBusinessDetails();
   return (
     <LegalPage title="Terms of Service" updated="1 January 2027">
+      <JsonLd data={breadcrumbJsonLd([{ name: "Terms of Service", path: "/terms" }])} />
       <p>
         These terms govern orders placed with {SITE.legalName}, an RBI-authorised money changer ({SITE.licenceType}, licence no. {biz.rbiLicenceNo}; CIN {biz.cin}; GSTIN {biz.gstin}),
         through this website.

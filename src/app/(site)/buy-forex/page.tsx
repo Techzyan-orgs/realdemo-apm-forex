@@ -1,29 +1,32 @@
-import type { Metadata } from "next";
 import { COMPLIANCE } from "@/config/compliance";
 import { DocsByPurpose } from "@/components/forex/DocsByPurpose";
 import { Faq } from "@/components/forex/Faq";
 import { LimitCard } from "@/components/forex/LimitCard";
 import { PageHero } from "@/components/forex/PageHero";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { RateTable } from "@/components/rates/RateTable";
 import { countryName } from "@/data/countries";
+import { currencyLinks, getPageRows } from "@/lib/currencyPages";
 import { formatInr } from "@/lib/format";
+import { breadcrumbJsonLd } from "@/lib/jsonLd";
+import { pageMeta } from "@/lib/pageMeta";
 import { getCurrencies } from "@/lib/rates";
 import { getSettings } from "@/lib/settings";
 import { SUPPORT_PHONES } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
+export const metadata = pageMeta({
   title: "Buy Forex Online in Kolkata",
   description:
     "Buy foreign currency notes at today's rates with GST shown upfront. Online KYC, doorstep delivery or store pickup from APB Forex Pvt. Ltd., Dum Dum.",
-  alternates: { canonical: "/buy-forex" },
-};
+  path: "/buy-forex",
+});
 
 const usd = (n: number) => `USD ${n.toLocaleString("en-IN")}`;
 
 export default async function BuyForexPage() {
-  const [currencies, settings] = await Promise.all([getCurrencies(), getSettings()]);
+  const [currencies, settings, pages] = await Promise.all([getCurrencies(), getSettings(), getPageRows()]);
   const cap = COMPLIANCE.cap;
   const special = Object.entries(cap.countryCapsUsd)
     .map(([iso, v]) => `${countryName(iso)} ${usd(v)}`)
@@ -63,15 +66,16 @@ export default async function BuyForexPage() {
 
   return (
     <main>
+      <JsonLd data={breadcrumbJsonLd([{ name: "Buy forex", path: "/buy-forex" }])} />
       <PageHero
         eyebrow="Buy forex"
-        title="Foreign currency for your trip, ready when you are"
+        title="Buy foreign currency in Kolkata, ready for your trip"
         intro="Choose your currency and amount and pay online. Upload your documents for online KYC, or show the originals and photocopies when your order reaches your door or at our Dum Dum store."
         side="BUY"
         currencies={currencies.map((c) => ({ code: c.code, name: c.name, countries: c.countries, buyRate: c.buyRate, sellRate: c.sellRate }))}
       />
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-16 px-4 py-16 sm:px-6">
-        <RateTable currencies={currencies} side="BUY" updatedAt={settings.ratesUpdatedAt} />
+        <RateTable currencies={currencies} side="BUY" updatedAt={settings.ratesUpdatedAt} links={currencyLinks(pages)} />
 
         <section aria-labelledby="docs-title">
           <h2 id="docs-title" className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
